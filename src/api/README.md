@@ -10,5 +10,9 @@ Backend service that serves reliability scores and ranked trip options to the fr
 ## Plan
 Load model artifact from `src/model` and pulls live data from the MBTA V3 API.
 
-## Run
-TODO
+## Build & run
+From the repo root, build and run this service on its own:
+```bash
+docker compose run --build --rm --no-deps api
+```
+Locally (from this folder): `uv run beyond-eta-api`

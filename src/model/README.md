@@ -12,5 +12,9 @@ Predicts bus delay distributions and turns them into per-route reliability score
 - **In:** cleaned data from data-pipeline container
 - **Out:** trained model artifact + metrics
 
-## Run
-TODO
+## Build & run
+From the repo root, build and run this service on its own:
+```bash
+docker compose run --build --rm --no-deps model
+```
+Locally (from this folder): `uv run beyond-eta-model`

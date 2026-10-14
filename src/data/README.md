@@ -17,5 +17,9 @@ Ingests, cleans, and versions MBTA bus data for the reliability model.
 ## Data versioning
 TODO: snapshot IDs / DVC. Record which data version each downstream container uses.
 
-## Run
-TODO
+## Build & run
+From the repo root, build and run this service on its own:
+```bash
+docker compose run --build --rm --no-deps data
+```
+Locally (from this folder): `uv run beyond-eta-data`
