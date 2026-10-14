@@ -1,0 +1,22 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# secrets
+.env
+*.json.key
+secrets/
+
+# data/artifacts
+/data/
+*.csv
+*.parquet
+*.pkl
+
+# os/ide
+.DS_Store
+.vscode/
+.idea/
