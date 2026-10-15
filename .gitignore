@@ -15,6 +15,8 @@ secrets/
 *.csv
 *.parquet
 *.pkl
+# small sample input/output files are committed on purpose
+!samples/**
 
 # os/ide
 .DS_Store
