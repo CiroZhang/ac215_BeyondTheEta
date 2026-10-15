@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beyond the ETA</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --fg: #202124; --muted: #5f6368; --line: #e8eaed; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--fg); font: 15px/1.5 "Product Sans", "Google Sans", "Outfit", system-ui, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 8px 0 0; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; color: var(--fg); }
+  .row { display: flex; gap: 12px; }
+  .row > div { flex: 1; }
+  .primary { display: block; width: 100%; margin-top: 20px; padding: 12px; border: 0; border-radius: 8px; background: var(--fg); color: #fff; font: inherit; font-weight: 500; text-align: center; text-decoration: none; cursor: pointer; }
+  .link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+  .hidden { display: none; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .big { font-size: 20px; font-weight: 500; margin-top: 6px; }
+  #map { height: 260px; border-radius: 10px; margin: 16px 0; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; }
+  .card.selected { border-color: var(--fg); }
+  .top { display: flex; justify-content: space-between; font-weight: 500; }
+  .leg { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .High { color: #188038; } .Medium { color: #b06000; } .Low { color: #c5221f; }
+</style>
+</head>
+<body>
+<main>
+  <section id="trip">
+    <h1>Beyond the ETA</h1>
+    <label for="from">From</label>
+    <input id="from" value="Science and Engineering Complex">
+    <label for="to">To</label>
+    <input id="to" value="Widener Library">
+    <div class="row">
+      <div>
+        <label for="when">When</label>
+        <select id="when">
+          <option value="now">Leave now</option>
+          <option value="at">Leave at…</option>
+        </select>
+      </div>
+      <div id="leaveBox" class="hidden"><label for="leave">Time</label><input id="leave" type="time" value="15:20"></div>
+    </div>
+    <button class="primary" id="compare">Compare routes</button>
+  </section>
+
+  <section id="results" class="hidden">
+    <button class="link" data-go="trip">&larr; Edit trip</button>
+    <h1 id="summary"></h1>
+    <div class="muted small" id="leaving"></div>
+    <div id="map"></div>
+    <div id="cards"></div>
+  </section>
+
+  <section id="details" class="hidden">
+    <button class="link" data-go="results">&larr; All routes</button>
+    <h1 id="dName"></h1>
+    <div id="dHeader"></div>
+    <div id="dLegs" style="margin: 16px 0"></div>
+    <div class="small" id="dNext"></div>
+    <div class="muted small" id="dBasis"></div>
+    <a class="primary" id="gmaps" target="_blank" rel="noopener">Open in Google Maps</a>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // Placeholder data until the API exists: GET /reliability?from=&to=&leave_at=
+  // Times in minutes: median and 90th percentile per leg (bus legs include the wait).
+  const PATH = [[42.3634, -71.1255], [42.3651, -71.1264], [42.3683, -71.1238], [42.3699, -71.1219],
+                [42.3718, -71.1197], [42.3730, -71.1190], [42.3734, -71.1167]];
+  const ROUTES = [
+    { name: "Bus 66", bus: [1, 5], trips: 1240, google: 17, every: 10, legs: [
+      { label: "Walk to N Harvard St @ Western Ave", med: 4, p90: 5 },
+      { label: "Bus 66 to Harvard Square", med: 11, p90: 24 },
+      { label: "Walk to Widener Library", med: 3, p90: 4 } ] },
+    { name: "Bus 86", bus: [1, 5], trips: 980, google: 20, every: 15, legs: [
+      { label: "Walk to Barry's Corner", med: 6, p90: 7 },
+      { label: "Bus 86 to Harvard Square", med: 12, p90: 17 },
+      { label: "Walk to Widener Library", med: 3, p90: 4 } ] },
+    { name: "Walk", trips: null, google: 31, legs: [
+      { label: "Walk to Widener Library", med: 31, p90: 33 } ] },
+  ];
+
+  const Z90 = 1.2816;
+  const WALK = { color: "#5f6368", weight: 4, dashArray: "2 8" }, BUS = { color: "#1a73e8", weight: 5 };
+  const $ = (id) => document.getElementById(id);
+
+  const fmt = (min) => {
+    const h = Math.floor(min / 60) % 24, m = min % 60;
+    return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  };
+  // Minutes after midnight: the chosen time, or now if "Leave now" (or the time box is empty)
+  function leaveMinute() {
+    const [h, m] = $("leave").value.split(":").map(Number);
+    if ($("when").value === "at" && !Number.isNaN(h + m)) return h * 60 + m;
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  }
+
+  // Typical (median) and bad-day (90th percentile) trip time, treating legs as independent
+  function score(route) {
+    const med = route.legs.reduce((s, l) => s + l.med, 0);
+    const sd = Math.sqrt(route.legs.reduce((s, l) => s + ((l.p90 - l.med) / Z90) ** 2, 0));
+    const p90 = Math.round(med + Z90 * sd);
+    return { ...route, med, p90, level: p90 - med <= 3 ? "High" : p90 - med <= 7 ? "Medium" : "Low" };
+  }
+
+  const arrival = (r, leave) => `Arrive ${fmt(leave + r.med)} – ${fmt(leave + r.p90)}`;
+  const basis = (r) => r.trips ? `Based on ${r.trips.toLocaleString()} past MBTA bus trips on this route` : "Walking time is steady";
+  const summary = (r, leave) => `
+    <div class="big">${arrival(r, leave)}</div>
+    <div class="small"><span class="${r.level}">${r.level} reliability</span> · <span class="muted">usually ${r.med} min, up to ${r.p90} min</span></div>
+    <div class="muted small">Google estimate: arrive ${fmt(leave + r.google)}</div>`;
+
+  function show(id) {
+    document.querySelectorAll("section").forEach((s) => s.classList.toggle("hidden", s.id !== id));
+  }
+
+  let map, layer;
+  function draw(route) {
+    if (!map) {
+      map = L.map("map", { zoomControl: false });
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Tiles &copy; Esri", maxZoom: 16,
+      }).addTo(map);
+    }
+    layer?.remove();
+    layer = L.layerGroup().addTo(map);
+    const end = PATH.length - 1;
+    const [a, b] = route.bus ?? [];
+    const segments = route.bus ? [[0, a, WALK], [a, b, BUS], [b, end, WALK]] : [[0, end, WALK]];
+    for (const [from, to, style] of segments) L.polyline(PATH.slice(from, to + 1), style).addTo(layer);
+    L.circleMarker(PATH[0], { radius: 6, color: "#202124", fillColor: "#fff", fillOpacity: 1 }).addTo(layer);
+    L.circleMarker(PATH[end], { radius: 6, color: "#202124", fillColor: "#202124", fillOpacity: 1 }).addTo(layer);
+    map.fitBounds(PATH, { padding: [24, 24] });
+  }
+
+  function showResults() {
+    const leave = leaveMinute();
+    $("summary").textContent = `${$("from").value} → ${$("to").value}`;
+    $("leaving").textContent = `${$("when").value === "at" ? "Leaving" : "Leaving now,"} ${fmt(leave)}`;
+    show("results");
+
+    const routes = ROUTES.map(score).sort((a, b) => a.p90 - b.p90 || a.med - b.med);
+    $("cards").replaceChildren(...routes.map((r, i) => {
+      const card = document.createElement("div");
+      card.className = "card" + (i === 0 ? " selected" : "");
+      card.innerHTML = `
+        <div class="top"><span>${r.name}</span>${i === 0 ? '<span class="small High">Recommended</span>' : ""}</div>
+        ${summary(r, leave)}
+        <div class="muted small">${basis(r)}</div>
+        <button class="link" style="margin-top: 6px">Details &rarr;</button>`;
+      card.onclick = () => {
+        document.querySelectorAll(".card").forEach((c) => c.classList.toggle("selected", c === card));
+        draw(r);
+      };
+      card.querySelector("button").onclick = (e) => { e.stopPropagation(); showDetails(r, leave); };
+      return card;
+    }));
+    draw(routes[0]);
+  }
+
+  function showDetails(r, leave) {
+    const spreads = r.legs.map((l) => l.p90 - l.med);
+    const riskiest = r.legs.length > 1 ? spreads.indexOf(Math.max(...spreads)) : -1;
+    const firstBus = r.every && Math.ceil((leave + r.legs[0].med) / r.every) * r.every;
+    const place = (v) => encodeURIComponent(`${v}, Boston, MA`);
+
+    $("dName").textContent = r.name;
+    $("dHeader").innerHTML = summary(r, leave);
+    $("dLegs").innerHTML = r.legs.map((l, i) => `
+      <div class="leg">
+        <div>${l.label}${i === riskiest ? ' <span class="small Low">· most variable</span>' : ""}</div>
+        <div class="muted small">Usually ${l.med} min, up to ${l.p90} min</div>
+      </div>`).join("");
+    $("dNext").textContent = r.every ? `Next ${r.name}: ${[0, 1, 2].map((k) => fmt(firstBus + k * r.every)).join(", ")}` : "";
+    $("dBasis").textContent = basis(r);
+    $("gmaps").href = `https://www.google.com/maps/dir/?api=1&origin=${place($("from").value)}&destination=${place($("to").value)}&travelmode=${r.bus ? "transit" : "walking"}`;
+    show("details");
+  }
+
+  document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));
+  $("when").onchange = () => $("leaveBox").classList.toggle("hidden", $("when").value !== "at");
+  $("compare").onclick = showResults;
+</script>
+</body>
+</html>
