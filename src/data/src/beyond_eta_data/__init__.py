@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from .clean import CLEANING_VERSION, add_times, apply_rules, normalize_route, read_month
+from .ingest import ensure_raw, read_source
 from .snapshot import (file_sha256, make_snapshot_id, mark_latest, snapshot_exists,
                        write_snapshot)
 
@@ -25,6 +26,11 @@ def main() -> None:
     processed_dir = data_dir / "processed"
     log.info("routes=%s year=%s raw_dir=%s", routes, year, raw_dir)
 
+    try:
+        ensure_raw(raw_dir, year)
+    except Exception as e:  # no internet, unknown year, broken zip, ...
+        log.error("could not get raw data: %s", e)
+        sys.exit(1)
     csvs = sorted(raw_dir.rglob("*.csv"))
     if not csvs:
         log.error("no CSVs found under %s", raw_dir)
@@ -53,6 +59,7 @@ def main() -> None:
         "snapshot_id": snapshot_id,
         "cleaning_version": CLEANING_VERSION,
         "settings": settings,
+        "source": read_source(raw_dir),
         "sources": sources,
         "date_range": {"first_service_date": df["service_date"].min().date().isoformat(),
                        "last_service_date": df["service_date"].max().date().isoformat()},
