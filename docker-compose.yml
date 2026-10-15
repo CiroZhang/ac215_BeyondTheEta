@@ -1,4 +1,4 @@
-# Runs the pipeline in order: data -> model -> api
+# Runs data -> (model and rag) -> api
 services:
   data:
     build: ./src/data
@@ -9,8 +9,16 @@ services:
       data:
         condition: service_completed_successfully
 
+  rag:
+    build: ./src/rag
+    depends_on:
+      data:
+        condition: service_completed_successfully
+
   api:
     build: ./src/api
     depends_on:
       model:
+        condition: service_completed_successfully
+      rag:
         condition: service_completed_successfully

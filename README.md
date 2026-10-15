@@ -7,6 +7,7 @@
 src/
 ├── data/    # data ingestion & preprocessing
 ├── model/   # model training
+├── rag/     # RAG skeleton
 └── api/     # backend service
 docker-compose.yml   # runs the full pipeline
 ```
@@ -17,11 +18,12 @@ Each service has its own `Dockerfile`, `pyproject.toml`, and `uv.lock`.
 - [uv](https://docs.astral.sh/uv/) (only needed for local development)
 
 ## Build & run
-From the repo root, build all images and run the pipeline (`data` → `model` → `api`):
+From the repo root, build all images and run the pipeline (`data` → `model` + `rag` → `api`):
 ```bash
 docker compose up --build
 ```
-Each service starts only after the previous one exits successfully.
+After data exits successfully, model and RAG run independently. The API starts
+after both exit successfully. RAG currently prints a placeholder message only.
 
 Stop and remove containers:
 ```bash
