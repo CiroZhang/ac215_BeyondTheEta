@@ -1,6 +1,6 @@
 {
-  "snapshot_id": "6fb12d60e53f",
-  "cleaning_version": 1,
+  "snapshot_id": "fdeb890e2985",
+  "cleaning_version": 2,
   "settings": {
     "routes": [
       "1",
@@ -10,11 +10,14 @@
     ],
     "year": "2025"
   },
+  "source": {
+    "note": "no SOURCE.json: CSVs were added by hand"
+  },
   "sources": [
     {
       "file": "sample_2025-10.csv",
-      "bytes": 7171,
-      "sha256": "d22c542858853191280b59a1a38ea8ec43ca18c151701db093a4052e5a7e8865"
+      "bytes": 7217,
+      "sha256": "d35458a175de6543caff4511ad5da93acc0b440afddd581d94921f977c036686"
     }
   ],
   "date_range": {
@@ -49,7 +52,7 @@
       "trips_with_no_actual": 0
     }
   },
-  "created_at": "2026-10-15T19:01:59+00:00",
+  "created_at": "2026-10-15T22:11:40+00:00",
   "columns": [
     "service_date",
     "direction_id",

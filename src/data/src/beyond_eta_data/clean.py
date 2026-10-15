@@ -5,7 +5,9 @@ One raw row is one bus at one timepoint stop on one trip.
 import pandas as pd
 
 # Bump this whenever a cleaning rule changes, so the snapshot ID changes too.
-CLEANING_VERSION = 1
+# v2: raw times are a fixed UTC-5 clock (see RAW_CLOCK_TO_UTC), not UTC; the 60-minute gap
+#     rule applies only to headway trips, since the new files also fill in headway on schedule trips.
+CLEANING_VERSION = 2
 
 COLUMNS = ["service_date", "route_id", "direction_id", "half_trip_id", "stop_id",
            "time_point_id", "time_point_order", "point_type", "standard_type",
@@ -15,6 +17,10 @@ TEXT_COLUMNS = ["route_id", "direction_id", "half_trip_id", "stop_id", "time_poi
 
 LOCAL_TZ = "America/New_York"
 DAY0 = pd.Timestamp("1900-01-01", tz="UTC")
+# The 2025 files re-published on 2026-10-15 write times on a fixed UTC-5 clock (Eastern
+# Standard Time all year, no daylight saving), even though the values end in "Z". We checked
+# against the earlier, true-UTC copy: every month is exactly 5 hours behind it, summer or winter.
+RAW_CLOCK_TO_UTC = pd.Timedelta(hours=5)
 MAX_HEADWAY_MIN = 60  # longer gaps are time since a stop's last service period, not a wait
 
 
@@ -39,13 +45,15 @@ def read_month(path, routes: list[str], chunksize: int = 500_000) -> pd.DataFram
 def add_times(df: pd.DataFrame) -> pd.DataFrame:
     """Turn the raw time columns into real timestamps and derived features.
 
-    scheduled/actual are UTC times stored on a dummy date: 1900-01-01, or 1900-01-02
-    once past midnight UTC. The real instant is service_date + (time - 1900-01-01).
+    scheduled/actual are times on a fixed UTC-5 clock, stored on a dummy date: 1900-01-01,
+    or 1900-01-02 once past midnight on that clock. The real instant (in UTC) is
+    service_date + (time - 1900-01-01) + 5 hours.
     """
     df["service_date"] = pd.to_datetime(df["service_date"])
     service_day = df["service_date"].dt.tz_localize("UTC")
     for col in ["scheduled", "actual"]:
-        df[col] = service_day + (pd.to_datetime(df[col], utc=True, format="ISO8601") - DAY0)
+        raw = pd.to_datetime(df[col], utc=True, format="ISO8601")
+        df[col] = service_day + (raw - DAY0) + RAW_CLOCK_TO_UTC
 
     df["delay_min"] = (df["actual"] - df["scheduled"]).dt.total_seconds() / 60
     # hour and day as a rider sees them in Boston (handles EDT/EST);
@@ -97,8 +105,9 @@ def apply_rules(df: pd.DataFrame) -> tuple[pd.DataFrame, dict, dict]:
     df = df[df["actual"].notna()]
     counts["dropped_missing_actual"] = before - len(df)
 
-    # Blank out impossible gaps but keep the row, since its arrival time is still valid.
-    too_long = df["headway_min"] > MAX_HEADWAY_MIN
+    # On headway trips, blank out impossible gaps but keep the row, since its arrival time is
+    # still valid. Schedule trips (e.g. the 70) can really run more than an hour apart.
+    too_long = (df["headway_min"] > MAX_HEADWAY_MIN) & (df["standard_type"] == "Headway")
     counts["headway_over_60_min_blanked"] = int(too_long.sum())
     df.loc[too_long, "headway_min"] = float("nan")
 

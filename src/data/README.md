@@ -3,8 +3,9 @@
 Ingests, cleans, and versions MBTA bus data for the reliability model.
 
 ## Sources
-- **Historical:** MBTA Open Data Portal, "MBTA Bus Arrival Departure Times", 2021–2025, monthly CSVs
-  (https://mbta-massdot.opendata.arcgis.com/)
+- **Historical:** MBTA Open Data Portal, "MBTA Bus Arrival Departure Times", 2020–2026, monthly CSVs
+  (https://mbta-massdot.opendata.arcgis.com/); 2025 is
+  https://www.arcgis.com/sharing/rest/content/items/924df13d845f4907bb6a6c3ed380d57a/data
 - **Live:** MBTA V3 API (https://www.mbta.com/developers/v3-api), needs `MBTA_API_KEY`
 - **Planned:** weather, Harvard Map API (https://cs50.readthedocs.io/api/map/)
 
@@ -16,8 +17,14 @@ and writes a versioned snapshot to `$DATA_DIR/processed/<snapshot-id>/`:
 - `manifest.json`: source files with SHA-256 hashes, settings, date range, and how many rows
   each cleaning rule removed
 
-Downloading the raw CSVs inside the container is not done yet; for now they are downloaded by
-hand from the portal into `data/raw/2025/`.
+If `$DATA_DIR/raw/<YEAR>/` has no CSVs, the container first downloads that year's zip
+(public, CC0, ~400 MB for 2025) from the MBTA open data portal and unzips it there, writing a
+`SOURCE.json` with the URL and the portal's last-modified time; the manifest copies it. The
+item IDs per year (2020–2026) are in `ingest.py`. Files already on disk are used as they are.
+
+The MBTA re-publishes past years: the 2025 zip was replaced on 2026-10-15 with ~1% larger
+monthly files, renumbered trip ids, and a different time encoding (next section). Snapshots
+made from the earlier copy can't be reproduced, because that copy is no longer online.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -26,14 +33,18 @@ hand from the portal into `data/raw/2025/`.
 | `YEAR` | `2025` | which `raw/<year>/` folder to read |
 
 ## Cleaning rules
-- `scheduled`/`actual` are UTC times on a dummy 1900 date; real times are rebuilt from
-  `service_date` and converted to Boston time.
+- `scheduled`/`actual` are times on a dummy 1900 date, on a fixed UTC−5 clock (Eastern
+  Standard Time all year, no daylight saving) even though they end in "Z". Real times are
+  `service_date` + the time + 5 hours (UTC), then converted to Boston time. We found this by
+  matching rows against the earlier, true-UTC copy: every month is exactly 5 hours behind it.
 - Route ids are zero-padded in the data (`"01"`), so leading zeros are stripped.
 - Duplicate rows and rows with no trip id are dropped.
 - Trips with no actual time at any stop are dropped but counted per route in the manifest
   (`trips_with_no_actual`), since they may be cancelled buses.
 - Other rows with no actual time are dropped, not filled in.
-- Gaps over 60 minutes are blanked: they are time since a stop's last service period, not a wait.
+- On headway trips, gaps over 60 minutes are blanked: they are time since a stop's last service
+  period, not a wait. Schedule trips keep long gaps, since routes like the 70 can really run
+  more than an hour apart.
 - Early buses are kept, since an early bus is a missed bus for a rider.
 
 ## Data versioning
@@ -53,8 +64,8 @@ DATA_DIR=../../data uv run beyond-eta-data
 ```
 
 ## Sample and tests
-`samples/data/raw/2025/sample_2025-10.csv` (repo root) is 67 real rows from October 2025, picked
-so that every cleaning rule fires once. Its output is in `samples/data/processed/`. To regenerate
+`samples/data/raw/2025/sample_2025-10.csv` (repo root) is 67 real rows from October 2025 (the
+files published 2026-10-15), picked so that every cleaning rule fires once. Its output is in `samples/data/processed/`. To regenerate
 it (from this folder):
 ```bash
 DATA_DIR=../../samples/data uv run beyond-eta-data
@@ -64,6 +75,7 @@ Run the tests (from this folder):
 ```bash
 uv run pytest
 ```
-`tests/test_clean.py` and `tests/test_snapshot.py` check each function on a few hand-made rows;
+`tests/test_clean.py`, `tests/test_snapshot.py` and `tests/test_ingest.py` check each function on
+a few hand-made rows (the download is faked, so tests need no internet);
 `tests/test_pipeline.py` runs the whole container logic on the sample and checks the manifest.
 pytest is a dev dependency, so it is not installed in the Docker image (`--no-dev`).
