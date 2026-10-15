@@ -2,6 +2,9 @@
 services:
   data:
     build: ./src/data
+    # repo's data/ folder: raw CSVs in data/raw/2025, snapshots out to data/processed
+    volumes:
+      - ./data:/data
 
   model:
     build: ./src/model
