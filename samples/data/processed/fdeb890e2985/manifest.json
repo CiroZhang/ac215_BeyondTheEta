@@ -1,0 +1,74 @@
+{
+  "snapshot_id": "fdeb890e2985",
+  "cleaning_version": 2,
+  "settings": {
+    "routes": [
+      "1",
+      "66",
+      "70",
+      "86"
+    ],
+    "year": "2025"
+  },
+  "source": {
+    "note": "no SOURCE.json: CSVs were added by hand"
+  },
+  "sources": [
+    {
+      "file": "sample_2025-10.csv",
+      "bytes": 7217,
+      "sha256": "d35458a175de6543caff4511ad5da93acc0b440afddd581d94921f977c036686"
+    }
+  ],
+  "date_range": {
+    "first_service_date": "2025-10-15",
+    "last_service_date": "2025-10-15"
+  },
+  "row_counts": {
+    "rows_in": 57,
+    "dropped_duplicates": 0,
+    "dropped_missing_trip_id": 1,
+    "dropped_trips_with_no_actual": 9,
+    "dropped_missing_actual": 1,
+    "headway_over_60_min_blanked": 1,
+    "rows_out": 46
+  },
+  "rows_by_route": {
+    "1": 8,
+    "66": 22,
+    "70": 16
+  },
+  "trips_by_route": {
+    "1": {
+      "trips": 2,
+      "trips_with_no_actual": 1
+    },
+    "66": {
+      "trips": 2,
+      "trips_with_no_actual": 0
+    },
+    "70": {
+      "trips": 2,
+      "trips_with_no_actual": 0
+    }
+  },
+  "created_at": "2026-10-15T22:11:40+00:00",
+  "columns": [
+    "service_date",
+    "direction_id",
+    "half_trip_id",
+    "stop_id",
+    "time_point_id",
+    "time_point_order",
+    "point_type",
+    "standard_type",
+    "scheduled",
+    "actual",
+    "route",
+    "delay_min",
+    "hour",
+    "day_of_week",
+    "headway_min",
+    "scheduled_headway_min"
+  ]
+}
