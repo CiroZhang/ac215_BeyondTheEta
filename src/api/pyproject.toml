@@ -1,12 +1,15 @@
 [project]
 name = "beyond-eta-api"
 version = "0.1.0"
-description = "Add your description here"
+description = "Serves reliability scores and chat replies to the frontend"
 authors = [
     { name = "leojxzhangg", email = "leojxzhangg@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
 
 [project.scripts]
 beyond-eta-api = "beyond_eta_api:main"
@@ -14,3 +17,9 @@ beyond-eta-api = "beyond_eta_api:main"
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.13.1",
+    "pytest>=9.1.1",
+]

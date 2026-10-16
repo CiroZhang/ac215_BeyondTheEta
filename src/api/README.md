@@ -2,13 +2,17 @@
 
 Backend service that serves reliability scores and ranked trip options to the frontend / agent.
 
-## Planned endpoints
+## Endpoints
 - `GET /health`: liveness check
-- `GET /reliability?route_id=...&stop_id=...`: reliability score for a route/stop
-- `POST /trips/rank`: rank candidate trips by speed vs. reliability
+- `GET /reliability?origin=...&destination=...`: route options with usual (median) and latest (90th percentile) minutes, a reliability level, and Google's estimate, ranked by latest arrival
+- `POST /chat` with `{"message": "...", "leave_at": "HH:MM"}`: returns `{"reply", "trip", "routes", "focus"}` for the frontend to draw
+
+`/chat` is the harness. Right now a scripted stand-in writes the reply; later Gemini writes it, calling `/reliability` (and the RAG search) as tools. The route numbers always come from the reliability code, never from the reply text.
+
+Interactive docs: http://localhost:8000/docs
 
 ## Plan
-Load model artifact from `src/model` and pulls live data from the MBTA V3 API.
+The routes are sample numbers for now. Next: load the model artifact from `src/model` and pull live data from the MBTA V3 API.
 
 ## Build & run
 From the repo root, build and run this service on its own:
@@ -16,3 +20,5 @@ From the repo root, build and run this service on its own:
 docker compose run --build --rm --no-deps api
 ```
 Locally (from this folder): `uv run beyond-eta-api`
+
+Tests (from this folder): `uv run pytest`

@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beyond the ETA</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --fg: #202124; --muted: #5f6368; --line: #e8eaed; --soft: #f1f3f4; --crimson: #a51c30; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--fg); font: 15px/1.5 "Product Sans", "Google Sans", "Outfit", system-ui, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 32px 16px 96px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 8px 0 0; }
+  .primary { display: block; width: 100%; margin-top: 20px; padding: 12px; border: 0; border-radius: 8px; background: var(--crimson); color: #fff; font: inherit; font-weight: 500; text-align: center; text-decoration: none; cursor: pointer; }
+  .link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+  .hidden { display: none; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .big { font-size: 20px; font-weight: 500; margin-top: 6px; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; margin: 10px 0; white-space: pre-line; }
+  .user { margin-left: auto; background: var(--crimson); color: #fff; }
+  .bot { background: var(--soft); }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; margin: 4px 4px 0 0; }
+  #ask { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 16px; }
+  #ask div { max-width: 520px; margin: 0 auto; display: flex; gap: 8px; }
+  #msg { flex: 1; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  #ask button { padding: 0 16px; border: 0; border-radius: 8px; background: var(--crimson); color: #fff; font: inherit; cursor: pointer; }
+  #map { height: 240px; border-radius: 10px; margin: 12px 0; }
+  .leg { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .High { color: #188038; } .Medium { color: #b06000; } .Low { color: #c5221f; }
+  #timeline { margin: 14px 0 4px; }
+  .tl-row { padding: 4px 0 6px; cursor: pointer; border-radius: 8px; }
+  .tl-row.selected { background: var(--soft); }
+  .tl-main { display: flex; align-items: center; gap: 10px; height: 40px; }
+  .tl-sub { display: block; font-size: 11px; font-weight: 400; }
+  #pick { margin-top: 10px; }
+  .tl-name { width: 96px; font-size: 13px; font-weight: 500; flex: none; padding-left: 6px; }
+  .tl-track { position: relative; flex: 1; height: 100%; }
+  .tl-range { width: 110px; flex: none; font-size: 12px; color: var(--muted); text-align: right; padding-right: 6px; }
+  .tl-title { font-weight: 500; margin-top: 14px; }
+  .tl-bar { position: absolute; top: 8px; height: 14px; border-radius: 7px; background: rgba(165, 28, 48, 0.16); border: 1px solid rgba(165, 28, 48, 0.35); }
+  .tl-typ { position: absolute; top: 5px; width: 3px; height: 20px; margin-left: -1px; border-radius: 2px; background: var(--crimson); }
+  .tl-end { position: absolute; top: 8px; width: 7px; height: 14px; margin-left: -7px; border-radius: 2px; background: var(--crimson); opacity: 0.75; }
+  .tl-dot { position: absolute; top: 9px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff; border: 2px solid var(--fg); }
+  .tl-axis { position: relative; height: 18px; margin: 2px 120px 0 112px; font-size: 11px; color: var(--muted); }
+  .tl-axis span { position: absolute; transform: translateX(-50%); }
+  .tl-legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; padding-left: 6px; }
+  .tl-legend i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="chat">
+    <h1 style="color: var(--crimson)">Beyond the ETA</h1>
+    <div class="muted small">Ask how reliable your bus trip is, based on past MBTA arrivals.</div>
+    <div id="examples">
+      <button class="chip">How do I get from the SEC to Widener Library?</button>
+      <button class="chip">What's the most reliable way to Widener right now?</button>
+    </div>
+    <div id="thread"></div>
+    <div id="results" class="hidden">
+      <div class="muted small" id="trip"></div>
+      <div id="timeline"></div>
+      <div class="small muted" id="pick"></div>
+      <div id="map"></div>
+    </div>
+  </section>
+
+  <section id="details" class="hidden">
+    <button class="link" data-go="chat">&larr; Back to chat</button>
+    <h1 id="dName"></h1>
+    <div id="dHeader"></div>
+    <div id="dLegs" style="margin: 16px 0"></div>
+    <div class="small" id="dNext"></div>
+    <div class="muted small" id="dBasis"></div>
+    <a class="primary" id="gmaps" target="_blank" rel="noopener">Open in Google Maps</a>
+  </section>
+</main>
+
+<form id="ask">
+  <div>
+    <input id="msg" placeholder="Ask about a trip…" autocomplete="off" maxlength="500">
+    <button>Send</button>
+  </div>
+</form>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // The back end (api container) does the work: POST /chat returns { reply, trip, routes, focus }.
+  // The page only draws what comes back.
+  const API = "http://localhost:8000";
+  const WALK = { color: "#5f6368", weight: 4, dashArray: "2 8" }, BUS = { color: "#a51c30", weight: 5 };
+  const $ = (id) => document.getElementById(id);
+
+  const fmt = (min) => {
+    const h = Math.floor(min / 60) % 24, m = min % 60;
+    return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  };
+  const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const toMinute = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+
+  const arrival = (r, leave) => `Arrive ${fmt(leave + r.med)} – ${fmt(leave + r.p90)}`;
+  const basis = (r) => r.trips ? `Based on ${r.trips.toLocaleString()} past MBTA bus trips on this route` : "Walking time is steady";
+  const summary = (r, leave) => `
+    <div class="big">${arrival(r, leave)}</div>
+    <div class="small"><span class="${r.level}">${r.level} reliability</span> · <span class="muted">usually ${r.med} min, up to ${r.p90} min</span></div>
+    <div class="muted small">Google estimate: arrive ${fmt(leave + r.google)}</div>`;
+
+  function show(id) {
+    document.querySelectorAll("section").forEach((s) => s.classList.toggle("hidden", s.id !== id));
+  }
+
+  function say(text, who) {
+    const div = document.createElement("div");
+    div.className = `msg ${who}`;
+    div.textContent = text;
+    $("thread").appendChild(div);
+    div.scrollIntoView({ behavior: "smooth", block: "end" });
+  }
+
+  let map, layer, routes = [], leave = 0, trip = null;
+  function draw(route) {
+    if (!map) {
+      map = L.map("map", { zoomControl: false });
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Tiles &copy; Esri", maxZoom: 16,
+      }).addTo(map);
+    }
+    layer?.remove();
+    layer = L.layerGroup().addTo(map);
+    const path = trip.path, end = path.length - 1;
+    const [a, b] = route.bus ?? [];
+    const segments = route.bus ? [[0, a, WALK], [a, b, BUS], [b, end, WALK]] : [[0, end, WALK]];
+    for (const [from, to, style] of segments) L.polyline(path.slice(from, to + 1), style).addTo(layer);
+    L.circleMarker(path[0], { radius: 6, color: "#202124", fillColor: "#fff", fillOpacity: 1 }).addTo(layer);
+    L.circleMarker(path[end], { radius: 6, color: "#202124", fillColor: "#202124", fillOpacity: 1 }).addTo(layer);
+    map.invalidateSize();
+    map.fitBounds(path, { padding: [24, 24] });
+  }
+
+  // One bar per route on a shared clock: usual arrival → latest arrival, with Google's single estimate as a dot
+  function renderTimeline() {
+    const times = routes.flatMap((r) => [leave + r.med, leave + r.p90, leave + r.google]);
+    const lo = Math.floor((Math.min(...times) - 1) / 5) * 5, hi = Math.ceil((Math.max(...times) + 1) / 5) * 5;
+    const pct = (t) => `${((t - lo) / (hi - lo)) * 100}%`;
+    const short = (t) => fmt(t).replace(/ [AP]M$/, "");
+    const rows = routes.map((r, i) => `
+      <div class="tl-row" data-name="${r.name}">
+        <div class="tl-main">
+        <span class="tl-name">${r.name}${i === 0 ? '<span class="tl-sub High">Recommended</span>' : ""}</span>
+        <div class="tl-track">
+          <div class="tl-bar" style="left: ${pct(leave + r.med)}; width: calc(${pct(leave + r.p90)} - ${pct(leave + r.med)})"></div>
+          <div class="tl-typ" style="left: ${pct(leave + r.med)}"></div>
+          <div class="tl-end" style="left: ${pct(leave + r.p90)}"></div>
+          <div class="tl-dot" style="left: ${pct(leave + r.google)}" title="Google estimate"></div>
+        </div>
+        <span class="tl-range">${short(leave + r.med)} – ${short(leave + r.p90)}<span class="tl-sub ${r.level}">${r.level} reliability</span></span>
+        </div>
+      </div>`).join("");
+    const ticks = [];
+    for (let t = lo; t <= hi; t += 5) ticks.push(`<span style="left: ${pct(t)}">${short(t)}</span>`);
+    $("timeline").innerHTML = `
+      <div class="tl-title">When you'd arrive</div>
+      <div class="muted small" style="margin-bottom: 6px">Range of arrival times, usual to latest arrival.</div>
+      ${rows}<div class="tl-axis">${ticks.join("")}</div>
+      <div class="tl-legend">
+        <span><i class="tl-typ" style="position: static; display: inline-block; height: 12px"></i>Usual arrival</span>
+        <span><i class="tl-bar" style="position: static; display: inline-block; width: 22px; height: 10px"></i>Range</span>
+        <span><i class="tl-end" style="position: static; display: inline-block; height: 12px; margin: 0 6px 0 0"></i>Latest arrival</span>
+        <span><i class="tl-dot" style="position: static; margin: 0 6px 0 0"></i>Google's estimate</span>
+      </div>`;
+    document.querySelectorAll(".tl-row").forEach((row) => row.onclick = () => select(row.dataset.name));
+  }
+
+  function select(name) {
+    const r = routes.find((x) => x.name === name);
+    document.querySelectorAll(".tl-row").forEach((c) => c.classList.toggle("selected", c.dataset.name === name));
+    $("pick").innerHTML = `<b>${r.name}</b> · ${basis(r)} · <button class="link">Details &rarr;</button>`;
+    $("pick").querySelector("button").onclick = () => showDetails(r);
+    draw(r);
+  }
+
+  function showRoutes(data) {
+    ({ trip, routes } = data);
+    leave = toMinute(trip.leave_at);
+    $("trip").textContent = `${trip.origin} → ${trip.destination}, leaving ${fmt(leave)}`;
+    $("results").classList.remove("hidden");
+    renderTimeline();
+    select(data.focus ?? routes[0].name);
+  }
+
+  async function send(text) {
+    if (!text.trim()) return;
+    $("examples").classList.add("hidden");
+    say(text, "user");
+    try {
+      const res = await fetch(`${API}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, leave_at: hhmm(new Date()) }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      say(data.reply, "bot");
+      if (data.routes.length) showRoutes(data);
+    } catch (err) {
+      say("Can't reach the server right now. Is the api container running?", "bot");
+    }
+  }
+
+  function showDetails(r) {
+    const spreads = r.legs.map((l) => l.p90 - l.med);
+    const riskiest = r.legs.length > 1 ? spreads.indexOf(Math.max(...spreads)) : -1;
+    const firstBus = r.every && Math.ceil((leave + r.legs[0].med) / r.every) * r.every;
+    const place = (v) => encodeURIComponent(`${v}, Boston, MA`);
+
+    $("dName").textContent = r.name;
+    $("dHeader").innerHTML = summary(r, leave);
+    $("dLegs").innerHTML = r.legs.map((l, i) => `
+      <div class="leg">
+        <div>${l.label}${i === riskiest ? ' <span class="small Low">· most variable</span>' : ""}</div>
+        <div class="muted small">Usually ${l.med} min, up to ${l.p90} min</div>
+      </div>`).join("");
+    $("dNext").textContent = r.every ? `Next ${r.name}: ${[0, 1, 2].map((k) => fmt(firstBus + k * r.every)).join(", ")}` : "";
+    $("dBasis").textContent = basis(r);
+    $("gmaps").href = `https://www.google.com/maps/dir/?api=1&origin=${place(trip.origin)}&destination=${place(trip.destination)}&travelmode=${r.bus ? "transit" : "walking"}`;
+    show("details");
+    $("ask").classList.add("hidden");
+  }
+
+  document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { show(b.dataset.go); $("ask").classList.remove("hidden"); });
+  document.querySelectorAll(".chip").forEach((c) => c.onclick = () => send(c.textContent));
+  $("ask").onsubmit = (e) => { e.preventDefault(); send($("msg").value); $("msg").value = ""; };
+</script>
+</body>
+</html>
