@@ -4,7 +4,7 @@ import argparse
 
 import chromadb
 
-from .ingest import COLLECTION, DATA
+from .config import COLLECTION, DATA
 
 
 def main():

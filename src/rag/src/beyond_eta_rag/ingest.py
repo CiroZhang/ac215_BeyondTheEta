@@ -1,13 +1,11 @@
 """Extract PDF text and store overlapping chunks in local Chroma."""
 
 import json
-from pathlib import Path
 
 import chromadb
 import pymupdf
 
-DATA = Path(__file__).resolve().parents[2] / "data"
-COLLECTION = "construction"
+from .config import COLLECTION, DATA
 
 
 def main():

@@ -11,8 +11,10 @@ import time
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
+from .config import DATA
+
 SOURCE = "https://www.cambridgema.gov/departments/publicworks/cityprojects/weeklyconstructionhighlights"
-DEFAULT_OUTPUT = Path(__file__).resolve().parents[2] / "data" / "raw"
+DEFAULT_OUTPUT = DATA / "raw"
 
 
 class ReportLinks(HTMLParser):

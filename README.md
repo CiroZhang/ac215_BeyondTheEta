@@ -7,7 +7,7 @@
 src/
 ├── data/    # data ingestion & preprocessing
 ├── model/   # model training
-├── rag/     # RAG skeleton
+├── rag/     # construction PDF retrieval
 └── api/     # backend service
 docker-compose.yml   # runs the full pipeline
 ```
@@ -22,8 +22,7 @@ From the repo root, build all images and run the pipeline (`data` → `model` + 
 ```bash
 docker compose up --build
 ```
-After data exits successfully, model and RAG run independently. The API starts
-after both exit successfully. RAG currently prints a placeholder message only.
+
 
 Stop and remove containers:
 ```bash

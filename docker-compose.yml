@@ -11,6 +11,9 @@ services:
 
   rag:
     build: ./src/rag
+    volumes:
+      - ./src/rag/data:/app/data
+      - rag-model-cache:/root/.cache/chroma
     depends_on:
       data:
         condition: service_completed_successfully
@@ -22,3 +25,6 @@ services:
         condition: service_completed_successfully
       rag:
         condition: service_completed_successfully
+
+volumes:
+  rag-model-cache:
