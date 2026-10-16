@@ -22,6 +22,20 @@ Git and Docker builds. Reruns skip existing PDFs; add `--refresh` to re-download
 Only reports listed on the source page are available, so some weeks are missing.
 The downloader uses Python's standard library; no extra packages are needed.
 
+Then index the PDFs and search their text (from `src/rag`):
+
+```bash
+uv run --locked python -m beyond_eta_rag.ingest
+uv run --locked python -m beyond_eta_rag.query "Construction on Mount Auburn Street"
+```
+
+Ingestion extracts page text, splits it into overlapping chunks, and embeds it
+with Chroma's default local model (downloaded on first use). The database is
+saved in `data/chroma/` and ignored by Git. Reruns replace each PDF's chunks.
+Queries return three matching text passages with report labels, page numbers,
+and source URLs. This baseline searches all years; it does not filter dates,
+map routes to streets, or generate an LLM answer.
+
 ## Local development
 
 From the repository root:
