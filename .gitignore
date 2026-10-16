@@ -20,3 +20,7 @@ secrets/
 .DS_Store
 .vscode/
 .idea/
+
+# Downloaded RAG source PDFs and manifest
+/src/rag/data/raw/
+/src/rag/data/chroma/
