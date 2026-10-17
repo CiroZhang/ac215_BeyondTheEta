@@ -118,7 +118,7 @@
     div.scrollIntoView({ behavior: "smooth", block: "end" });
   }
 
-  let map, layer, routes = [], leave = 0, trip = null;
+  let map, layer, routes = [], leave = 0, trip = null, history = [];
   function draw(route) {
     if (!map) {
       map = L.map("map", { zoomControl: false });
@@ -197,11 +197,12 @@
       const res = await fetch(`${API}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ message: text, history }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       say(data.reply, "bot");
+      history.push({ role: "user", text }, { role: "app", text: data.reply });
       if (data.routes.length) showRoutes(data);
     } catch (err) {
       // a page opened from the file itself has no web address, so the api refuses it (CORS)

@@ -1,12 +1,6 @@
-"""Lookup table: trip + bus route -> the stops to get on and off at, and the streets in between.
+# Which MBTA stops each trip and bus uses, the walks to and from them, and the streets on the way
+# Stop IDs are from the MBTA API, walk minutes are estimates
 
-Stop IDs from the MBTA V3 API (/stops and /schedules for Monday 2026-10-19). Still to confirm with
-Mark: each stop must be a timepoint in the arrival/departure data, or the model has no history
-for it. Walk minutes are estimates. Later the MBTA API replaces this table (stops near a place,
-then the schedule).
-"""
-
-# (origin, destination, bus route) -> stops, walk minutes to and from them, streets the bus uses
 STOPS_TABLE = {
     ("SEC", "Widener", "66"): {
         "start_id": "2561", "start": "N Harvard St @ Western Ave", "walk_to_start": 4,
@@ -26,5 +20,4 @@ STOPS_TABLE = {
         "street_names": ["JFK St", "N Harvard St", "Western Ave"]},
 }
 
-# Walking the whole way, either direction
 WALK_STREETS = ["Western Ave", "N Harvard St", "JFK St"]
