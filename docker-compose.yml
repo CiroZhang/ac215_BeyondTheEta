@@ -16,6 +16,10 @@ services:
     build: ./src/api
     ports:
       - "8000:8000"   # HOST:CONTAINER
+    # .env holds GEMINI_API_KEY (never committed); without it /chat uses scripted replies
+    env_file:
+      - path: .env
+        required: false
     depends_on:
       model:
         condition: service_completed_successfully

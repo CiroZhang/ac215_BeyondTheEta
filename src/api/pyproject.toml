@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
+    "google-genai>=1.0",
     "tzdata>=2026.5",
     "uvicorn>=0.30",
 ]
@@ -19,8 +20,3 @@ beyond-eta-api = "beyond_eta_api:main"
 requires = ["uv_build>=0.12.10,<0.13.0"]
 build-backend = "uv_build"
 
-[dependency-groups]
-dev = [
-    "httpx2>=2.13.1",
-    "pytest>=9.1.1",
-]

@@ -214,7 +214,6 @@
   function showDetails(r) {
     const spreads = r.legs.map((l) => l.p90 - l.med);
     const riskiest = r.legs.length > 1 ? spreads.indexOf(Math.max(...spreads)) : -1;
-    const firstBus = r.every && Math.ceil((leave + r.legs[0].med) / r.every) * r.every;
     const place = (v) => encodeURIComponent(`${v}, Boston, MA`);
 
     $("dName").textContent = r.name;
@@ -224,7 +223,7 @@
         <div>${l.label}${i === riskiest ? ' <span class="small Low">· most variable</span>' : ""}</div>
         <div class="muted small">Usually ${l.med} min, up to ${l.p90} min</div>
       </div>`).join("");
-    $("dNext").textContent = r.every ? `Next ${r.name}: ${[0, 1, 2].map((k) => fmt(firstBus + k * r.every)).join(", ")}` : "";
+    $("dNext").textContent = r.departures.length ? `Next ${r.name}: ${r.departures.map((t) => fmt(toMinute(t))).join(", ")} (Monday schedule)` : "";
     $("dBasis").textContent = basis(r);
     $("gmaps").href = `https://www.google.com/maps/dir/?api=1&origin=${place(trip.origin)}&destination=${place(trip.destination)}&travelmode=${r.bus ? "transit" : "walking"}`;
     show("details");

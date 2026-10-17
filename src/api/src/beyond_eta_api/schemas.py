@@ -8,6 +8,11 @@ class Leg(BaseModel):
     label: str
     med: int  # usual minutes
     p90: int  # latest minutes (90th percentile)
+    # bus legs only: the model's input fields (bus route, MBTA stop IDs to get on and off at)
+    route: str | None = None
+    start_id: str | None = None
+    end_id: str | None = None
+    scheduled_time: str | None = None  # "HH:MM", the bus you catch
 
 
 class Route(BaseModel):
@@ -15,7 +20,8 @@ class Route(BaseModel):
     bus: list[int] | None  # start and end index of the bus stretch in the trip path
     trips: int | None  # past MBTA trips the numbers are based on
     google: int  # Google's single estimate, minutes
-    every: int | None  # minutes between buses
+    departures: list[str]  # next scheduled buses from the start stop, "HH:MM"
+    street_names: list[str]  # streets the route uses, for the construction search
     legs: list[Leg]
     med: int
     p90: int
@@ -32,6 +38,15 @@ class Trip(BaseModel):
 class ChatRequest(BaseModel):
     # surrounding spaces are removed before the length check, so a blank message is rejected
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class TripRequest(BaseModel):
+    """The trip fields Gemini reads from one message (structured output)."""
+    about_trip: bool  # False for greetings and unrelated questions
+    origin: Literal["SEC", "Widener", "other"] | None
+    destination: Literal["SEC", "Widener", "other"] | None
+    leave_at: str | None  # "HH:MM", 24-hour, if the message gives a time
+    route: Literal["Bus 66", "Bus 86", "Walk"] | None  # if the message asks about one route
 
 
 class ChatResponse(BaseModel):

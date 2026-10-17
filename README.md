@@ -32,6 +32,8 @@ docker compose down
 To build/run a single service, see its README.
 
 ## Run the app (frontend + api)
+For Gemini replies, first copy `.env.example` to `.env` and paste a free Gemini key into it (see `src/api/README.md`). Without it the chat says it can't reach Gemini.
+
 To try the app without running the data pipeline first:
 ```bash
 docker compose up --build --no-deps api frontend
