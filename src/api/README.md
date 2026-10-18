@@ -11,10 +11,10 @@ Interactive docs: http://localhost:8000/docs
 ## How /chat works
 `chat.py` runs three steps for each message:
 1. **Gemini reads the message** (with the conversation) into trip fields: origin, destination, leave time, route asked about (structured output, `TripRequest` in `schemas.py`).
-2. **The code computes the routes** (`reliability.py`): `stops_table.py` gives each bus route's MBTA stop IDs and street names; each bus leg carries the model's input (`route`, `start_id`, `end_id`); routes get usual (median) and latest (90th percentile) minutes and are ranked by latest arrival. Bus departures come from the MBTA V3 API schedule (Monday's, for now): the bus you catch sets `scheduled_time` and the wait. Ride and walk times are sample numbers for now (`BUSES`, `WALK`, `stops_table.py`).
+2. **The code computes the routes** (`reliability.py`): `stops_table.py` gives each bus route's MBTA stop IDs and street names; each bus leg carries the model's input (`route`, `start_id`, `end_id`); routes get usual (median) and latest (90th percentile) minutes and are ranked by latest arrival. Bus departures come from the MBTA V3 API schedule (Monday's, for now): the bus you catch sets `scheduled_time`. **Ciro's model** (`POST http://model:8001/predict`) predicts when that bus reaches the stop where you get off: usual = `predicted`, latest = the top of its 80% `range`. Walk times are estimates (`WALK`, `stops_table.py`).
 3. **Gemini writes the reply** from those numbers and the conversation. With no routes (small talk, or a place we don't cover), it says what the app can do.
 
-The route numbers sent to the page always come from step 2, never from Gemini's text. Without `GEMINI_API_KEY`, or if Gemini can't be reached, the chat says so. Only SEC <-> Widener has routes so far. Next: Ciro's model at `http://model:8002/bus_times` and Leo's search at `http://rag:8001/construction` (the `construction_passages` field in `chat.py`).
+The route numbers sent to the page always come from step 2, never from Gemini's text. Without `GEMINI_API_KEY`, or if Gemini can't be reached, the chat says so. Only SEC <-> Widener has routes so far. Next: Leo's search at `http://rag:8002/construction` (the `construction_passages` field in `chat.py`). The api needs the model container running (its server comes from the model branch).
 
 ## Gemini key
 Get a free key at https://aistudio.google.com/apikey (no billing needed; free-tier prompts may be used by Google to improve its products, so don't send anything private). Then from the repo root:
