@@ -2,13 +2,15 @@
 
 Construction PDFs → chunks → Chroma → retrieved passages.
 
+- Chunking: PyMuPDF extracts text per page; 120-word chunks with 20-word overlap.
+- Embeddings: Chroma’s default ONNX `all-MiniLM-L6-v2` model produces 384-dimensional vectors for chunks and queries.
+
 ## MS2 data
 
 - Source: [Cambridge Weekly Construction Highlights](https://www.cambridgema.gov/departments/publicworks/cityprojects/weeklyconstructionhighlights).
 - Downloads linked reports from 2022 onward; some weeks are missing.
 - `data/raw/`: PDFs and source/hash manifest (gitignored).
 - `data/chroma/`: persistent vector database (gitignored).
-- Downloads skip existing PDFs; ingestion replaces each PDF's chunks.
 
 ## Local pipeline
 
@@ -39,6 +41,7 @@ uv run --locked python -m beyond_eta_rag.query "Construction on Mount Auburn Str
 - Downloader: `--refresh` re-downloads PDFs.
 - Query: three passages with report labels, pages, and source URLs.
 - No date filtering, route mapping, or generated LLM answer yet.
+- Our MS2 run log and an example query with its output are in `MS2_materials/`.
 
 ## Docker
 
@@ -48,10 +51,10 @@ From the repository root, with Docker Desktop running:
 # Validate configuration
 docker compose config --quiet
 
-# Full pipeline: data → model + RAG → API
+# Full pipeline: data → model → API (RAG runs after data too)
 docker compose up --build
 
-# Confirm all four services exited with code 0
+# Check that data, model, and rag exited with code 0 (api and frontend keep running)
 docker compose ps -a
 
 # Query saved data without downloading or ingesting again
@@ -67,7 +70,6 @@ RAG only:
 docker compose run --build --rm --no-deps rag
 ```
 
-- PDFs/database: `./src/rag/data` mounted at `/app/data`.
 - Embedding cache: persistent `rag-model-cache` volume.
 - First run needs internet and may take several minutes.
 - Expected RAG log: download → ingest → query → three passages with sources.

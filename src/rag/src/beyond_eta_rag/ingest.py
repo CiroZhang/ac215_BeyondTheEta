@@ -16,9 +16,14 @@ def main():
     manifest = json.loads((raw / "manifest.json").read_text())
     reports = {r["filename"]: r for r in manifest["reports"].values()}
     collection = chromadb.PersistentClient(path=str(DATA / "chroma")).get_or_create_collection(COLLECTION)
-    total = 0
+    total = skipped = 0
     for pdf in pdfs:
         report = reports[pdf.name]
+        # skip anything already indexed with same content by hash
+        indexed = collection.get(where={"filename": pdf.name}, limit=1, include=["metadatas"])["metadatas"]
+        if indexed and indexed[0].get("sha256") == report["sha256"]:
+            skipped += 1
+            continue
         ids, texts, metadata = [], [], []
         with pymupdf.open(pdf) as document:
             for page_number, page in enumerate(document, start=1):
@@ -31,7 +36,7 @@ def main():
                     texts.append(" ".join(words[start:start + 120]))
                     metadata.append({
                         "filename": pdf.name, "page": page_number,
-                        "source_url": report["url"],
+                        "source_url": report["url"], "sha256": report["sha256"],
                         "report_year": report["year"], "report_label": report["label"],
                     })
         if not texts:
@@ -43,7 +48,7 @@ def main():
                               metadatas=metadata[start:start + 64])
         total += len(ids)
         print(f"Indexed {pdf.name}: {len(ids)} chunks", flush=True)
-    print(f"Indexed {total} chunks from {len(pdfs)} PDFs in {DATA / 'chroma'}")
+    print(f"Indexed {total} chunks from {len(pdfs) - skipped} PDFs; skipped {skipped} unchanged PDFs; database: {DATA / 'chroma'}")
 
 
 if __name__ == "__main__":

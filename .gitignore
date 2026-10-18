@@ -26,3 +26,4 @@ secrets/
 # Downloaded RAG source PDFs and manifest
 /src/rag/data/raw/
 /src/rag/data/chroma/
+/src/rag/data/last_run.txt
