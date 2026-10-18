@@ -1,7 +1,10 @@
-# Runs data -> (model and rag) -> api
+# Runs the pipeline in order: data -> model -> api, plus the frontend
 services:
   data:
     build: ./src/data
+    # repo's data/ folder: raw CSVs in data/raw/2025, snapshots out to data/processed
+    volumes:
+      - ./data:/data
 
   model:
     build: ./src/model
@@ -20,11 +23,16 @@ services:
 
   api:
     build: ./src/api
+    ports:
+      - "8000:8000"   # HOST:CONTAINER
     depends_on:
       model:
         condition: service_completed_successfully
-      rag:
-        condition: service_completed_successfully
+
+  frontend:
+    build: ./src/frontend
+    ports:
+      - "8080:80"     # open http://localhost:8080
 
 volumes:
   rag-model-cache:

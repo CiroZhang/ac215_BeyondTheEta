@@ -1,12 +1,15 @@
 [project]
 name = "beyond-eta-data"
 version = "0.1.0"
-description = "Add your description here"
+description = "Cleans MBTA bus arrival/departure CSVs into versioned Parquet snapshots"
 authors = [
     { name = "leojxzhangg", email = "leojxzhangg@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pandas>=3.0.6",
+    "pyarrow>=26.0.0",
+]
 
 [project.scripts]
 beyond-eta-data = "beyond_eta_data:main"
@@ -14,3 +17,8 @@ beyond-eta-data = "beyond_eta_data:main"
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
