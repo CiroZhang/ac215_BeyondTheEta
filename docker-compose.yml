@@ -8,6 +8,13 @@ services:
 
   model:
     build: ./src/model
+    # model API: POST localhost:8001/predict
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      retries: 12
     depends_on:
       data:
         condition: service_completed_successfully
@@ -18,7 +25,7 @@ services:
       - "8000:8000"   # HOST:CONTAINER
     depends_on:
       model:
-        condition: service_completed_successfully
+        condition: service_healthy
 
   frontend:
     build: ./src/frontend
