@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from .rag import construction_notices
 from .reliability import DESTINATION, ORIGIN, PATH, ranked_routes
 
 TRIP_WORDS = re.compile(r"\b(from|to|get|way|route|reliab)", re.IGNORECASE)
@@ -39,7 +40,8 @@ def chat_reply(message: str, leave_at: str | None = None) -> dict:
     if asked:
         reply = (f"{asked['name']}: usually {asked['med']} min, up to {asked['p90']} min "
                  f"({asked['level'].lower()} reliability).")
-        return {"reply": reply, "trip": trip, "routes": routes, "focus": asked["name"]}
+        return {"reply": reply, "trip": trip, "routes": routes, "focus": asked["name"],
+                "notices": construction_notices(asked)}
 
     if TRIP_WORDS.search(message):
         best = routes[0]
@@ -49,7 +51,8 @@ def chat_reply(message: str, leave_at: str | None = None) -> dict:
         if fastest is not best:
             reply += (f"\n{fastest['name']} is usually faster ({fastest['med']} min), "
                       f"but it can take up to {fastest['p90']} min.")
-        return {"reply": reply, "trip": trip, "routes": routes, "focus": best["name"]}
+        return {"reply": reply, "trip": trip, "routes": routes, "focus": best["name"],
+                "notices": construction_notices(best)}
 
     return {"reply": "I can compare bus and walking routes between campus places and tell you how "
                      "reliable each one is. Try asking about a trip."}

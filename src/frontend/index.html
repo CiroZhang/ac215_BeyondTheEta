@@ -202,6 +202,7 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       say(data.reply, "bot");
+      if (data.notices?.length) say("Construction notices near this route:\n" + data.notices.map((n) => `• ${n.report}, p. ${n.page}: ${n.text}`).join("\n"), "bot");
       if (data.routes.length) showRoutes(data);
     } catch (err) {
       // a page opened from the file itself has no web address, so the api refuses it (CORS)
