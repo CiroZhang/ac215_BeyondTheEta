@@ -15,6 +15,6 @@ def construction_notices(route: dict) -> list[dict]:
     try:
         with urlopen(f"{RAG_URL}/search?q={quote(question)}", timeout=5) as response:
             notices = json.load(response)[:2]
-    except (OSError, ValueError):
+    except OSError:
         return []
     return [{**n, "text": " ".join(n["text"].split()[:30]) + " …"} for n in notices]

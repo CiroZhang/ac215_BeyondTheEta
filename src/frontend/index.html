@@ -12,7 +12,7 @@
   body { margin: 0; color: var(--fg); font: 15px/1.5 "Product Sans", "Google Sans", "Outfit", system-ui, sans-serif; }
   main { max-width: 520px; margin: 0 auto; padding: 32px 16px 96px; }
   h1 { font-size: 22px; font-weight: 500; margin: 8px 0 0; }
-  .primary { display: block; width: 100%; margin-top: 20px; padding: 12px; border: 0; border-radius: 8px; background: var(--crimson); color: #fff; font: inherit; font-weight: 500; text-align: center; text-decoration: none; cursor: pointer; }
+  .primary { display: block; margin-top: 20px; padding: 12px; border-radius: 8px; background: var(--crimson); color: #fff; font-weight: 500; text-align: center; text-decoration: none; }
   .link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
   .hidden { display: none; }
   .muted { color: var(--muted); }
@@ -30,9 +30,8 @@
   .leg { padding: 10px 0; border-bottom: 1px solid var(--line); }
   .High { color: #188038; } .Medium { color: #b06000; } .Low { color: #c5221f; }
   #timeline { margin: 14px 0 4px; }
-  .tl-row { padding: 4px 0 6px; cursor: pointer; border-radius: 8px; }
+  .tl-row { display: flex; align-items: center; gap: 10px; height: 50px; padding: 4px 0 6px; cursor: pointer; border-radius: 8px; }
   .tl-row.selected { background: var(--soft); }
-  .tl-main { display: flex; align-items: center; gap: 10px; height: 40px; }
   .tl-sub { display: block; font-size: 11px; font-weight: 400; }
   #pick { margin-top: 10px; }
   .tl-name { width: 96px; font-size: 13px; font-weight: 500; flex: none; padding-left: 6px; }
@@ -46,7 +45,7 @@
   .tl-axis { position: relative; height: 18px; margin: 2px 120px 0 106px; font-size: 11px; color: var(--muted); }
   .tl-axis span { position: absolute; transform: translateX(-50%); }
   .tl-legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; padding-left: 6px; }
-  .tl-legend i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .tl-legend i { position: static; display: inline-block; vertical-align: middle; margin: 0 6px 0 0; }
 </style>
 </head>
 <body>
@@ -65,10 +64,16 @@
       <div class="small muted" id="pick"></div>
       <div id="map"></div>
     </div>
+    <form id="ask">
+      <div>
+        <input id="msg" placeholder="Ask about a trip…" autocomplete="off" maxlength="500">
+        <button>Send</button>
+      </div>
+    </form>
   </section>
 
   <section id="details" class="hidden">
-    <button class="link" data-go="chat">&larr; Back to chat</button>
+    <button class="link" onclick="show('chat')">&larr; Back to chat</button>
     <h1 id="dName"></h1>
     <div id="dHeader"></div>
     <div id="dLegs" style="margin: 16px 0"></div>
@@ -77,13 +82,6 @@
     <a class="primary" id="gmaps" target="_blank" rel="noopener">Open in Google Maps</a>
   </section>
 </main>
-
-<form id="ask">
-  <div>
-    <input id="msg" placeholder="Ask about a trip…" autocomplete="off" maxlength="500">
-    <button>Send</button>
-  </div>
-</form>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -99,10 +97,9 @@
   };
   const toMinute = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 
-  const arrival = (r, leave) => `Arrive ${fmt(leave + r.med)} – ${fmt(leave + r.p90)}`;
   const basis = (r) => r.trips ? `Based on ${r.trips.toLocaleString()} past MBTA bus trips on this route` : "Walking time is steady";
   const summary = (r, leave) => `
-    <div class="big">${arrival(r, leave)}</div>
+    <div class="big">Arrive ${fmt(leave + r.med)} – ${fmt(leave + r.p90)}</div>
     <div class="small"><span class="${r.level}">${r.level} reliability</span> · <span class="muted">usually ${r.med} min, up to ${r.p90} min</span></div>
     <div class="muted small">Google estimate: arrive ${fmt(leave + r.google)}</div>`;
 
@@ -129,9 +126,8 @@
     layer?.remove();
     layer = L.layerGroup().addTo(map);
     const path = trip.path, end = path.length - 1;
-    const [a, b] = route.bus ?? [];
-    const segments = route.bus ? [[0, a, WALK], [a, b, BUS], [b, end, WALK]] : [[0, end, WALK]];
-    for (const [from, to, style] of segments) L.polyline(path.slice(from, to + 1), style).addTo(layer);
+    L.polyline(path, WALK).addTo(layer);
+    if (route.bus) L.polyline(path.slice(route.bus[0], route.bus[1] + 1), BUS).addTo(layer);
     L.circleMarker(path[0], { radius: 6, color: "#202124", fillColor: "#fff", fillOpacity: 1 }).addTo(layer);
     L.circleMarker(path[end], { radius: 6, color: "#202124", fillColor: "#202124", fillOpacity: 1 }).addTo(layer);
     map.invalidateSize();
@@ -146,7 +142,6 @@
     const short = (t) => fmt(t).replace(/ [AP]M$/, "");
     const rows = routes.map((r, i) => `
       <div class="tl-row" data-name="${r.name}">
-        <div class="tl-main">
         <span class="tl-name">${r.name}${i === 0 ? '<span class="tl-sub High">Recommended</span>' : ""}</span>
         <div class="tl-track">
           <div class="tl-bar" style="left: ${pct(leave + r.med)}; width: calc(${pct(leave + r.p90)} - ${pct(leave + r.med)})"></div>
@@ -155,7 +150,6 @@
           <div class="tl-dot" style="left: ${pct(leave + r.google)}" title="Google estimate"></div>
         </div>
         <span class="tl-range">${short(leave + r.med)} – ${short(leave + r.p90)}<span class="tl-sub ${r.level}">${r.level} reliability</span></span>
-        </div>
       </div>`).join("");
     const ticks = [];
     for (let t = lo; t <= hi; t += 5) ticks.push(`<span style="left: ${pct(t)}">${short(t)}</span>`);
@@ -164,10 +158,10 @@
       <div class="muted small" style="margin-bottom: 6px">Range of arrival times, usual to latest arrival.</div>
       ${rows}<div class="tl-axis">${ticks.join("")}</div>
       <div class="tl-legend">
-        <span><i class="tl-typ" style="position: static; display: inline-block; height: 12px"></i>Usual arrival</span>
-        <span><i class="tl-bar" style="position: static; display: inline-block; width: 22px; height: 10px"></i>Range</span>
-        <span><i class="tl-end" style="position: static; display: inline-block; height: 12px; margin: 0 6px 0 0"></i>Latest arrival</span>
-        <span><i class="tl-dot" style="position: static; margin: 0 6px 0 0"></i>Google's estimate</span>
+        <span><i class="tl-typ" style="height: 12px"></i>Usual arrival</span>
+        <span><i class="tl-bar" style="width: 22px; height: 10px"></i>Range</span>
+        <span><i class="tl-end" style="height: 12px"></i>Latest arrival</span>
+        <span><i class="tl-dot"></i>Google's estimate</span>
       </div>`;
     document.querySelectorAll(".tl-row").forEach((row) => row.onclick = () => select(row.dataset.name));
   }
@@ -186,7 +180,7 @@
     $("trip").textContent = `${trip.origin} → ${trip.destination}, leaving ${fmt(leave)}`;
     $("results").classList.remove("hidden");
     renderTimeline();
-    select(data.focus ?? routes[0].name);
+    select(data.focus);
   }
 
   async function send(text) {
@@ -203,7 +197,7 @@
       const data = await res.json();
       say(data.reply, "bot");
       history.push({ role: "user", text }, { role: "app", text: data.reply });
-      const notices = data.notices?.map((n) => `• ${n.report}, p. ${n.page}: ${n.text}`).join("\n");
+      const notices = data.notices.map((n) => `• ${n.report}, p. ${n.page}: ${n.text}`).join("\n");
       if (notices && notices !== shownNotices) say("From past Cambridge construction reports (may not apply):\n" + notices, "bot");
       shownNotices = notices || shownNotices;
       if (data.routes.length) showRoutes(data);
@@ -211,7 +205,6 @@
       // a page opened from the file itself has no web address, so the api refuses it (CORS)
       say(location.protocol === "file:"
         ? "This page needs to be opened at http://localhost:8080, not from the file."
-        : err.message.startsWith("HTTP") ? `The server hit an error (${err.message}). Check the api logs.`
         : "Can't reach the server right now. Is the api container running? (It may still be waiting for rag.)", "bot");
     }
   }
@@ -232,10 +225,7 @@
     $("dBasis").textContent = basis(r);
     $("gmaps").href = `https://www.google.com/maps/dir/?api=1&origin=${place(trip.origin)}&destination=${place(trip.destination)}&travelmode=${r.bus ? "transit" : "walking"}`;
     show("details");
-    $("ask").classList.add("hidden");
   }
-
-  document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { show(b.dataset.go); $("ask").classList.remove("hidden"); });
   document.querySelectorAll(".chip").forEach((c) => c.onclick = () => send(c.textContent));
   $("ask").onsubmit = (e) => { e.preventDefault(); send($("msg").value); $("msg").value = ""; };
 </script>

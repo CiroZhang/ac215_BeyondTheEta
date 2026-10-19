@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 from .stops_table import STOPS_TABLE
 
 BOSTON = ZoneInfo("America/New_York")
-Z90 = 1.2816  # 90th percentile of a normal distribution
 PLACES = {"SEC": "Science and Engineering Complex", "Widener": "Widener Library"}
 
 # Approximate map line, SEC -> Widener
@@ -35,12 +34,6 @@ def to_minute(hhmm: str) -> int:
 # The format the page and the model use
 def hhmm(minute: int) -> str:
     return f"{minute // 60 % 24:02d}:{minute % 60:02d}"
-
-
-# Gives the map line for the trip
-# Flips it when the trip starts at Widener
-def trip_path(origin: str) -> list[list[float]]:
-    return PATH if origin == "SEC" else PATH[::-1]
 
 
 # Gives the date of the coming Monday, or today if it is Monday
@@ -79,29 +72,26 @@ def walk(to: str, minutes: int) -> dict:
     return {"label": f"Walk to {to}", "med": minutes, "p90": minutes + 1}
 
 
-# Builds one route per bus in the stops table, plus walking the whole way
+# Builds one route per bus in BUSES, plus walking the whole way
 # Each bus uses the next scheduled departure and Ciro's predicted arrival, so the wait is included
 # Gives back nothing if we don't cover the trip
 def trip_routes(origin: str, destination: str, leave: int) -> list[dict]:
+    stops = STOPS_TABLE.get((origin, destination))
+    if not stops:
+        return []
+    at_stop = leave + stops["walk_to_start"]
     routes = []
-    for (start, end, bus), stops in STOPS_TABLE.items():
-        if (start, end) != (origin, destination):
-            continue
-        at_stop = leave + stops["walk_to_start"]
+    for bus, info in BUSES.items():
         times = departures(stops["start_id"], bus, at_stop)
-        if not times:
-            continue
         usual, latest = bus_arrival(bus, stops["start_id"], stops["end_id"], times[0])
-        info = BUSES[bus]
         routes.append({"name": f"Bus {bus}", "bus": [1, 5], "google": info["google"],
                        "trips": info["trips"], "departures": [hhmm(t) for t in times], "legs": [
             walk(stops["start"], stops["walk_to_start"]),
             {"label": f"Bus {bus} to {stops['end']}", "med": usual - at_stop, "p90": latest - at_stop},
             walk(PLACES[destination], stops["walk_from_end"])]})
-    if routes:
-        routes.append({"name": "Walk", "bus": None, "google": WALK["google"], "trips": None,
-                       "departures": [], "legs": [
-            {"label": f"Walk to {PLACES[destination]}", "med": WALK["med"], "p90": WALK["p90"]}]})
+    routes.append({"name": "Walk", "bus": None, "google": WALK["google"], "trips": None,
+                   "departures": [], "legs": [
+        {"label": f"Walk to {PLACES[destination]}", "med": WALK["med"], "p90": WALK["p90"]}]})
     return routes
 
 
@@ -109,8 +99,7 @@ def trip_routes(origin: str, destination: str, leave: int) -> list[dict]:
 # Rates the route High, Medium or Low by the gap between the two
 def score(route: dict) -> dict:
     med = sum(leg["med"] for leg in route["legs"])
-    sd = sqrt(sum(((leg["p90"] - leg["med"]) / Z90) ** 2 for leg in route["legs"]))
-    p90 = round(med + Z90 * sd)
+    p90 = round(med + sqrt(sum((leg["p90"] - leg["med"]) ** 2 for leg in route["legs"])))
     level = "High" if p90 - med <= 3 else "Medium" if p90 - med <= 7 else "Low"
     return {**route, "med": med, "p90": p90, "level": level}
 

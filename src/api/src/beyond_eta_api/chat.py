@@ -9,7 +9,7 @@ from google import genai
 from google.genai import types
 
 from .rag import construction_notices
-from .reliability import BOSTON, PLACES, ranked_routes, to_minute, trip_path
+from .reliability import BOSTON, PATH, PLACES, ranked_routes, to_minute
 from .schemas import TripRequest, Turn
 
 log = logging.getLogger(__name__)
@@ -91,5 +91,5 @@ def chat_reply(message: str, history: list[Turn]) -> dict:
     if not routes:
         return {"reply": reply}
     trip = {"origin": PLACES[request.origin], "destination": PLACES[request.destination],
-            "leave_at": leave_at, "path": trip_path(request.origin)}
+            "leave_at": leave_at, "path": PATH if request.origin == "SEC" else PATH[::-1]}
     return {"reply": reply, "trip": trip, "routes": routes, "focus": focus["name"], "notices": notices}

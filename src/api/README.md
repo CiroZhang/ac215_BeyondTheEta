@@ -4,14 +4,14 @@ Backend service that answers the page's chat messages with ranked, reliability-s
 
 ## Endpoints
 - `GET /health`: liveness check
-- `POST /chat` with `{"message": "...", "history": [{"role": "user" or "app", "text": "..."}]}`: returns `{"reply", "trip", "routes", "focus", "notices"}` for the frontend to draw. `history` is the conversation so far, so follow-ups work. `notices` are construction passages from the rag container.
+- `POST /chat` with `{"message": "...", "history": [{"role": "user" or "app", "text": "..."}]}`: returns `{"reply", "trip", "routes", "focus", "notices"}` for the frontend to draw. `history` is the conversation so far, so follow-ups work.
 
 Interactive docs: http://localhost:8000/docs
 
 ## How /chat works
 `chat.py` runs these steps for each message:
 1. **Gemini reads the message** (with the conversation) into trip fields: origin, destination, leave time, route asked about (structured output, `TripRequest` in `schemas.py`).
-2. **The code computes the routes** (`reliability.py`). `stops_table.py` gives each bus route's MBTA stop IDs and walks. The MBTA V3 API schedule (Monday's, for now) gives the next departures. **Ciro's model** (`POST http://model:8001/predict`) predicts when that bus reaches the stop where you get off: usual = `predicted`, latest = the top of its 80% `range`. Routes get usual and latest minutes, a reliability level, and are ranked by latest arrival. Walk times are estimates (`WALK` in `reliability.py`, `walk_to_start`/`walk_from_end` in `stops_table.py`).
+2. **The code computes the routes** (`reliability.py`). `stops_table.py` gives each trip's MBTA stop IDs and walks. The MBTA V3 API schedule (Monday's, for now) gives the next departures. **Ciro's model** (`POST http://model:8001/predict`) predicts when that bus reaches the stop where you get off: usual = `predicted`, latest = the top of its 80% `range`. Routes get usual and latest minutes, a reliability level, and are ranked by latest arrival. Walk times are estimates (`WALK` in `reliability.py`, `walk_to_start`/`walk_from_end` in `stops_table.py`).
 3. **Construction notices** come from Leo's search (`GET http://rag:8001/search?q=...`, called in `rag.py`) for the route shown. They are past reports found by text search, so they may not apply.
 4. **Gemini writes the reply** from those numbers, the notices and the conversation. With no routes (small talk, or a place we don't cover), it says what the app can do.
 

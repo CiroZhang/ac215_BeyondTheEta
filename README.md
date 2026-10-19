@@ -1,6 +1,4 @@
-# AC215 Project
-
-## Beyond the ETA
+# AC215 Project: Beyond the ETA
 
 ## Repository structure
 ```
