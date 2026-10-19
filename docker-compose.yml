@@ -41,8 +41,6 @@ services:
     env_file:
       - path: .env
         required: false
-    environment:
-      - RAG_URL=http://rag:8001
     depends_on:
       model:
         condition: service_healthy

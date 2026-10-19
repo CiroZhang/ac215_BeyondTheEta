@@ -1,5 +1,5 @@
 # The steps behind /chat
-# Gemini reads the message, reliability.py builds the routes, Gemini writes the reply
+# Gemini reads the message, reliability.py builds the routes, rag.py finds construction notices, Gemini writes the reply
 import json
 import logging
 import os
@@ -18,16 +18,17 @@ MODEL = "gemini-3.5-flash-lite"
 READ = """You read one message sent to a campus transit app and fill in the trip fields.
 Known places: "SEC" (Science and Engineering Complex, in Allston) and "Widener" (Widener Library, in Harvard Yard). Any other place is "other".
 - origin, destination: the places named in the new message. If only one is named, the other is the other known place. If none are named, use the trip from the conversation. If there is no trip at all, null.
-- leave_at: the leave time as 24-hour "HH:MM" if the message gives one, else null.
+- leave_at: the leave time as 24-hour "HH:MM" from the new message, else from the trip in the conversation, else null.
 - route: "Bus 66", "Bus 86" or "Walk" if the message asks about one of them, else null."""
 
 WRITE = """You write the reply for Beyond the ETA, an app that compares how reliable the bus and walking routes between the SEC and Widener Library are, in either direction.
 Use only the facts in the JSON you're given. Never invent times, routes or delays.
 Answer the new message using the conversation. Don't repeat the last answer. If the message isn't about the trip, reply briefly and kindly, then offer to help with the trip.
 If routes is empty, there is no trip to show. Say in a friendly way what the app can do.
-"usual" is the median trip time and "latest" is the 90th percentile: 9 in 10 past trips were this fast or faster.
-routes lists every option for the trip, most dependable first. If the user asked about one route, answer about that route. Otherwise recommend the first route. If faster_alternative is given, say that route is usually faster but can take longer. Otherwise don't call any route faster.
-Use the clock times given, including next_bus (the scheduled bus to catch). Don't calculate new ones. Mention construction passages only if given.
+"usual" is the typical trip time and "latest" is the time 9 in 10 trips beat.
+routes lists every option for the trip, sorted by latest arrival, earliest first. If the user asked about one route, answer about that route. Otherwise recommend the first route. If faster_alternative is given, say that route is usually faster but can take longer. Otherwise don't call any route faster.
+Use the clock times given, including next_bus (the scheduled bus to catch). Don't calculate new ones.
+construction_passages are past reports found by text search and may not apply. Mention one only if it names a street on the route, with its report date.
 Two or three short sentences, plain text, no markdown."""
 
 UNAVAILABLE = "I can't reach Gemini right now. Please try again in a minute."
@@ -57,7 +58,7 @@ def fmt(minute: int) -> str:
 
 # Runs every step for one chat message
 # Gemini reads the message and the conversation, the code builds and scores the routes
-# Gemini writes the reply from those numbers
+# rag.py finds construction notices, and Gemini writes the reply from all of that
 def chat_reply(message: str, history: list[Turn]) -> dict:
     conversation = "\n".join(f"{t.role}: {t.text}" for t in history)
     response = ask(READ, f"Conversation so far\n{conversation}\n\nNew message\n{message}", schema=TripRequest)
@@ -86,7 +87,7 @@ def chat_reply(message: str, history: list[Turn]) -> dict:
         if fastest is not routes[0]:
             facts["faster_alternative"] = fastest["name"]
     response = ask(WRITE, json.dumps(facts))
-    reply = response.text.strip() if response else UNAVAILABLE
+    reply = response.text.strip() if response and response.text else UNAVAILABLE
     if not routes:
         return {"reply": reply}
     trip = {"origin": PLACES[request.origin], "destination": PLACES[request.destination],

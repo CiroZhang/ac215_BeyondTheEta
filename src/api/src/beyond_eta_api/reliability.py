@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from math import sqrt
 from zoneinfo import ZoneInfo
 
-from .stops_table import STOPS_TABLE, WALK_STREETS
+from .stops_table import STOPS_TABLE
 
 BOSTON = ZoneInfo("America/New_York")
 Z90 = 1.2816  # 90th percentile of a normal distribution
@@ -94,21 +94,18 @@ def trip_routes(origin: str, destination: str, leave: int) -> list[dict]:
         usual, latest = bus_arrival(bus, stops["start_id"], stops["end_id"], times[0])
         info = BUSES[bus]
         routes.append({"name": f"Bus {bus}", "bus": [1, 5], "google": info["google"],
-                       "trips": info["trips"], "departures": [hhmm(t) for t in times],
-                       "street_names": stops["street_names"], "legs": [
+                       "trips": info["trips"], "departures": [hhmm(t) for t in times], "legs": [
             walk(stops["start"], stops["walk_to_start"]),
-            {"label": f"Bus {bus} to {stops['end']}", "med": usual - at_stop,
-             "p90": latest - at_stop, "route": bus, "start_id": stops["start_id"],
-             "end_id": stops["end_id"], "scheduled_time": hhmm(times[0])},
+            {"label": f"Bus {bus} to {stops['end']}", "med": usual - at_stop, "p90": latest - at_stop},
             walk(PLACES[destination], stops["walk_from_end"])]})
     if routes:
         routes.append({"name": "Walk", "bus": None, "google": WALK["google"], "trips": None,
-                       "departures": [], "street_names": WALK_STREETS, "legs": [
+                       "departures": [], "legs": [
             {"label": f"Walk to {PLACES[destination]}", "med": WALK["med"], "p90": WALK["p90"]}]})
     return routes
 
 
-# Adds up the legs into a usual and a latest trip time
+# Adds up the legs' usual times, and combines their spreads into a latest time
 # Rates the route High, Medium or Low by the gap between the two
 def score(route: dict) -> dict:
     med = sum(leg["med"] for leg in route["legs"])
@@ -119,7 +116,7 @@ def score(route: dict) -> dict:
 
 
 # Scores every route for the trip
-# Puts the one you can count on most first
+# Puts the route with the earliest latest arrival first
 def ranked_routes(origin: str, destination: str, leave: int) -> list[dict]:
     routes = [score(r) for r in trip_routes(origin, destination, leave)]
     return sorted(routes, key=lambda r: (r["p90"], r["med"]))

@@ -7,13 +7,8 @@ from pydantic import BaseModel, StringConstraints
 
 class Leg(BaseModel):
     label: str
-    med: int  # usual minutes (median)
+    med: int  # usual minutes
     p90: int  # latest minutes (90th percentile)
-    # bus legs only, the model's input
-    route: str | None = None
-    start_id: str | None = None
-    end_id: str | None = None
-    scheduled_time: str | None = None
 
 
 class Route(BaseModel):
@@ -22,7 +17,6 @@ class Route(BaseModel):
     trips: int | None
     google: int  # Google's estimate, minutes
     departures: list[str]  # next scheduled buses, "HH:MM"
-    street_names: list[str]
     legs: list[Leg]
     med: int
     p90: int
