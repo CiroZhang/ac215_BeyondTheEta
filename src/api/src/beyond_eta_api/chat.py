@@ -8,6 +8,7 @@ from datetime import datetime
 from google import genai
 from google.genai import types
 
+from .rag import construction_notices
 from .reliability import BOSTON, PLACES, ranked_routes, to_minute, trip_path
 from .schemas import TripRequest, Turn
 
@@ -66,6 +67,8 @@ def chat_reply(message: str, history: list[Turn]) -> dict:
     leave_at = request.leave_at or datetime.now(BOSTON).strftime("%H:%M")
     leave = to_minute(leave_at)
     routes = ranked_routes(request.origin, request.destination, leave)
+    focus = next((r for r in routes if r["name"] == request.route), routes[0]) if routes else None
+    notices = construction_notices(focus) if focus else []
     facts = {
         "conversation": conversation, "message": message, "leave_at": fmt(leave),
         "asked_about": request.route,
@@ -75,7 +78,7 @@ def chat_reply(message: str, history: list[Turn]) -> dict:
                     "next_bus": fmt(to_minute(r["departures"][0])) if r["departures"] else None,
                     "steps": [leg["label"] for leg in r["legs"]]}
                    for r in routes],
-        "construction_passages": [],  # Leo's endpoint goes here
+        "construction_passages": notices,
     }
     if routes:
         facts["trip"] = f"{PLACES[request.origin]} to {PLACES[request.destination]}"
@@ -86,7 +89,6 @@ def chat_reply(message: str, history: list[Turn]) -> dict:
     reply = response.text.strip() if response else UNAVAILABLE
     if not routes:
         return {"reply": reply}
-    focus = next((r for r in routes if r["name"] == request.route), routes[0])
     trip = {"origin": PLACES[request.origin], "destination": PLACES[request.destination],
             "leave_at": leave_at, "path": trip_path(request.origin)}
-    return {"reply": reply, "trip": trip, "routes": routes, "focus": focus["name"]}
+    return {"reply": reply, "trip": trip, "routes": routes, "focus": focus["name"], "notices": notices}

@@ -203,12 +203,13 @@
       const data = await res.json();
       say(data.reply, "bot");
       history.push({ role: "user", text }, { role: "app", text: data.reply });
+      if (data.notices?.length) say("Construction notices near this route:\n" + data.notices.map((n) => `• ${n.report}, p. ${n.page}: ${n.text}`).join("\n"), "bot");
       if (data.routes.length) showRoutes(data);
     } catch (err) {
       // a page opened from the file itself has no web address, so the api refuses it (CORS)
       say(location.protocol === "file:"
         ? "This page needs to be opened at http://localhost:8080, not from the file."
-        : "Can't reach the server right now. Is the api container running?", "bot");
+        : "Can't reach the server right now. Is the api container running? (It may still be waiting for rag.)", "bot");
     }
   }
 

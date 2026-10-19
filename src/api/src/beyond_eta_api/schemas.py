@@ -59,3 +59,4 @@ class ChatResponse(BaseModel):
     trip: Trip | None = None
     routes: list[Route] = []
     focus: str | None = None  # route to highlight
+    notices: list[dict] = []  # construction passages from the rag container

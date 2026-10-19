@@ -7,6 +7,7 @@
 src/
 ├── data/    # data ingestion & preprocessing
 ├── model/     # model training
+├── rag/       # RAG/retrieval of qualitative details for LLM part
 ├── api/       # backend service (FastAPI): /health, /chat
 └── frontend/  # web app (nginx): index.html, which talks to the api
 docker-compose.yml   # runs the full pipeline
@@ -18,11 +19,11 @@ Each Python service has its own `Dockerfile`, `pyproject.toml`, and `uv.lock`. T
 - [uv](https://docs.astral.sh/uv/) (only needed for local development)
 
 ## Build & run
-From the repo root, build all images and run the pipeline (`data` → `model` → `api`):
+From the repo root, build all images and run the pipeline (`data` → `model` + `rag` → `api`):
 ```bash
 docker compose up --build
 ```
-Each service starts only after the previous one exits successfully.
+
 
 Stop and remove containers:
 ```bash
