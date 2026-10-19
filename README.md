@@ -19,7 +19,7 @@ Each Python service has its own `Dockerfile`, `pyproject.toml`, and `uv.lock`. T
 - [uv](https://docs.astral.sh/uv/) (only needed for local development)
 
 ## Build & run
-From the repo root, build all images and run the pipeline (`data` → `model` → `api`; `rag` also runs after `data`):
+From the repo root, build all images and run the pipeline (`data` → `model` + `rag` → `api`):
 ```bash
 docker compose up --build
 ```

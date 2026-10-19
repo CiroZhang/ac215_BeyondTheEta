@@ -51,10 +51,10 @@ From the repository root, with Docker Desktop running:
 # Validate configuration
 docker compose config --quiet
 
-# Full pipeline: data → model → API (RAG runs after data too)
+# Full pipeline: data → model + RAG → API
 docker compose up --build
 
-# Check that data, model, and rag exited with code 0 (api and frontend keep running)
+# Check that data and model exited with code 0 (rag, api, and frontend keep running)
 docker compose ps -a
 
 # Query saved data without downloading or ingesting again
@@ -70,6 +70,7 @@ RAG only:
 docker compose run --build --rm --no-deps rag
 ```
 
+- In the full pipeline rag keeps running afterwards and serves `/search?q=...` to the api.
 - Embedding cache: persistent `rag-model-cache` volume.
 - First run needs internet and may take several minutes.
 - Expected RAG log: download → ingest → query → three passages with sources.

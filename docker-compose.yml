@@ -14,6 +14,7 @@ services:
 
   rag:
     build: ./src/rag
+    command: ["uv", "run", "--locked", "beyond-eta-rag", "--serve"]
     volumes:
       - ./src/rag/data:/app/data
       - rag-model-cache:/root/.cache/chroma
@@ -25,9 +26,13 @@ services:
     build: ./src/api
     ports:
       - "8000:8000"   # HOST:CONTAINER
+    environment:
+      - RAG_URL=http://rag:8001
     depends_on:
       model:
         condition: service_completed_successfully
+      rag:
+        condition: service_started
 
   frontend:
     build: ./src/frontend
