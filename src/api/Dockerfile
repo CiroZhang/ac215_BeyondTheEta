@@ -7,7 +7,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY src ./src
 
-# uv sync
-RUN uv sync --locked
+# --no-dev: leave out test-only tools like pytest
+RUN uv sync --locked --no-dev
 
-CMD ["uv", "run", "beyond-eta-api"]
+EXPOSE 8000
+
+CMD ["uv", "run", "--no-dev", "beyond-eta-api"]
