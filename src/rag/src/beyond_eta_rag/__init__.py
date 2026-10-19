@@ -12,6 +12,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-download", action="store_true", help="Use previously downloaded PDFs.")
     parser.add_argument("--question", default="Construction on Mount Auburn Street")
+    parser.add_argument("--serve", action="store_true", help="Keep running as a search service afterwards.")
     args = parser.parse_args()
     steps = [] if args.skip_download else [("download", [])]
     steps.extend([("ingest", []), ("query", [args.question])])
@@ -36,3 +37,6 @@ def main() -> None:
             if process.returncode:
                 raise SystemExit(process.returncode)
         emit(f"RAG completed: {datetime.now(timezone.utc).isoformat()}")
+    if args.serve:
+        from .serve import main as serve
+        serve()
