@@ -208,7 +208,7 @@
       // a page opened from the file itself has no web address, so the api refuses it (CORS)
       say(location.protocol === "file:"
         ? "This page needs to be opened at http://localhost:8080, not from the file."
-        : "Can't reach the server right now. Is the api container running?", "bot");
+        : "Can't reach the server right now. Is the api container running? (It may still be waiting for rag.)", "bot");
     }
   }
 

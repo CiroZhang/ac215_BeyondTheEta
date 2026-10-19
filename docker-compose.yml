@@ -15,6 +15,10 @@ services:
   rag:
     build: ./src/rag
     command: ["uv", "run", "--locked", "beyond-eta-rag", "--serve"]
+    healthcheck:  # healthy once /search is up
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8001))"]
+      interval: 10s
+      start_period: 10m  # first run downloads + ingests everything, takes a while
     volumes:
       - ./src/rag/data:/app/data
       - rag-model-cache:/root/.cache/chroma
@@ -32,7 +36,8 @@ services:
       model:
         condition: service_completed_successfully
       rag:
-        condition: service_started
+        condition: service_healthy
+        required: false  # if rag fails, start the api anyway
 
   frontend:
     build: ./src/frontend
