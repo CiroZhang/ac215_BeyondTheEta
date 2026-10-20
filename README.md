@@ -1,11 +1,12 @@
-# AC215 Project: Beyond the ETA
+# AC215 Project
+
+## Beyond the ETA
 
 ## Repository structure
 ```
 src/
 ├── data/    # data ingestion & preprocessing
-├── model/     # model training + prediction API (POST /predict, port 8001)
-├── rag/       # construction-report search (GET /search, port 8001)
+├── model/     # model training
 ├── api/       # backend service (FastAPI): /health, /chat
 └── frontend/  # web app (nginx): index.html, which talks to the api
 docker-compose.yml   # runs the full pipeline
@@ -17,11 +18,11 @@ Each Python service has its own `Dockerfile`, `pyproject.toml`, and `uv.lock`. T
 - [uv](https://docs.astral.sh/uv/) (only needed for local development)
 
 ## Build & run
-From the repo root, build all images and run the pipeline (`data` → `model` + `rag` → `api`):
+From the repo root, build all images and run the pipeline (`data` → `model` → `api`):
 ```bash
 docker compose up --build
 ```
-
+Each service starts only after the previous one exits successfully.
 
 Stop and remove containers:
 ```bash
@@ -30,18 +31,15 @@ docker compose down
 
 To build/run a single service, see its README.
 
-## Run the app
-For Gemini replies, first copy `.env.example` to `.env` and paste a free Gemini key into it (see `src/api/README.md`). Without it the chat says it can't reach Gemini.
-
-To try the app without running the data pipeline first (the model ships with its trained weights):
+## Run the app (frontend + api)
+To try the app without running the data pipeline first:
 ```bash
-docker compose up --build --no-deps model rag api frontend
+docker compose up --build --no-deps api frontend
 ```
-The first run of `rag` downloads and indexes the construction reports, which takes a few minutes.
 Then open http://localhost:8080 and ask about a trip. The page sends your message to the api (`POST http://localhost:8000/chat`) and draws the reply, arrival timeline, and map from the response. The api's interactive docs are at http://localhost:8000/docs.
 
 ## Local development
-Dependencies are managed per service with uv (data, rag and api; see `src/model/README.md` for the model):
+Dependencies are managed per service with uv:
 ```bash
 cd src/<service>
 uv sync
