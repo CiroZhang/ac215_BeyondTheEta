@@ -212,8 +212,6 @@ files, so it can't be reproduced. That's the case the hash is built to catch. A 
 
 ## Model: methodology and experiments
 
-> **To confirm (Ciro).** From `src/model/baseline.ipynb`.
-
 **Task.** Predict `delay_min` (minutes late) for one bus at one timepoint stop, with an 80% range.
 
 **Data and split.** Snapshot `ff5237b7d195`, split by time to avoid leakage: train on Jan–Sep 2025
@@ -226,8 +224,9 @@ rider plans a trip, so using it would make the model look better in testing than
 
 **Models and hyperparameters**
 - Random forest: 100 trees, `min_samples_leaf=50`, `max_samples=0.2`, categorical features ordinal-encoded.
-- MLP: hidden layers (64, 32), batch size 1024, up to 30 epochs with early stopping (patience 3), one-hot
-  categorical and standardized numeric features.
+- MLP: hidden layers (64, 32), batch size 1024, at most 30 epochs with early stopping (patience 3, on a random
+  10% of the training rows), one-hot categorical and standardized numeric features. It ran all 30 epochs:
+  early stopping never triggered and validation R² was still rising (0.128 → 0.171).
 
 **Results on Oct–Dec 2025** (point predictions):
 
@@ -247,16 +246,21 @@ fixed offsets around its prediction. On Oct–Dec:
 | MLP | 0.773 | 12.8 |
 | Random forest | 0.769 | 12.6 |
 
+**Experiment log.** [`src/model/logs/training_log.txt`](src/model/logs/training_log.txt) has the settings, the MLP's
+loss and validation R² per epoch, and the results above.
+
 **Reading the results.** The models beat every simple baseline, but modestly: the random forest's MAE is 2.5%
 lower than the historical mean's. Most bus delay is not explained by the stop and time alone. The ranges are
 close to their target but slightly narrow (77% vs. 80%), possibly because fall delays run higher than the
-summer months used to set the offsets.
+summer months used to set the offsets. The MLP's validation R² (0.171) is higher than its test R² (0.121)
+because its validation rows are a random sample of Jan–Sep, not later months.
 
 **Model version served.** `src/model/weights/random_forest.joblib` (default) and `mlp.joblib`, trained on
 snapshot `ff5237b7d195`. The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled
 time, and gets predicted departure and arrival times with 80% ranges. See [`src/model/README.md`](src/model/README.md).
 
 **Next iteration**
+- Train the MLP longer (it hadn't converged at 30 epochs).
 - Add the median as a baseline, and run training inside the model container so the pipeline writes the
   predictions file and metrics itself.
 - Recalibrate ranges on recent months, and report calibration by route and hour.
