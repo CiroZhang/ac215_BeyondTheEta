@@ -11,8 +11,7 @@ construction reports.
 
 **Team:** Ciro Zhang, Leo Zhang, Mark Hu, Yanyu Lei
 
-> **Draft note (remove before submitting):** sections marked "to confirm" describe teammates' work, some of it
-> on branches not yet merged (`leo/ms2RAGsetup`, `yanyu/gemini-integration`). Please check your section.
+> **Draft note (remove before submitting):** sections marked "to confirm" TBD, rag/api branches merged. 
 
 ## Contents
 - [Milestone 2 deliverables](#milestone-2-deliverables)
@@ -34,7 +33,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 
 | Deliverable | Where |
 | --- | --- |
-| Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/running_containers.png` (to add) |
+| Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/running_containers.png` |
 | Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
 | One-command pipeline | `docker compose up --build` ([Run the pipeline](#run-the-pipeline)) |
 | Pipeline documentation with exact run steps | this README and each service's README |
@@ -115,8 +114,6 @@ variables at run time (`env_file` in `docker-compose.yml`), and keys are never c
 key the app still runs, and the chat replies that it can't reach Gemini. The `.gitignore` also excludes
 `*.json.key` and `secrets/`, so a GCP service-account key, if we add one later, stays outside git and is
 mounted into the container at run time.
-
-> **Draft note (Leo):** add the screenshot of running containers as `docs/running_containers.png`.
 
 ## Run the pipeline
 
