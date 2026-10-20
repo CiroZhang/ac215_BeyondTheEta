@@ -1,4 +1,4 @@
-# Runs the pipeline in order: data -> model -> api, plus the frontend
+# Runs the pipeline in order: data -> model and rag -> api, plus the frontend
 services:
   data:
     build: ./src/data
@@ -19,15 +19,39 @@ services:
       data:
         condition: service_completed_successfully
 
+  rag:
+    build: ./src/rag
+    command: ["uv", "run", "--locked", "beyond-eta-rag", "--serve"]
+    healthcheck:  # healthy once /search is up
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8001))"]
+      interval: 10s
+      start_period: 10m  # first run downloads + ingests everything, takes a while
+    volumes:
+      - ./src/rag/data:/app/data
+      - rag-model-cache:/root/.cache/chroma
+    depends_on:
+      data:
+        condition: service_completed_successfully
+
   api:
     build: ./src/api
     ports:
       - "8000:8000"   # HOST:CONTAINER
+    # .env holds GEMINI_API_KEY (never committed)
+    env_file:
+      - path: .env
+        required: false
     depends_on:
       model:
         condition: service_healthy
+      rag:
+        condition: service_healthy
+        required: false  # if rag fails, start the api anyway
 
   frontend:
     build: ./src/frontend
     ports:
       - "8080:80"     # open http://localhost:8080
+
+volumes:
+  rag-model-cache:

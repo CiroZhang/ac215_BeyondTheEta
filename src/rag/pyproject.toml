@@ -1,0 +1,16 @@
+[project]
+name = "beyond-eta-rag"
+version = "0.1.0"
+description = "Construction-notice RAG pipeline skeleton"
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb>=1.5.9",
+    "pymupdf>=1.28.2",
+]
+
+[project.scripts]
+beyond-eta-rag = "beyond_eta_rag:main"
+
+[build-system]
+requires = ["uv_build>=0.12.10,<0.13.0"]
+build-backend = "uv_build"
