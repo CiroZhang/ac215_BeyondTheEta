@@ -1,0 +1,333 @@
+RAG started: 2026-10-18T22:15:35.983790+00:00
+Question: Construction on Mount Auburn Street
+RAG: download
+Skipped 2026 Week of March 30: 2026-ab5d881320b432b4.pdf
+Skipped 2026 Week of April 6: 2026-3af56a58096e4894.pdf
+Skipped 2026 Week of April 13: 2026-c383a5b8584c66a2.pdf
+Skipped 2026 Week of April 21: 2026-ffd442fdf73f5cdf.pdf
+Skipped 2026 Week of April 27: 2026-3afdc930db2b4bd9.pdf
+Skipped 2026 Week of May 4: 2026-14b64c07000628d3.pdf
+Skipped 2026 Week of May 11: 2026-fcbbd3e1a18fb05b.pdf
+Skipped 2026 Week of May 18: 2026-ccf93e138090f873.pdf
+Skipped 2026 Week of May 26: 2026-4aa2bc4107a44e1d.pdf
+Skipped 2026 Week of June 1: 2026-c452469ff4003f6c.pdf
+Skipped 2026 Week of June 8: 2026-24cb944805c013df.pdf
+Skipped 2026 Week of June 15: 2026-311b506b301866c3.pdf
+Skipped 2026 Week of June 22: 2026-eac71334b20ab994.pdf
+Skipped 2026 Week of June 29: 2026-77a2600c4da3bb7f.pdf
+Skipped 2026 Week of July 6: 2026-8fbc1da155a5820b.pdf
+Skipped 2026 Week of July 13: 2026-43c44ed58f295ef0.pdf
+Skipped 2026 Week of July 20: 2026-71f45df2f4c08c96.pdf
+Skipped 2026 Week of July 27: 2026-8fbd22be892a4b6c.pdf
+Skipped 2026 Week of August 3: 2026-5168298acc0687a1.pdf
+Skipped 2026 Week of August 10: 2026-ef4d25711aa5e502.pdf
+Skipped 2026 Week of August 17: 2026-1560738b47d085fa.pdf
+Skipped 2026 Week of August 24: 2026-9e53aa5df9329cd5.pdf
+Skipped 2026 Week of August 31: 2026-b2a1394f99bc94c0.pdf
+Skipped 2026 Week of September 8: 2026-b1d9b4e96c0766d4.pdf
+Skipped 2026 Week of September 14: 2026-35b761fcbed00d77.pdf
+Skipped 2026 Week of September 21: 2026-c89466f9da050692.pdf
+Skipped 2026 Week of September 28: 2026-f7b45d508d8e0a4c.pdf
+Skipped 2026 Week of October 5: 2026-70bc65dba7f726b1.pdf
+Skipped 2025 Week of April 7: 2025-cf05e6eb544f2d85.pdf
+Skipped 2025 Week of April 14: 2025-46ad1fc493ebe066.pdf
+Skipped 2025 Week of April 22: 2025-920db3c356a67f05.pdf
+Skipped 2025 Week of April 28: 2025-d1bca145288b0079.pdf
+Skipped 2025 Week of May 5: 2025-78c8ab30fdd6598b.pdf
+Skipped 2025 Week of May 12: 2025-7eb93f9f69615a15.pdf
+Skipped 2025 Week of May 19: 2025-b04fec28744891bf.pdf
+Skipped 2025 Week of May 27: 2025-a78fe04773135253.pdf
+Skipped 2025 Week of June 2: 2025-db6ae6fde92fdde1.pdf
+Skipped 2025 Week of June 9: 2025-34461690141507d7.pdf
+Skipped 2025 Week of June 16: 2025-ab8ce39245386a77.pdf
+Skipped 2025 Week of June 23: 2025-d5f5c2d7a97fcd1c.pdf
+Skipped 2025 Week of June 30: 2025-d24e5f844af5236a.pdf
+Skipped 2025 Week of July 7: 2025-62bf1454df378d1c.pdf
+Skipped 2025 Week of July 14: 2025-5ed1d40058bb0077.pdf
+Skipped 2025 Week of July 21: 2025-c475a089dc34e6e0.pdf
+Skipped 2025 Week of July 28: 2025-e9c43e719d86c1fc.pdf
+Skipped 2025 Week of August 4: 2025-8bc1bd6e4059b110.pdf
+Skipped 2025 Week of August 11: 2025-c109955d49f4567a.pdf
+Skipped 2025 Week of August 18: 2025-c6abe42d979c8c1b.pdf
+Skipped 2025 Week of August 25: 2025-023656549d6054f2.pdf
+Skipped 2025 Week of September 2: 2025-3e0273b4cd239c62.pdf
+Skipped 2025 Week of September 8: 2025-de8854b9a7ec54a6.pdf
+Skipped 2025 Week of September 15: 2025-89e253cccf526d48.pdf
+Skipped 2025 Week of September 22: 2025-de43fc2a92baa455.pdf
+Skipped 2025 Week of September 29: 2025-73424b281b517b0b.pdf
+Skipped 2025 Week of October 6: 2025-70081fb722babf0d.pdf
+Skipped 2025 Week of October 14: 2025-ad136535c4d22dc6.pdf
+Skipped 2025 Week of October 20: 2025-d6b8ea89852585bb.pdf
+Skipped 2025 Week of October 27: 2025-2465950ea02867a6.pdf
+Skipped 2025 Week of November 3: 2025-0f1e5c89c8f6c100.pdf
+Skipped 2025 Week of November 10: 2025-de29271fed5345b8.pdf
+Skipped 2025 Week of November 17: 2025-154b987416c51cbd.pdf
+Skipped 2024 Week of April 8: 2024-7030254184651b72.pdf
+Skipped 2024 Week of April 15: 2024-1986660f1abfe6f0.pdf
+Skipped 2024 Week of April 22: 2024-d645275ef8b63189.pdf
+Skipped 2024 Week of April 29: 2024-bf87c7e06bb9d806.pdf
+Skipped 2024 Week of May 6: 2024-396ea4694ac5fd24.pdf
+Skipped 2024 Week of May 13: 2024-c74cd3c35dbc2ee4.pdf
+Skipped 2024 Week of May 20: 2024-b5f8b891c6e59cd6.pdf
+Skipped 2024 Week of May 28: 2024-fb52400aa94777c5.pdf
+Skipped 2024 Week of June 3: 2024-6e4ac120e8d9cafd.pdf
+Skipped 2024 Week of June 10: 2024-f4ce382437c36083.pdf
+Skipped 2024 Week of June 17: 2024-1467f2f1f8bcef69.pdf
+Skipped 2024 Week of June 24: 2024-b6ec78d3a53bdcef.pdf
+Skipped 2024 Week of July 1: 2024-4f672644f11e0efb.pdf
+Skipped 2024 Week of July 8: 2024-75e6bb8ede84061f.pdf
+Skipped 2024 Week of July 15: 2024-504fe79a8c53abdd.pdf
+Skipped 2024 Week of July 22: 2024-72cf6987e4e69286.pdf
+Skipped 2024 Week of July 29: 2024-3b8c13e262c5befd.pdf
+Skipped 2024 Week of August 5: 2024-791514fe4c2ff332.pdf
+Skipped 2024 Week of August 12: 2024-39f43b0b96b82e96.pdf
+Skipped 2024 Week of August 19: 2024-474ce6e18aa6b411.pdf
+Skipped 2024 Week of August 26: 2024-95549f1c13d33dac.pdf
+Skipped 2024 Week of September 3: 2024-50991a3533901777.pdf
+Skipped 2024 Week of September 9: 2024-ce02571a1f11aa44.pdf
+Skipped 2024 Week of September 16: 2024-b1e7b3c429d9f240.pdf
+Skipped 2024 Week of September 23: 2024-041329a44e93ab60.pdf
+Skipped 2024 Week of September 30: 2024-bc9e62357f36b06d.pdf
+Skipped 2024 Week of October 7: 2024-02f40282dc8829f3.pdf
+Skipped 2024 Week of October 15: 2024-29ebc34d56ee1464.pdf
+Skipped 2024 Week of October 21: 2024-7be5978da31f1448.pdf
+Skipped 2024 Week of October 28: 2024-61c8035bfca4976f.pdf
+Skipped 2024 Week of November 4: 2024-a7486c8213261606.pdf
+Skipped 2024 Week of November 12: 2024-b3dcf6e3e4cb3f51.pdf
+Skipped 2024 Week of November 18: 2024-cd51b3ba7b38dbe9.pdf
+Skipped 2023 Week of April 3: 2023-9646e7cd25761a57.pdf
+Skipped 2023 Week of April 10: 2023-df07b88bed4d63e4.pdf
+Skipped 2023 Week of April 18: 2023-07ffd066a159cf08.pdf
+Skipped 2023 Week of April 24: 2023-ef4fc348d97a7d43.pdf
+Skipped 2023 Week of May 1: 2023-973fe3de91924313.pdf
+Skipped 2023 Week of May 8: 2023-018cc668bb7d1a73.pdf
+Skipped 2023 Week of May 15: 2023-5fbd919604c92f0c.pdf
+Skipped 2023 Week of May 22: 2023-a06f78de028e0a5c.pdf
+Skipped 2023 Week of June 5: 2023-759a97ce7684c685.pdf
+Skipped 2023 Week of June 12: 2023-30e64bc05ed974e8.pdf
+Skipped 2023 Week of June 26: 2023-3cb8cf6bb9eafe82.pdf
+Skipped 2023 Week of July 10: 2023-e67f4df13314661b.pdf
+Skipped 2023 Week of July 17: 2023-875d70511161d782.pdf
+Skipped 2023 Week of July 24: 2023-cd3cf3916d575b4d.pdf
+Skipped 2023 Week of July 31: 2023-a577b18c1a4c1498.pdf
+Skipped 2023 Week of August 7: 2023-fd2af7d9507792a3.pdf
+Skipped 2023 Week of August 21: 2023-00b2a62a5713f7a5.pdf
+Skipped 2023 Week of August 28: 2023-41a303608bf49b1d.pdf
+Skipped 2023 Week of September 11: 2023-4f688ce45eff12e6.pdf
+Skipped 2023 Week of September 18: 2023-b9750bc0ae0e760a.pdf
+Skipped 2023 Week of September 25: 2023-e4211cc818d3a8f9.pdf
+Skipped 2023 Week of October 2: 2023-f8a661fab44fc793.pdf
+Skipped 2023 Week of October 10: 2023-f2b34e267b7aa9af.pdf
+Skipped 2023 Week of October 16: 2023-8db09cbff2e14f90.pdf
+Skipped 2023 Week of October 23: 2023-f0e9c55b116a560c.pdf
+Skipped 2023 Week of October 30: 2023-aebf9c1f5d254623.pdf
+Skipped 2023 Week of November 6: 2023-e04b7d02ff4dc663.pdf
+Skipped 2023 Week of November 13: 2023-cc42c2320847fdf3.pdf
+Skipped 2022 Week of July 18: 2022-d84be974ef805322.pdf
+Skipped 2022 Week of July 11: 2022-e137c003f6923ca8.pdf
+Skipped 2022 Week of June 27: 2022-950a97e6099aea34.pdf
+Skipped 2022 Week of June 13: 2022-5913f598d6c0fa4f.pdf
+Skipped 2022 Week of June 6: 2022-996a09a068028ad8.pdf
+Skipped 2022 Week of May 23: 2022-7140a2b8cb5b0c95.pdf
+Skipped 2022 Week of May 16: 2022-331674c504ee015e.pdf
+Skipped 2022 Week of May 9: 2022-d23f686b44f6a61a.pdf
+Skipped 2022 Week of May 2: 2022-0a78be44c1dce1d5.pdf
+Skipped 2022 Week of April 25: 2022-5c5dee77da583391.pdf
+Skipped 2022 Week of April 19: 2022-ca58d7e217383ad3.pdf
+Skipped 2022 Week of April 11: 2022-3b22bdad7e547d9a.pdf
+Finished: 134/134 PDFs available in /app/data/raw
+RAG: download exited with code 0
+RAG: ingest
+
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:   0%|          | 0.00/79.3M [00:00<?, ?iB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:   0%|          | 391k/79.3M [00:00<00:22, 3.65MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:   3%|▎         | 2.30M/79.3M [00:00<00:09, 8.76MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:   9%|▊         | 6.84M/79.3M [00:00<00:03, 22.3MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  12%|█▏        | 9.29M/79.3M [00:00<00:03, 19.3MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  14%|█▍        | 11.4M/79.3M [00:00<00:03, 18.9MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  18%|█▊        | 14.6M/79.3M [00:00<00:02, 23.0MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  22%|██▏       | 17.7M/79.3M [00:00<00:02, 25.3MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  26%|██▌       | 20.2M/79.3M [00:01<00:03, 19.9MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  29%|██▉       | 23.3M/79.3M [00:01<00:02, 22.9MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  32%|███▏      | 25.8M/79.3M [00:01<00:02, 23.3MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  36%|███▋      | 28.9M/79.3M [00:01<00:02, 25.8MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  40%|███▉      | 31.6M/79.3M [00:01<00:02, 20.9MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  43%|████▎     | 34.5M/79.3M [00:01<00:02, 22.6MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  48%|████▊     | 37.9M/79.3M [00:01<00:01, 25.7MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  51%|█████     | 40.6M/79.3M [00:01<00:01, 26.6MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  56%|█████▌    | 44.1M/79.3M [00:02<00:01, 23.8MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  59%|█████▉    | 47.0M/79.3M [00:02<00:01, 25.3MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  63%|██████▎   | 50.2M/79.3M [00:02<00:01, 27.5MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  67%|██████▋   | 53.0M/79.3M [00:02<00:01, 24.2MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  71%|███████   | 56.0M/79.3M [00:02<00:01, 22.5MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  73%|███████▎  | 58.3M/79.3M [00:02<00:00, 22.1MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  77%|███████▋  | 60.8M/79.3M [00:02<00:00, 23.1MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  80%|███████▉  | 63.4M/79.3M [00:02<00:00, 23.6MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  84%|████████▎ | 66.3M/79.3M [00:03<00:00, 25.4MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  87%|████████▋ | 68.8M/79.3M [00:03<00:00, 20.8MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  90%|█████████ | 71.6M/79.3M [00:03<00:00, 22.8MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  94%|█████████▎| 74.3M/79.3M [00:03<00:00, 24.3MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:  97%|█████████▋| 76.8M/79.3M [00:03<00:00, 24.6MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz: 100%|█████████▉| 79.3M/79.3M [00:03<00:00, 20.9MiB/s]
+/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz: 100%|██████████| 79.3M/79.3M [00:03<00:00, 22.5MiB/s]
+Indexed 2022-0a78be44c1dce1d5.pdf: 13 chunks
+Indexed 2022-331674c504ee015e.pdf: 16 chunks
+Indexed 2022-3b22bdad7e547d9a.pdf: 14 chunks
+Indexed 2022-5913f598d6c0fa4f.pdf: 16 chunks
+Indexed 2022-5c5dee77da583391.pdf: 12 chunks
+Warning: no text in 2022-7140a2b8cb5b0c95.pdf, page 7
+Indexed 2022-7140a2b8cb5b0c95.pdf: 16 chunks
+Indexed 2022-950a97e6099aea34.pdf: 14 chunks
+Indexed 2022-996a09a068028ad8.pdf: 15 chunks
+Indexed 2022-ca58d7e217383ad3.pdf: 13 chunks
+Indexed 2022-d23f686b44f6a61a.pdf: 13 chunks
+Indexed 2022-d84be974ef805322.pdf: 18 chunks
+Indexed 2022-e137c003f6923ca8.pdf: 15 chunks
+Warning: no text in 2023-00b2a62a5713f7a5.pdf, page 8
+Indexed 2023-00b2a62a5713f7a5.pdf: 15 chunks
+Indexed 2023-018cc668bb7d1a73.pdf: 16 chunks
+Warning: no text in 2023-07ffd066a159cf08.pdf, page 9
+Indexed 2023-07ffd066a159cf08.pdf: 17 chunks
+Indexed 2023-30e64bc05ed974e8.pdf: 14 chunks
+Indexed 2023-3cb8cf6bb9eafe82.pdf: 13 chunks
+Indexed 2023-41a303608bf49b1d.pdf: 15 chunks
+Indexed 2023-4f688ce45eff12e6.pdf: 15 chunks
+Indexed 2023-5fbd919604c92f0c.pdf: 15 chunks
+Indexed 2023-759a97ce7684c685.pdf: 14 chunks
+Indexed 2023-875d70511161d782.pdf: 16 chunks
+Indexed 2023-8db09cbff2e14f90.pdf: 15 chunks
+Warning: no text in 2023-9646e7cd25761a57.pdf, page 7
+Indexed 2023-9646e7cd25761a57.pdf: 12 chunks
+Indexed 2023-973fe3de91924313.pdf: 13 chunks
+Indexed 2023-a06f78de028e0a5c.pdf: 14 chunks
+Indexed 2023-a577b18c1a4c1498.pdf: 14 chunks
+Indexed 2023-aebf9c1f5d254623.pdf: 16 chunks
+Indexed 2023-b9750bc0ae0e760a.pdf: 15 chunks
+Indexed 2023-cc42c2320847fdf3.pdf: 17 chunks
+Indexed 2023-cd3cf3916d575b4d.pdf: 15 chunks
+Indexed 2023-df07b88bed4d63e4.pdf: 14 chunks
+Indexed 2023-e04b7d02ff4dc663.pdf: 17 chunks
+Indexed 2023-e4211cc818d3a8f9.pdf: 18 chunks
+Indexed 2023-e67f4df13314661b.pdf: 15 chunks
+Warning: no text in 2023-ef4fc348d97a7d43.pdf, page 8
+Indexed 2023-ef4fc348d97a7d43.pdf: 14 chunks
+Indexed 2023-f0e9c55b116a560c.pdf: 25 chunks
+Indexed 2023-f2b34e267b7aa9af.pdf: 17 chunks
+Indexed 2023-f8a661fab44fc793.pdf: 18 chunks
+Indexed 2023-fd2af7d9507792a3.pdf: 14 chunks
+Indexed 2024-02f40282dc8829f3.pdf: 20 chunks
+Indexed 2024-041329a44e93ab60.pdf: 21 chunks
+Warning: no text in 2024-1467f2f1f8bcef69.pdf, page 10
+Indexed 2024-1467f2f1f8bcef69.pdf: 23 chunks
+Indexed 2024-1986660f1abfe6f0.pdf: 34 chunks
+Indexed 2024-29ebc34d56ee1464.pdf: 19 chunks
+Indexed 2024-396ea4694ac5fd24.pdf: 37 chunks
+Indexed 2024-39f43b0b96b82e96.pdf: 17 chunks
+Indexed 2024-3b8c13e262c5befd.pdf: 20 chunks
+Indexed 2024-474ce6e18aa6b411.pdf: 18 chunks
+Indexed 2024-4f672644f11e0efb.pdf: 20 chunks
+Indexed 2024-504fe79a8c53abdd.pdf: 20 chunks
+Indexed 2024-50991a3533901777.pdf: 19 chunks
+Indexed 2024-61c8035bfca4976f.pdf: 20 chunks
+Indexed 2024-6e4ac120e8d9cafd.pdf: 24 chunks
+Indexed 2024-7030254184651b72.pdf: 27 chunks
+Indexed 2024-72cf6987e4e69286.pdf: 21 chunks
+Indexed 2024-75e6bb8ede84061f.pdf: 19 chunks
+Indexed 2024-791514fe4c2ff332.pdf: 19 chunks
+Indexed 2024-7be5978da31f1448.pdf: 18 chunks
+Indexed 2024-95549f1c13d33dac.pdf: 18 chunks
+Indexed 2024-a7486c8213261606.pdf: 18 chunks
+Indexed 2024-b1e7b3c429d9f240.pdf: 21 chunks
+Indexed 2024-b3dcf6e3e4cb3f51.pdf: 18 chunks
+Indexed 2024-b5f8b891c6e59cd6.pdf: 23 chunks
+Warning: no text in 2024-b6ec78d3a53bdcef.pdf, page 9
+Indexed 2024-b6ec78d3a53bdcef.pdf: 21 chunks
+Indexed 2024-bc9e62357f36b06d.pdf: 20 chunks
+Indexed 2024-bf87c7e06bb9d806.pdf: 36 chunks
+Indexed 2024-c74cd3c35dbc2ee4.pdf: 26 chunks
+Indexed 2024-cd51b3ba7b38dbe9.pdf: 17 chunks
+Indexed 2024-ce02571a1f11aa44.pdf: 19 chunks
+Indexed 2024-d645275ef8b63189.pdf: 36 chunks
+Indexed 2024-f4ce382437c36083.pdf: 25 chunks
+Indexed 2024-fb52400aa94777c5.pdf: 23 chunks
+Indexed 2025-023656549d6054f2.pdf: 26 chunks
+Indexed 2025-0f1e5c89c8f6c100.pdf: 19 chunks
+Indexed 2025-154b987416c51cbd.pdf: 32 chunks
+Indexed 2025-2465950ea02867a6.pdf: 19 chunks
+Indexed 2025-34461690141507d7.pdf: 27 chunks
+Indexed 2025-3e0273b4cd239c62.pdf: 26 chunks
+Indexed 2025-46ad1fc493ebe066.pdf: 21 chunks
+Indexed 2025-5ed1d40058bb0077.pdf: 21 chunks
+Indexed 2025-62bf1454df378d1c.pdf: 21 chunks
+Indexed 2025-70081fb722babf0d.pdf: 21 chunks
+Indexed 2025-73424b281b517b0b.pdf: 21 chunks
+Indexed 2025-78c8ab30fdd6598b.pdf: 27 chunks
+Indexed 2025-7eb93f9f69615a15.pdf: 27 chunks
+Indexed 2025-89e253cccf526d48.pdf: 28 chunks
+Indexed 2025-8bc1bd6e4059b110.pdf: 22 chunks
+Indexed 2025-920db3c356a67f05.pdf: 25 chunks
+Indexed 2025-a78fe04773135253.pdf: 25 chunks
+Indexed 2025-ab8ce39245386a77.pdf: 24 chunks
+Indexed 2025-ad136535c4d22dc6.pdf: 23 chunks
+Indexed 2025-b04fec28744891bf.pdf: 24 chunks
+Indexed 2025-c109955d49f4567a.pdf: 27 chunks
+Indexed 2025-c475a089dc34e6e0.pdf: 25 chunks
+Indexed 2025-c6abe42d979c8c1b.pdf: 25 chunks
+Indexed 2025-cf05e6eb544f2d85.pdf: 23 chunks
+Indexed 2025-d1bca145288b0079.pdf: 23 chunks
+Indexed 2025-d24e5f844af5236a.pdf: 22 chunks
+Indexed 2025-d5f5c2d7a97fcd1c.pdf: 20 chunks
+Indexed 2025-d6b8ea89852585bb.pdf: 22 chunks
+Indexed 2025-db6ae6fde92fdde1.pdf: 27 chunks
+Indexed 2025-de29271fed5345b8.pdf: 29 chunks
+Indexed 2025-de43fc2a92baa455.pdf: 24 chunks
+Indexed 2025-de8854b9a7ec54a6.pdf: 27 chunks
+Indexed 2025-e9c43e719d86c1fc.pdf: 27 chunks
+Indexed 2026-14b64c07000628d3.pdf: 24 chunks
+Indexed 2026-1560738b47d085fa.pdf: 28 chunks
+Indexed 2026-24cb944805c013df.pdf: 27 chunks
+Indexed 2026-311b506b301866c3.pdf: 24 chunks
+Indexed 2026-35b761fcbed00d77.pdf: 27 chunks
+Indexed 2026-3af56a58096e4894.pdf: 24 chunks
+Indexed 2026-3afdc930db2b4bd9.pdf: 25 chunks
+Warning: no text in 2026-43c44ed58f295ef0.pdf, page 10
+Indexed 2026-43c44ed58f295ef0.pdf: 24 chunks
+Indexed 2026-4aa2bc4107a44e1d.pdf: 28 chunks
+Indexed 2026-5168298acc0687a1.pdf: 23 chunks
+Indexed 2026-70bc65dba7f726b1.pdf: 25 chunks
+Indexed 2026-71f45df2f4c08c96.pdf: 27 chunks
+Indexed 2026-77a2600c4da3bb7f.pdf: 24 chunks
+Indexed 2026-8fbc1da155a5820b.pdf: 23 chunks
+Indexed 2026-8fbd22be892a4b6c.pdf: 23 chunks
+Indexed 2026-9e53aa5df9329cd5.pdf: 26 chunks
+Indexed 2026-ab5d881320b432b4.pdf: 24 chunks
+Indexed 2026-b1d9b4e96c0766d4.pdf: 27 chunks
+Indexed 2026-b2a1394f99bc94c0.pdf: 25 chunks
+Indexed 2026-c383a5b8584c66a2.pdf: 24 chunks
+Indexed 2026-c452469ff4003f6c.pdf: 25 chunks
+Indexed 2026-c89466f9da050692.pdf: 24 chunks
+Indexed 2026-ccf93e138090f873.pdf: 27 chunks
+Indexed 2026-eac71334b20ab994.pdf: 23 chunks
+Indexed 2026-ef4d25711aa5e502.pdf: 27 chunks
+Indexed 2026-f7b45d508d8e0a4c.pdf: 41 chunks
+Warning: no text in 2026-fcbbd3e1a18fb05b.pdf, page 10
+Indexed 2026-fcbbd3e1a18fb05b.pdf: 29 chunks
+Warning: no text in 2026-ffd442fdf73f5cdf.pdf, page 4
+Indexed 2026-ffd442fdf73f5cdf.pdf: 27 chunks
+Indexed 2870 chunks from 134 PDFs; skipped 0 unchanged PDFs; database: /app/data/chroma
+RAG: ingest exited with code 0
+RAG: query
+
+2025 Week of May 12 | page 7
+https://www.cambridgema.gov/-/media/Files/publicworksdepartment/Engineering/Resources/constructionmeetingminutes/2025/minutes05122025.pdf
+Mt Auburn St (from Gibson St to Willard St) - Services MIRRA NO EMAIL Tyler Nardone 125 sixth- existing ariel work for comcast VERIZON 200 Cambridge Park Dr splicing Matt King Matthew.i.king@one.verizon.com 675 mass VICINITY STEAM Cambridge Parkway @ Land Boulevard on (DCR property)- condensate line repair Chad Joyce PHOENIX COMMUNICATIONS NOT PRESENT Fred York Water -> Child -> Jacobs > North First St – proofing manholes and fiber placement for AT&T PRIVATE DEVELOPMENT PROJECTS MBTA MT AUBURN Mt. Auburn Cemetery (Aberdeen)- excavated Ductbank with sidewalk closure CONTRACTOR: NEWPORT Duration 6 weeks, Daily single lane closure at Mt. Auburn Street Carl Howard KENDALL COMMON/ Volpe 55 Broadway (demo of Volpe): (55 & 75 BROADWAY) -Lane shift on Potter St for
+
+2025 Week of July 21 | page 1
+https://www.cambridgema.gov/-/media/Files/publicworksdepartment/Engineering/Resources/constructionmeetingminutes/2025/minutes07212025.pdf
+CONSTRUCTION MEETING MINUTES DATE: July 21, 2025 ANNOUNCEMENTS 221 MT AUBURN The 9-story structure located at 221 Mt Auburn Street was previously evacuated due to structural issues. CLOSURE Demolition will be overseen by the City rather than the property owner. A full street closure is in effect as of Saturday, July 19th. Next steps as follows: • Disconnecting utilities in preparation for demolition and to reduce risk • Bring a qualified contractor on board with experience in complex demos in dense urban environments • Contractor will develop demo plan permitted through MassDEP for Non-Traditional Demolition • Environmental consultant is a significant component of the team to address hazardous building materials like asbestos. Plan would typically include misting, air monitoring and
+
+2025 Week of July 28 | page 1
+https://www.cambridgema.gov/-/media/Files/publicworksdepartment/Engineering/Resources/constructionmeetingminutes/2025/minutes07282025.pdf
+CONSTRUCTION MEETING MINUTES DATE: July 28, 2025 ANNOUNCEMENTS 221 MT AUBURN The 9-story structure located at 221 Mt Auburn Street was previously evacuated due to structural issues. CLOSURE Demolition will be overseen by the City rather than the property owner. A full street closure is in effect as of Saturday, July 19th. Next steps as follows: • Disconnecting utilities in preparation for demolition and to reduce risk • Bring a qualified contractor on board with experience in complex demos in dense urban environments • Contractor will develop demo plan permitted through MassDEP for Non-Traditional Demolition • Environmental consultant is a significant component of the team to address hazardous building materials like asbestos. Plan would typically include misting, air monitoring and
+RAG: query exited with code 0
+RAG completed: 2026-10-18T22:16:52.802050+00:00

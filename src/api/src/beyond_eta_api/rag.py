@@ -1,0 +1,20 @@
+# Construction notices for a route
+# Asks Leo's rag container, which searches past Cambridge construction reports
+import json
+from urllib.parse import quote
+from urllib.request import urlopen
+
+RAG_URL = "http://rag:8001"
+
+
+# Searches the construction reports with the route's steps
+# Gives back the top 2 passages, cut to 30 words
+# Gives back nothing if the rag container isn't running
+def construction_notices(route: dict) -> list[dict]:
+    question = "Construction on " + ", ".join(leg["label"] for leg in route["legs"])
+    try:
+        with urlopen(f"{RAG_URL}/search?q={quote(question)}", timeout=5) as response:
+            notices = json.load(response)[:2]
+    except OSError:
+        return []
+    return [{**n, "text": " ".join(n["text"].split()[:30]) + " …"} for n in notices]
