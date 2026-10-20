@@ -140,7 +140,7 @@ Useful commands:
 ```bash
 docker compose logs data                  # one service's logs
 docker compose run --build --rm --no-deps data   # run one service on its own
-docker compose up --build --no-deps api frontend # just the app, without the data pipeline
+docker compose up --build --no-deps model rag api frontend # just the app, without the data pipeline
 docker compose down                       # stop and remove the containers
 ```
 
@@ -149,7 +149,7 @@ docker compose down                       # stop and remove the containers
 cd src/<service>
 uv sync
 uv run beyond-eta-<service>
-uv run pytest            # data and api have test suites
+uv run pytest            # data has test suites
 ```
 
 ## Data and preprocessing
@@ -313,7 +313,7 @@ The page shows the reply, the ranked options and a map.
 
 ## Limitations and next steps
 
-- **Rating existing predictions.** The app currently shows sample "Google estimate" and "based on N trips"
+- **Rating existing predictions.** The app currently shows sample "Google estimate"
   values. MS3 replaces them: log the MBTA's live predictions and score how reliable they are against actual
   arrivals, which is the project's core goal.
 - **Model.** Modest gains over the historical average; training runs in a notebook rather than the pipeline;
