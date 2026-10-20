@@ -37,7 +37,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 | Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model-training`, `src/model-deploy`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
 | One-command pipeline | `docker compose up --build` ([Run the pipeline](#run-the-pipeline)) |
 | Pipeline documentation with exact run steps | this README and each service's README |
-| End-to-end evidence: logs + sample input → output | Data: `samples/data/` (raw sample → cleaned snapshot + manifest); run log (to add). RAG: `src/rag/MS2_materials/` (query → retrieved chunks, full run log). Model: metrics below; predictions file (to add). API: `samples/api/` (request → response, plus the model, rag and api log for that request) |
+| End-to-end evidence: logs + sample input → output | Data: `samples/data/` (raw sample → cleaned snapshot + manifest) and `samples/data/run_log.txt` (full 2025 run from a fresh clone: download → snapshot `ff5237b7d195`). RAG: `src/rag/MS2_materials/` (query → retrieved chunks, full run log). Model: metrics below, training log `src/model-training/logs/training_log.txt`, test-set predictions `src/model-training/output/`. API: `samples/api/` (request → response, plus the model, rag and api log for that request) |
 | Data versioning, and which data version each container uses | [Data versioning](#data-versioning) |
 | RAG: chunking, vectorization, vector DB, one retrieval example | [RAG over construction reports](#rag-over-construction-reports) |
 | Ingestion + preprocessing pipeline | [Data and preprocessing](#data-and-preprocessing) |
