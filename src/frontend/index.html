@@ -97,7 +97,7 @@
   };
   const toMinute = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 
-  const basis = (r) => r.bus ? "Predicted from 2025 MBTA bus arrivals" : "Walking time is steady";
+  const basis = (r) => r.bus ? "Predicted from historical MBTA bus arrivals" : "Walking time is steady";
   const summary = (r, leave) => `
     <div class="big">Arrive ${fmt(leave + r.med)} – ${fmt(leave + r.p90)}</div>
     <div class="small"><span class="${r.level}">${r.level} reliability</span> · <span class="muted">usually ${r.med} min, up to ${r.p90} min</span></div>
