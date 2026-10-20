@@ -34,7 +34,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 | Deliverable | Where |
 | --- | --- |
 | Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/running_containers.png` |
-| Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
+| Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model-training`, `src/model-deploy`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
 | One-command pipeline | `docker compose up --build` ([Run the pipeline](#run-the-pipeline)) |
 | Pipeline documentation with exact run steps | this README and each service's README |
 | End-to-end evidence: logs + sample input → output | Data: `samples/data/` (raw sample → cleaned snapshot + manifest); run log (to add). RAG: `src/rag/MS2_materials/` (query → retrieved chunks, full run log). Model: metrics below; predictions file (to add). API: `samples/api/` (request → response, plus the model, rag and api log for that request) |
@@ -79,7 +79,8 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 ```
 src/
 ├── data/      # ingestion + preprocessing: MBTA CSVs → versioned snapshots (Mark)
-├── model/     # baseline training notebook + model API on :8001 (Ciro)
+├── model-training/  # baseline training notebook + training log (Ciro)
+├── model-deploy/    # model API on :8001, serving the saved weights (Ciro)
 ├── rag/       # construction-report retrieval: download, chunk, embed, search (Leo)
 ├── api/       # backend (FastAPI): /health, /chat (Yanyu) (Leo - RAG Integration)
 └── frontend/  # web app (nginx): index.html, which talks to the api (Yanyu)
@@ -201,7 +202,7 @@ an existing ID does nothing. `data/processed/LATEST` holds the newest ID for dow
 | Container | Data version used |
 | --- | --- |
 | `data` | snapshot `ff5237b7d195`: 2025 files published 2026-10-15, cleaning version 2 |
-| `model` | trained on snapshot `ff5237b7d195` (recorded in `src/model/weights/ranges.json`) |
+| `model` | trained on snapshot `ff5237b7d195` (recorded in `src/model-deploy/weights/ranges.json`) |
 | `rag` | 134 Cambridge construction PDFs (2022–2026) downloaded on 2026-10-15, with a data versioning note in the README |
 | sample | `samples/data/processed/fdeb890e2985/` (67 real rows in, 46 out) |
 | `api` | no data of its own; calls `model` and `rag` |
@@ -246,7 +247,7 @@ fixed offsets around its prediction. On Oct–Dec:
 | MLP | 0.773 | 12.8 |
 | Random forest | 0.769 | 12.6 |
 
-**Experiment log.** [`src/model/logs/training_log.txt`](src/model/logs/training_log.txt) has the settings, the MLP's
+**Experiment log.** [`src/model-training/logs/training_log.txt`](src/model-training/logs/training_log.txt) has the settings, the MLP's
 loss and validation R² per epoch, and the results above.
 
 **Reading the results.** The models beat every simple baseline, but modestly: the random forest's MAE is 2.5%
@@ -255,14 +256,19 @@ close to their target but slightly narrow (77% vs. 80%), possibly because fall d
 summer months used to set the offsets. The MLP's validation R² (0.171) is higher than its test R² (0.121)
 because its validation rows are a random sample of Jan–Sep, not later months.
 
-**Model version served.** `src/model/weights/random_forest.joblib` (default) and `mlp.joblib`, trained on
+**Model version served.** `src/model-deploy/weights/random_forest.joblib` (default) and `mlp.joblib`, trained on
 snapshot `ff5237b7d195`. The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled
-time, and gets predicted departure and arrival times with 80% ranges. See [`src/model/README.md`](src/model/README.md).
+time, and gets predicted departure and arrival times with 80% ranges. See [`src/model-deploy/README.md`](src/model-deploy/README.md).
+
+**Training and serving are separate containers**, following the course template: `src/model-training` runs
+the notebook (`docker compose run --build --rm --no-deps model-training`, kept out of `docker compose up`
+because training takes a while) and writes models to `data/models/<snapshot>/`; `src/model-deploy` serves
+the copies in its `weights/` folder and has tests (`uv run pytest`).
 
 **Next iteration**
 - Train the MLP longer (it hadn't converged at 30 epochs).
-- Add the median as a baseline, and run training inside the model container so the pipeline writes the
-  predictions file and metrics itself.
+- Add the median as a baseline, and have model-deploy load the newest models from `data/models/` instead of
+  copies made by hand.
 - Recalibrate ranges on recent months, and report calibration by route and hour.
 - Add features available before a trip: weather, construction near the route, recent reliability.
 - Compare against the MBTA's own live predictions, which needs a logger collecting them from now on.

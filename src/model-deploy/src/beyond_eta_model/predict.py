@@ -1,4 +1,5 @@
 import json
+import os
 from functools import cache
 from pathlib import Path
 
@@ -6,7 +7,8 @@ import joblib
 import numpy as np
 import pandas as pd
 
-WEIGHTS = Path(__file__).parent / "weights"
+# weights/ sits at the service root (src/model-deploy/weights, /app/weights in the container)
+WEIGHTS = Path(os.environ.get("WEIGHTS_DIR", Path(__file__).resolve().parents[2] / "weights"))
 CATEGORICAL = ["route", "direction_id", "stop_id", "standard_type", "point_type", "day_of_week"]
 NUMERIC = ["time_point_order", "hour_sin", "hour_cos", "sched_min"]
 REQUIRED = ["route", "start_id", "stop_id", "scheduled"]
@@ -24,7 +26,7 @@ def load_model(name: str):
 
 
 def features(rows: pd.DataFrame) -> pd.DataFrame:
-    """Same features as baseline.ipynb, from the scheduled time in Boston local time."""
+    """Same features as model-training/baseline.ipynb, from the scheduled time in Boston local time."""
     local = pd.to_datetime(rows["scheduled"], utc=True).dt.tz_convert(TZ)
     out = rows.assign(
         sched_min=local.dt.hour * 60 + local.dt.minute,

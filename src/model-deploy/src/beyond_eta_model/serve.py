@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from predict import load, load_model, predict
+from .predict import load, load_model, predict
 
 
 @asynccontextmanager
