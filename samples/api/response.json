@@ -1,5 +1,5 @@
 {
-    "reply": "Catch the 8:04 AM Bus 66 to arrive around 8:16 AM, or by 8:23 AM at the latest.",
+    "reply": "Catch the 8:04 AM Bus 66 to usually arrive by 8:16 AM, or by 8:23 AM to be safe. It takes about 16 minutes normally, and up to 23 minutes on slower days.",
     "trip": {
         "origin": "Science and Engineering Complex",
         "destination": "Widener Library",
@@ -42,7 +42,6 @@
                 1,
                 5
             ],
-            "google": 17,
             "departures": [
                 "08:04",
                 "08:15",
@@ -75,7 +74,6 @@
                 1,
                 5
             ],
-            "google": 20,
             "departures": [
                 "08:08",
                 "08:23",
@@ -105,7 +103,6 @@
         {
             "name": "Walk",
             "bus": null,
-            "google": 31,
             "departures": [],
             "legs": [
                 {

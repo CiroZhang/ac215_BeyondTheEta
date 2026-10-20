@@ -19,9 +19,10 @@ PATH = [[42.3634, -71.1255], [42.3651, -71.1264], [42.3683, -71.1238], [42.3699,
 # Ciro's model, reached by its container name on the Docker network
 MODEL_URL = "http://model:8001/predict"
 
-# Sample numbers until we have real ones
-BUSES = {"66": {"google": 17}, "86": {"google": 20}}
-WALK = {"google": 31, "med": 31, "p90": 33}
+BUSES = ["66", "86"]
+
+# Walking the whole way, an estimate in minutes
+WALK = {"med": 31, "p90": 33}
 
 
 # Turns a clock time like "14:24" into minutes after midnight
@@ -81,15 +82,14 @@ def trip_routes(origin: str, destination: str, leave: int) -> list[dict]:
         return []
     at_stop = leave + stops["walk_to_start"]
     routes = []
-    for bus, info in BUSES.items():
+    for bus in BUSES:
         times = departures(stops["start_id"], bus, at_stop)
         usual, latest = bus_arrival(bus, stops["start_id"], stops["end_id"], times[0])
-        routes.append({"name": f"Bus {bus}", "bus": [1, 5], "google": info["google"],
-                       "departures": [hhmm(t) for t in times], "legs": [
+        routes.append({"name": f"Bus {bus}", "bus": [1, 5], "departures": [hhmm(t) for t in times], "legs": [
             walk(stops["start"], stops["walk_to_start"]),
             {"label": f"Bus {bus} to {stops['end']}", "med": usual - at_stop, "p90": latest - at_stop},
             walk(PLACES[destination], stops["walk_from_end"])]})
-    routes.append({"name": "Walk", "bus": None, "google": WALK["google"], "departures": [], "legs": [
+    routes.append({"name": "Walk", "bus": None, "departures": [], "legs": [
         {"label": f"Walk to {PLACES[destination]}", "med": WALK["med"], "p90": WALK["p90"]}]})
     return routes
 

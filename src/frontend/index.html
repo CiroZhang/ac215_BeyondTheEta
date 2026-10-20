@@ -41,7 +41,6 @@
   .tl-bar { position: absolute; top: 8px; height: 14px; border-radius: 7px; background: rgba(165, 28, 48, 0.16); border: 1px solid rgba(165, 28, 48, 0.35); }
   .tl-typ { position: absolute; top: 5px; width: 3px; height: 20px; margin-left: -1px; border-radius: 2px; background: var(--crimson); }
   .tl-end { position: absolute; top: 8px; width: 7px; height: 14px; margin-left: -7px; border-radius: 2px; background: var(--crimson); opacity: 0.75; }
-  .tl-dot { position: absolute; top: 9px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff; border: 2px solid var(--fg); }
   .tl-axis { position: relative; height: 18px; margin: 2px 120px 0 106px; font-size: 11px; color: var(--muted); }
   .tl-axis span { position: absolute; transform: translateX(-50%); }
   .tl-legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; padding-left: 6px; }
@@ -100,8 +99,7 @@
   const basis = (r) => r.bus ? "Predicted from historical MBTA bus arrivals" : "Walking time is steady";
   const summary = (r, leave) => `
     <div class="big">Arrive ${fmt(leave + r.med)} – ${fmt(leave + r.p90)}</div>
-    <div class="small"><span class="${r.level}">${r.level} reliability</span> · <span class="muted">usually ${r.med} min, up to ${r.p90} min</span></div>
-    <div class="muted small">Google estimate: arrive ${fmt(leave + r.google)}</div>`;
+    <div class="small"><span class="${r.level}">${r.level} reliability</span> · <span class="muted">usually ${r.med} min, up to ${r.p90} min</span></div>`;
 
   function show(id) {
     document.querySelectorAll("section").forEach((s) => s.classList.toggle("hidden", s.id !== id));
@@ -135,9 +133,9 @@
     map.fitBounds(path, { padding: [24, 24] });
   }
 
-  // One bar per route on a shared clock: usual arrival → latest arrival, with Google's single estimate as a dot
+  // One bar per route on a shared clock: usual arrival → latest arrival
   function renderTimeline() {
-    const times = routes.flatMap((r) => [leave + r.med, leave + r.p90, leave + r.google]);
+    const times = routes.flatMap((r) => [leave + r.med, leave + r.p90]);
     const lo = Math.floor((Math.min(...times) - 1) / 5) * 5, hi = Math.ceil((Math.max(...times) + 1) / 5) * 5;
     const pct = (t) => `${((t - lo) / (hi - lo)) * 100}%`;
     const short = (t) => fmt(t).replace(/ [AP]M$/, "");
@@ -148,7 +146,6 @@
           <div class="tl-bar" style="left: ${pct(leave + r.med)}; width: calc(${pct(leave + r.p90)} - ${pct(leave + r.med)})"></div>
           <div class="tl-typ" style="left: ${pct(leave + r.med)}"></div>
           <div class="tl-end" style="left: ${pct(leave + r.p90)}"></div>
-          <div class="tl-dot" style="left: ${pct(leave + r.google)}" title="Google estimate"></div>
         </div>
         <span class="tl-range">${short(leave + r.med)} – ${short(leave + r.p90)}<span class="tl-sub ${r.level}">${r.level} reliability</span></span>
       </div>`).join("");
@@ -162,7 +159,6 @@
         <span><i class="tl-typ" style="height: 12px"></i>Usual arrival</span>
         <span><i class="tl-bar" style="width: 22px; height: 10px"></i>Range</span>
         <span><i class="tl-end" style="height: 12px"></i>Latest arrival</span>
-        <span><i class="tl-dot"></i>Google's estimate</span>
       </div>`;
     document.querySelectorAll(".tl-row").forEach((row) => row.onclick = () => select(row.dataset.name));
   }
