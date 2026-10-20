@@ -8,6 +8,8 @@ Backend service that answers the page's chat messages with ranked, reliability-s
 
 Interactive docs: http://localhost:8000/docs
 
+Sample run: `samples/api/` has a request, the api's response, and the model, rag and api logs for that one request.
+
 ## How /chat works
 `chat.py` runs these steps for each message:
 1. **Gemini reads the message** (with the conversation) into trip fields: origin, destination, leave time, route asked about (structured output, `TripRequest` in `schemas.py`).

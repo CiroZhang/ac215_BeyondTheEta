@@ -1,0 +1,137 @@
+{
+    "reply": "Catch the 8:04 AM Bus 66 to arrive around 8:16 AM, or by 8:23 AM at the latest.",
+    "trip": {
+        "origin": "Science and Engineering Complex",
+        "destination": "Widener Library",
+        "leave_at": "08:00",
+        "path": [
+            [
+                42.3634,
+                -71.1255
+            ],
+            [
+                42.3651,
+                -71.1264
+            ],
+            [
+                42.3683,
+                -71.1238
+            ],
+            [
+                42.3699,
+                -71.1219
+            ],
+            [
+                42.3718,
+                -71.1197
+            ],
+            [
+                42.373,
+                -71.119
+            ],
+            [
+                42.3734,
+                -71.1167
+            ]
+        ]
+    },
+    "routes": [
+        {
+            "name": "Bus 66",
+            "bus": [
+                1,
+                5
+            ],
+            "google": 17,
+            "departures": [
+                "08:04",
+                "08:15",
+                "08:24"
+            ],
+            "legs": [
+                {
+                    "label": "Walk to N Harvard St @ Western Ave",
+                    "med": 4,
+                    "p90": 5
+                },
+                {
+                    "label": "Bus 66 to Harvard Upper Busway",
+                    "med": 9,
+                    "p90": 16
+                },
+                {
+                    "label": "Walk to Widener Library",
+                    "med": 3,
+                    "p90": 4
+                }
+            ],
+            "med": 16,
+            "p90": 23,
+            "level": "Medium"
+        },
+        {
+            "name": "Bus 86",
+            "bus": [
+                1,
+                5
+            ],
+            "google": 20,
+            "departures": [
+                "08:08",
+                "08:23",
+                "08:36"
+            ],
+            "legs": [
+                {
+                    "label": "Walk to N Harvard St @ Western Ave",
+                    "med": 4,
+                    "p90": 5
+                },
+                {
+                    "label": "Bus 86 to Harvard Upper Busway",
+                    "med": 11,
+                    "p90": 18
+                },
+                {
+                    "label": "Walk to Widener Library",
+                    "med": 3,
+                    "p90": 4
+                }
+            ],
+            "med": 18,
+            "p90": 25,
+            "level": "Medium"
+        },
+        {
+            "name": "Walk",
+            "bus": null,
+            "google": 31,
+            "departures": [],
+            "legs": [
+                {
+                    "label": "Walk to Widener Library",
+                    "med": 31,
+                    "p90": 33
+                }
+            ],
+            "med": 31,
+            "p90": 33,
+            "level": "High"
+        }
+    ],
+    "focus": "Bus 66",
+    "notices": [
+        {
+            "text": "33-44 Harvard Way (Harvard Business School)- trimout work 7-11 Miller St- splice VICINITY STEAM No work in the public ROW Chad Joyce/ Robert Barrus PHOENIX COMMUNICATIONS No work in the \u2026",
+            "report": "2025 Week of August 11",
+            "page": 6,
+            "url": "https://www.cambridgema.gov/-/media/Files/publicworksdepartment/Engineering/Resources/constructionmeetingminutes/2025/minutes08112025.pdf"
+        },
+        {
+            "text": "UNIVERSITY PROJECTS HARVARD 10 Dunster (Eliot House)- Sidewalk shutdown on JFK Street adjacent to Eliot House through UNIVERSITY Friday to install fencing 13 Bow Street (Adams House/Westmorly Court & Russell \u2026",
+            "report": "2025 Week of June 16",
+            "page": 4,
+            "url": "https://www.cambridgema.gov/-/media/Files/publicworksdepartment/Engineering/Resources/constructionmeetingminutes/2025/minutes06162025.pdf"
+        }
+    ]
+}
