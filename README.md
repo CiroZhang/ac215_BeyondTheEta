@@ -38,12 +38,12 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 | Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
 | One-command pipeline | `docker compose up --build` ([Run the pipeline](#run-the-pipeline)) |
 | Pipeline documentation with exact run steps | this README and each service's README |
-| End-to-end evidence: logs + sample input → output | Data: `samples/data/` (raw sample → cleaned snapshot + manifest); run log (to add). RAG: `src/rag/MS2_materials/` (query → retrieved chunks, full run log). Model: metrics below; predictions file (to add) | API: samples/api/ (request → response, plus the model, rag and api log for that request)
+| End-to-end evidence: logs + sample input → output | Data: `samples/data/` (raw sample → cleaned snapshot + manifest); run log (to add). RAG: `src/rag/MS2_materials/` (query → retrieved chunks, full run log). Model: metrics below; predictions file (to add). API: `samples/api/` (request → response, plus the model, rag and api log for that request) |
 | Data versioning, and which data version each container uses | [Data versioning](#data-versioning) |
 | RAG: chunking, vectorization, vector DB, one retrieval example | [RAG over construction reports](#rag-over-construction-reports) |
 | Ingestion + preprocessing pipeline | [Data and preprocessing](#data-and-preprocessing) |
 | Baseline model: datasets, hyperparameters, model versions, experiment logs, next iteration | [Model](#model-methodology-and-experiments) |
-| Wireframe + minimal working app (UI ↔ backend) | [App](#app); wireframe file (to add back, see below) |
+| Wireframe + minimal working app (UI ↔ backend) | [App](#app); mock-up: `docs/wireframe.png`; app: `src/frontend/index.html` |
 | Slides | `docs/` (to add) |
 
 ## Architecture
@@ -87,7 +87,7 @@ src/
 scripts/
 └── explore_month.py   # one-off exploration of one month of MBTA data
 samples/
-└── data/              # small sample input → output for the data container
+├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
 docker-compose.yml     # runs the full pipeline with one command
 .env.example           # template for secrets; copy to .env
@@ -307,7 +307,8 @@ The MS1 wireframe of the route comparison page grew into the working app: a sing
 
 The page shows the reply, the ranked options and a map.
 
-Mock-up: docs/wireframe.png (screen flow, refined from the MS1 mock-up). Working app: src/frontend/index.html.
+Mock-up: `docs/wireframe.png` (screen flow, refined from the MS1 mock-up). Working app: `src/frontend/index.html`.
+
 ## Limitations and next steps
 
 - **Rating existing predictions.** The app shows only our own predictions for now. MS3 adds the MBTA’s live predictions and scores how reliable they are against actual arrivals, which is the project’s core goal.
