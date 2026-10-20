@@ -14,7 +14,6 @@ class Leg(BaseModel):
 class Route(BaseModel):
     name: str
     bus: list[int] | None  # bus part of the map line
-    trips: int | None
     google: int  # Google's estimate, minutes
     departures: list[str]  # next scheduled buses, "HH:MM"
     legs: list[Leg]

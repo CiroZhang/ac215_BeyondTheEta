@@ -20,7 +20,7 @@ PATH = [[42.3634, -71.1255], [42.3651, -71.1264], [42.3683, -71.1238], [42.3699,
 MODEL_URL = "http://model:8001/predict"
 
 # Sample numbers until we have real ones
-BUSES = {"66": {"google": 17, "trips": 1240}, "86": {"google": 20, "trips": 980}}
+BUSES = {"66": {"google": 17}, "86": {"google": 20}}
 WALK = {"google": 31, "med": 31, "p90": 33}
 
 
@@ -85,12 +85,11 @@ def trip_routes(origin: str, destination: str, leave: int) -> list[dict]:
         times = departures(stops["start_id"], bus, at_stop)
         usual, latest = bus_arrival(bus, stops["start_id"], stops["end_id"], times[0])
         routes.append({"name": f"Bus {bus}", "bus": [1, 5], "google": info["google"],
-                       "trips": info["trips"], "departures": [hhmm(t) for t in times], "legs": [
+                       "departures": [hhmm(t) for t in times], "legs": [
             walk(stops["start"], stops["walk_to_start"]),
             {"label": f"Bus {bus} to {stops['end']}", "med": usual - at_stop, "p90": latest - at_stop},
             walk(PLACES[destination], stops["walk_from_end"])]})
-    routes.append({"name": "Walk", "bus": None, "google": WALK["google"], "trips": None,
-                   "departures": [], "legs": [
+    routes.append({"name": "Walk", "bus": None, "google": WALK["google"], "departures": [], "legs": [
         {"label": f"Walk to {PLACES[destination]}", "med": WALK["med"], "p90": WALK["p90"]}]})
     return routes
 

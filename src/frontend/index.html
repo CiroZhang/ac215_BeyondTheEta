@@ -18,7 +18,7 @@
   .muted { color: var(--muted); }
   .small { font-size: 13px; }
   .big { font-size: 20px; font-weight: 500; margin-top: 6px; }
-  .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; margin: 10px 0; white-space: pre-line; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; margin: 10px 0; white-space: pre-line; scroll-margin-top: 16px; }
   .user { margin-left: auto; background: var(--crimson); color: #fff; }
   .bot { background: var(--soft); }
   .chip { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; margin: 4px 4px 0 0; }
@@ -97,7 +97,7 @@
   };
   const toMinute = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 
-  const basis = (r) => r.trips ? `Based on ${r.trips.toLocaleString()} past MBTA bus trips on this route` : "Walking time is steady";
+  const basis = (r) => r.bus ? "Predicted from 2025 MBTA bus arrivals" : "Walking time is steady";
   const summary = (r, leave) => `
     <div class="big">Arrive ${fmt(leave + r.med)} – ${fmt(leave + r.p90)}</div>
     <div class="small"><span class="${r.level}">${r.level} reliability</span> · <span class="muted">usually ${r.med} min, up to ${r.p90} min</span></div>
@@ -112,7 +112,8 @@
     div.className = `msg ${who}`;
     div.textContent = text;
     $("thread").appendChild(div);
-    div.scrollIntoView({ behavior: "smooth", block: "end" });
+    // only your own message scrolls the page, to the top, so the reply and results appear below it
+    if (who === "user") div.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   let map, layer, routes = [], leave = 0, trip = null, history = [], shownNotices = "";
