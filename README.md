@@ -82,7 +82,7 @@ src/
 ├── data/      # ingestion + preprocessing: MBTA CSVs → versioned snapshots (Mark)
 ├── model/     # baseline training notebook + model API on :8001 (Ciro)
 ├── rag/       # construction-report retrieval: download, chunk, embed, search (Leo)
-├── api/       # backend (FastAPI): /health, /chat (Yanyu)
+├── api/       # backend (FastAPI): /health, /chat (Yanyu) (Leo - RAG Integration)
 └── frontend/  # web app (nginx): index.html, which talks to the api (Yanyu)
 scripts/
 └── explore_month.py   # one-off exploration of one month of MBTA data
@@ -205,7 +205,7 @@ an existing ID does nothing. `data/processed/LATEST` holds the newest ID for dow
 | --- | --- |
 | `data` | snapshot `ff5237b7d195`: 2025 files published 2026-10-15, cleaning version 2 |
 | `model` | trained on snapshot `ff5237b7d195` (recorded in `src/model/weights/ranges.json`) |
-| `rag` | 134 Cambridge construction PDFs (2022–2026) downloaded on 2026-10-15, each with its SHA-256 in the RAG manifest |
+| `rag` | 134 Cambridge construction PDFs (2022–2026) downloaded on 2026-10-15, with a data versioning note in the README |
 | sample | `samples/data/processed/fdeb890e2985/` (67 real rows in, 46 out) |
 | `api` | no data of its own; calls `model` and `rag` |
 
@@ -268,16 +268,13 @@ time, and gets predicted departure and arrival times with 80% ranges. See [`src/
 
 ## RAG over construction reports
 
-> **To confirm (Leo).** On `leo/ms2RAGsetup` until merged; details in `src/rag/README.md`.
-
 Construction often explains why a route is unreliable, so the app looks up relevant passages in Cambridge's
 [Weekly Construction Highlights](https://www.cambridgema.gov/departments/publicworks/cityprojects/weeklyconstructionhighlights).
 
-1. **Collect** (`download.py`): downloads every linked report from 2022 on, with a manifest of source URLs
-   and SHA-256 hashes.
+1. **Collect** (`download.py`): downloads every linked report from 2022 on.
 2. **Chunk** (`ingest.py`): extracts each page's text with PyMuPDF and splits it into 120-word chunks, one
    starting every 100 words, so neighboring chunks overlap by 20 words.
-3. **Vectorize + store** (`ingest.py`): embeds each chunk with Chroma's default local embedding model and
+3. **Vectorize + store** (`ingest.py`): embeds each chunk with Chroma's default local embedding model (all-MiniLM-L6-v2) and
    stores it with its report, page and link in a persistent Chroma collection. Reports that haven't changed
    are skipped on reruns.
 4. **Retrieve** (`query.py`, `serve.py`): embeds the question with the same model and returns the 3 closest
