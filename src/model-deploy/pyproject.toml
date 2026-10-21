@@ -1,0 +1,27 @@
+[project]
+name = "beyond-eta-model"
+version = "0.1.0"
+description = "Serves the bus-delay models: predicted times with 80% ranges"
+authors = [
+    { name = "leojxzhangg", email = "leojxzhangg@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.143.3",
+    "pandas>=3.0.6",
+    "scikit-learn==1.9.1",  # must match the version the weights were saved with
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+beyond-eta-model = "beyond_eta_model:main"
+
+[build-system]
+requires = ["uv_build>=0.12.10,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "pytest>=9.1.1",
+]

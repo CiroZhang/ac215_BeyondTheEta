@@ -6,8 +6,19 @@ services:
     volumes:
       - ./data:/data
 
+  # retrains the models; not part of `up` (takes a while), run it with:
+  # docker compose run --build --rm --no-deps model-training
+  model-training:
+    build: ./src/model-training
+    profiles: ["training"]
+    volumes:
+      - ./data:/data
+    depends_on:
+      data:
+        condition: service_completed_successfully
+
   model:
-    build: ./src/model
+    build: ./src/model-deploy
     # model API: POST localhost:8001/predict
     ports:
       - "8001:8001"

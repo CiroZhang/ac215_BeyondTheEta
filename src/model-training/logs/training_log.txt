@@ -1,0 +1,50 @@
+train: before 2025-10-01 (1,355,327 rows)   test: from 2025-10-01 (475,283 rows)
+
+random forest: n_estimators=100, min_samples_leaf=50, max_samples=0.2
+mlp: hidden_layer_sizes=(64, 32), batch_size=1024, max_iter=30, early_stopping=True, n_iter_no_change=3
+
+MLP per epoch (loss = squared error / 2 on train; val R2 on the 10% early-stopping split)
+epoch      loss   val R2
+    1    17.160   0.1278
+    2    16.675   0.1344
+    3    16.571   0.1397
+    4    16.502   0.1434
+    5    16.447   0.1469
+    6    16.401   0.1480
+    7    16.368   0.1491
+    8    16.332   0.1523
+    9    16.308   0.1534
+   10    16.284   0.1533
+   11    16.260   0.1557
+   12    16.242   0.1571
+   13    16.221   0.1556
+   14    16.207   0.1571
+   15    16.190   0.1597
+   16    16.173   0.1591
+   17    16.157   0.1612
+   18    16.146   0.1613
+   19    16.125   0.1617
+   20    16.112   0.1601
+   21    16.099   0.1612
+   22    16.086   0.1624
+   23    16.072   0.1618
+   24    16.061   0.1663
+   25    16.042   0.1655
+   26    16.033   0.1666
+   27    16.019   0.1669
+   28    16.008   0.1654
+   29    15.994   0.1686
+   30    15.986   0.1710
+
+Test results (minutes late)
+model                                   MAE   RMSE      R2
+zero (bus is on schedule)             4.626  6.780  -0.081
+global mean                           4.536  6.524  -0.001
+lookup mean (route/dir/stop/hour)     4.430  6.259   0.079
+mlp                                   4.338  6.115   0.121
+random forest                         4.321  6.111   0.122
+
+80% ranges on test
+model                                coverage  width
+mlp                                     0.773   12.8
+random forest                           0.769   12.6

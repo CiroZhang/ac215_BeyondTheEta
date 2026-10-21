@@ -1,24 +1,34 @@
-# Model
+# Model Deploy
 
-Predicts how late a bus will be, with an 80% range, for MBTA routes 1, 66, 70 and 86.
+Serves the trained models: how late a bus will be, with an 80% range, for MBTA routes 1, 66, 70 and 86. The models
+are trained in [`../model-training`](../model-training/README.md).
 
 ## Where everything is
 | File | What it is |
 |---|---|
-| `baseline.ipynb` | Current training and validation for the baselines: data split, models (MLP, random forest), point and range results, saving the weights |
+| `src/beyond_eta_model/predict.py` | Prediction logic: turns a trip into model inputs and returns times and ranges |
+| `src/beyond_eta_model/serve.py` | The API (FastAPI): `POST /predict`, `GET /health` |
 | `weights/` | Saved models (`random_forest.joblib`, `mlp.joblib`), range offsets (`ranges.json`) and lookup tables built from the 2025 data (`stop_lookup.json`, `ride_times.json`) |
-| `predict.py` | Prediction logic: turns a trip into model inputs and returns times and ranges |
-| `serve.py` | The API (FastAPI): `POST /predict`, `GET /health` |
+| `tests/` | Prediction and API tests |
 | `Dockerfile` | Container that runs the API on port 8001 |
 
-## Train / evaluate
-From this folder: `uv run jupyter lab`, then open `baseline.ipynb` and run it top to bottom. It trains on Jan–Sep 2025,
-tests on Oct–Dec 2025, and writes the models to `data/models/<snapshot>/`. Copy them into `weights/` to serve them.
+## Update the weights
+Run [`../model-training/baseline.ipynb`](../model-training/README.md); it writes the models to `data/models/<snapshot>/`.
+Copy them into `weights/` to serve them. The saved models need the same scikit-learn version as training (pinned
+to 1.9.1 in both services).
+
+## Run locally / tests
+From this folder:
+```bash
+uv sync
+uv run beyond-eta-model   # API on localhost:8001
+uv run pytest
+```
 
 ## Start the container
 From the repo root:
 ```bash
-docker build -t beyond-eta-model src/model
+docker build -t beyond-eta-model src/model-deploy
 docker run -d --name beyond-eta-model -p 8001:8001 beyond-eta-model   # stop: docker rm -f beyond-eta-model
 ```
 Or with the whole pipeline: `docker compose up --build model`.

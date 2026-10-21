@@ -1,17 +1,17 @@
 [project]
-name = "beyond-eta-model"
+name = "beyond-eta-model-training"
 version = "0.1.0"
-description = "Bus-delay prediction baselines (notebook)"
+description = "Trains and evaluates the bus-delay baselines (notebook)"
 authors = [
     { name = "leojxzhangg", email = "leojxzhangg@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.143.3",
+    "ipykernel>=7.4.0",
+    "nbconvert>=7.16",
     "pandas>=3.0.6",
     "pyarrow>=26.0.0",
-    "scikit-learn>=1.9.1",
-    "uvicorn[standard]>=0.54.0",
+    "scikit-learn==1.9.1",  # keep in step with model-deploy, which loads the saved weights
 ]
 
 [tool.uv]
@@ -19,6 +19,5 @@ package = false
 
 [dependency-groups]
 dev = [
-    "ipykernel>=7.4.0",
     "jupyter>=1.1.1",
 ]

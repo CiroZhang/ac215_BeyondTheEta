@@ -1,0 +1,29 @@
+data-1      | 2026-10-20T15:22:05.011525377Z    Building beyond-eta-data @ file:///app
+data-1      | 2026-10-20T15:22:05.208599128Z       Built beyond-eta-data @ file:///app
+data-1      | 2026-10-20T15:22:05.212272169Z Uninstalled 1 package in 1ms
+data-1      | 2026-10-20T15:22:05.213501961Z Installed 1 package in 1ms
+data-1      | 2026-10-20T15:22:06.247571920Z 2026-10-20 15:22:06,247 INFO routes=['1', '66', '70', '86'] year=2025 raw_dir=/data/raw/2025
+data-1      | 2026-10-20T15:22:06.338352086Z 2026-10-20 15:22:06,338 INFO downloading MBTA_Bus_Arrival_Departure_Times_2025.zip from https://www.arcgis.com/sharing/rest/content/items/924df13d845f4907bb6a6c3ed380d57a/data
+data-1      | 2026-10-20T15:22:08.407087379Z 2026-10-20 15:22:08,406 INFO downloaded 50 of 385 MB
+data-1      | 2026-10-20T15:22:10.146828755Z 2026-10-20 15:22:10,146 INFO downloaded 100 of 385 MB
+data-1      | 2026-10-20T15:22:11.850435172Z 2026-10-20 15:22:11,850 INFO downloaded 150 of 385 MB
+data-1      | 2026-10-20T15:22:13.510696465Z 2026-10-20 15:22:13,510 INFO downloaded 200 of 385 MB
+data-1      | 2026-10-20T15:22:15.199653674Z 2026-10-20 15:22:15,199 INFO downloaded 250 of 385 MB
+data-1      | 2026-10-20T15:22:16.879374216Z 2026-10-20 15:22:16,878 INFO downloaded 300 of 385 MB
+data-1      | 2026-10-20T15:22:18.532319592Z 2026-10-20 15:22:18,529 INFO downloaded 350 of 385 MB
+data-1      | 2026-10-20T15:22:26.117334763Z 2026-10-20 15:22:26,116 INFO unzipped 12 CSVs into /data/raw/2025
+data-1      | 2026-10-20T15:22:26.118393096Z 2026-10-20 15:22:26,117 INFO fingerprinting 12 raw files
+data-1      | 2026-10-20T15:22:31.246142667Z 2026-10-20 15:22:31,245 INFO read MBTA-Bus-Arrival-Departure-Times_2025-01.csv: 160073 rows on our routes
+data-1      | 2026-10-20T15:22:33.455677543Z 2026-10-20 15:22:33,455 INFO read MBTA-Bus-Arrival-Departure-Times_2025-02.csv: 143784 rows on our routes
+data-1      | 2026-10-20T15:22:35.914082211Z 2026-10-20 15:22:35,913 INFO read MBTA-Bus-Arrival-Departure-Times_2025-03.csv: 159684 rows on our routes
+data-1      | 2026-10-20T15:22:38.375924171Z 2026-10-20 15:22:38,375 INFO read MBTA-Bus-Arrival-Departure-Times_2025-04.csv: 157082 rows on our routes
+data-1      | 2026-10-20T15:22:40.825141880Z 2026-10-20 15:22:40,824 INFO read MBTA-Bus-Arrival-Departure-Times_2025-05.csv: 159830 rows on our routes
+data-1      | 2026-10-20T15:22:43.183782506Z 2026-10-20 15:22:43,183 INFO read MBTA-Bus-Arrival-Departure-Times_2025-06.csv: 152849 rows on our routes
+data-1      | 2026-10-20T15:22:45.718436966Z 2026-10-20 15:22:45,718 INFO read MBTA-Bus-Arrival-Departure-Times_2025-07.csv: 157089 rows on our routes
+data-1      | 2026-10-20T15:22:48.585488176Z 2026-10-20 15:22:48,577 INFO read MBTA-Bus-Arrival-Departure-Times_2025-08.csv: 158423 rows on our routes
+data-1      | 2026-10-20T15:22:51.447053677Z 2026-10-20 15:22:51,446 INFO read MBTA-Bus-Arrival-Departure-Times_2025-09.csv: 159585 rows on our routes
+data-1      | 2026-10-20T15:22:53.952154261Z 2026-10-20 15:22:53,951 INFO read MBTA-Bus-Arrival-Departure-Times_2025-10.csv: 167808 rows on our routes
+data-1      | 2026-10-20T15:22:56.389064721Z 2026-10-20 15:22:56,388 INFO read MBTA-Bus-Arrival-Departure-Times_2025-11.csv: 158876 rows on our routes
+data-1      | 2026-10-20T15:22:59.172318500Z 2026-10-20 15:22:59,171 INFO read MBTA-Bus-Arrival-Departure-Times_2025-12.csv: 168012 rows on our routes
+data-1      | 2026-10-20T15:23:00.974414167Z 2026-10-20 15:23:00,973 INFO cleaning: {'rows_in': 1903095, 'dropped_duplicates': 0, 'dropped_missing_trip_id': 104, 'dropped_trips_with_no_actual': 28383, 'dropped_missing_actual': 43998, 'headway_over_60_min_blanked': 701, 'rows_out': 1830610}
+data-1      | 2026-10-20T15:23:01.492933251Z 2026-10-20 15:23:01,492 INFO wrote snapshot ff5237b7d195 (1830610 rows) to /data/processed/ff5237b7d195
