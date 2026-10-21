@@ -10,7 +10,8 @@ Construction PDFs → chunks → Chroma → retrieved passages.
 - Source: [Cambridge Weekly Construction Highlights](https://www.cambridgema.gov/departments/publicworks/cityprojects/weeklyconstructionhighlights).
 - Downloads linked reports from 2022 onward; some weeks are missing.
 - `data/raw/`: PDFs and source/hash manifest (gitignored).
-- `data/chroma/`: persistent vector database (gitignored).
+- `data/chroma/`: persistent vector database (gitignored).  
+- Data versioning note: PDFs downloaded as week of Oct 15, since this is informal prototype of RAG we will add official versioning manifest and tracking once we decide exactly what will be included in RAG pipeline. (Current manifest is prototyped but gitignored.)
 
 ## Local pipeline
 

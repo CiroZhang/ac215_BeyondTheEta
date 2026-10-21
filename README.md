@@ -11,8 +11,6 @@ construction reports.
 
 **Team:** Ciro Zhang, Leo Zhang, Mark Hu, Yanyu Lei
 
-> **Draft note (remove before submitting):** sections marked "to confirm" TBD, rag/api branches merged. 
-
 ## Contents
 - [Milestone 2 deliverables](#milestone-2-deliverables)
 - [Architecture](#architecture)
@@ -43,7 +41,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 | Ingestion + preprocessing pipeline | [Data and preprocessing](#data-and-preprocessing) |
 | Baseline model: datasets, hyperparameters, model versions, experiment logs, next iteration | [Model](#model-methodology-and-experiments) |
 | Wireframe + minimal working app (UI ↔ backend) | [App](#app); mock-up: `docs/wireframe.png`; app: `src/frontend/index.html` |
-| Slides | `docs/` (to add) |
+| Slides | `docs/AC215_MS2_slides.pdf` |
 
 ## Architecture
 
