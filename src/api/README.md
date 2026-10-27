@@ -4,7 +4,7 @@ Backend service that answers the page's chat messages with ranked, reliability-s
 
 ## Endpoints
 - `GET /health`: liveness check
-- `POST /chat` with `{"message": "...", "history": [{"role": "user" or "app", "text": "..."}]}`: returns `{"reply", "trip", "routes", "focus", "notices"}` for the frontend to draw. `history` is the conversation so far, so follow-ups work.
+- `POST /chat` with `{"message": "...", "history": [{"role": "user" or "app", "text": "..."}]}`: returns `{"reply", "trip", "routes", "focus", "notices"}` for the frontend to draw. `history` is the conversation so far, so follow-ups work. The message must be 1–500 characters, otherwise the api answers 422.
 
 Interactive docs: http://localhost:8000/docs
 
@@ -17,21 +17,43 @@ Sample run: `samples/api/` has a request, the api's response, and the model, rag
 3. **Construction notices** come from Leo's search (`GET http://rag:8001/search?q=...`, called in `rag.py`) for the route shown. They are past reports found by text search, so they may not apply.
 4. **Gemini writes the reply** from those numbers, the notices and the conversation. With no routes (small talk, or a place we don't cover), it says what the app can do.
 
-The route numbers sent to the page always come from step 2, never from Gemini's text. Without `GEMINI_API_KEY`, or if Gemini can't be reached, the chat says so. Only SEC <-> Widener has routes so far. The api waits for the model and rag containers to be healthy.
+The route numbers sent to the page always come from step 2, never from Gemini's text. If Gemini can't be reached (no Google Cloud login, or an outage), the chat says so. Only SEC <-> Widener has routes so far. The api waits for the model and rag containers to be healthy.
 
 Known limit: the model's 80% range is one fixed width for every route and hour, so every bus currently scores Medium.
 
-## Gemini key
-Get a free key at https://aistudio.google.com/apikey (no billing needed; free-tier prompts may be used by Google to improve its products, so don't send anything private). Then from the repo root:
-```bash
-cp .env.example .env   # paste the key after GEMINI_API_KEY=
-```
-`.env` is gitignored. Docker Compose passes it to the api container.
+## Gemini through Vertex AI
+The api uses Gemini through Vertex AI in our Google Cloud project `beyond-the-eta`, so there is no API key. Google checks who is calling and whether they may use Vertex AI in that project, and the project is billed.
+
+On your laptop, the api uses your own Google login. Once:
+1. Ask Yanyu to add your Google account to the project with the **Vertex AI User** role.
+2. Install the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and run `gcloud auth application-default login`.
+
+That saves a login file at `~/.config/gcloud/application_default_credentials.json` (macOS/Linux). `docker-compose.yml` shares it with the api container, read-only, at `/app/adc.json` and sets `GOOGLE_CLOUD_PROJECT` and `GOOGLE_APPLICATION_CREDENTIALS`. The file is never copied into the image or committed. On Cloud Run the api uses its service account instead, so no file is needed.
+
+## Settings
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `GOOGLE_CLOUD_PROJECT` | (set in `docker-compose.yml`) | Google Cloud project Gemini runs in and bills to |
+| `MODEL_URL` | `http://model:8001/predict` | Ciro's model; set to its Cloud Run address there |
+| `RAG_URL` | `http://rag:8001` | Leo's rag; set to its Cloud Run address there |
 
 ## Build & run
-From the repo root, run the api with the model it needs:
+From the repo root, run the api with the containers it needs:
 ```bash
-docker compose up --build --no-deps model api
+docker compose up --build --no-deps model rag api
 ```
-It only runs inside Docker, because it reaches the model and rag containers by name.
+Locally it reaches the model and rag containers by name, unless `MODEL_URL` / `RAG_URL` are set.
 
+## Tests
+From `src/api`:
+```bash
+uv sync
+uv run pytest --cov=beyond_eta_api --cov-report=term-missing
+```
+The tests run offline: Gemini, the MBTA, Ciro's model and Leo's rag are replaced with fixed answers (`tests/conftest.py`), so they need no login, containers or internet, and cost nothing. They check:
+- `test_api.py`: `/health`; `/chat` end to end (routes ranked with hand-worked usual and latest times, focus, trip, notices, both directions); small talk; Gemini unreachable; late-night buses left out; bad messages rejected with 422.
+- `test_reliability.py`: scoring and reliability levels, building a bus route, ranking, times after midnight, and what the MBTA and the model are asked.
+- `test_chat.py`: the facts Gemini writes from, clock formatting, and that Gemini is called through Vertex AI in our project.
+- `test_rag.py`: the construction search question, keeping 2 short notices, and the rag being down.
+
+They don't check Gemini's wording, the live services, or the deployed app.

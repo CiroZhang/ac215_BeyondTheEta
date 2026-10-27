@@ -61,7 +61,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
             │                                               │
             └──────────────────┬────────────────────────────┘
                                ▼
-   api  (FastAPI on :8000, POST /chat)  ── also calls the MBTA V3 schedules API and Gemini
+   api  (FastAPI on :8000, POST /chat)  ── also calls the MBTA V3 schedules API and Gemini (Vertex AI)
                                ▲
                                │ the browser calls the api
    frontend  (nginx on :8080, index.html)
@@ -90,7 +90,6 @@ samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
 docker-compose.yml     # runs the full pipeline with one command
-.env.example           # template for secrets; copy to .env
 ```
 
 Each Python service has its own `Dockerfile`, `pyproject.toml`, `uv.lock` and `README.md`.
@@ -104,17 +103,19 @@ every machine installs the same versions.
 **Prerequisites**
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Docker Compose)
 - [uv](https://docs.astral.sh/uv/) (only needed for local development and tests)
-- A free Gemini API key for the chat: https://aistudio.google.com/apikey
+- For the chat: the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and access to our Google Cloud
+  project `beyond-the-eta` with the Vertex AI User role (ask Yanyu)
 
-**Secrets.** Copy the template and fill in your key:
+**Credentials.** The chat uses Gemini through Vertex AI in our Google Cloud project, so there is no API key.
+Log in once with your Google account:
 ```bash
-cp .env.example .env
+gcloud auth application-default login
 ```
-`.env` is gitignored, so keys never reach the repo. Compose passes it to the api container as environment
-variables at run time (`env_file` in `docker-compose.yml`), and keys are never copied into images. Without a
-key the app still runs, and the chat replies that it can't reach Gemini. The `.gitignore` also excludes
-`*.json.key` and `secrets/`, so a GCP service-account key, if we add one later, stays outside git and is
-mounted into the container at run time.
+This saves a login file in `~/.config/gcloud/` (macOS/Linux). Compose shares it with the api container,
+read-only, at run time (`volumes` in `docker-compose.yml`); it is never copied into an image or committed.
+Without it the app still runs, and the chat replies that it can't reach Gemini. The `.gitignore` also excludes
+`.env`, `*.json.key` and `secrets/`, so no key file reaches the repo. On Cloud Run the api uses its own
+service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run the pipeline
 
@@ -148,7 +149,7 @@ docker compose down                       # stop and remove the containers
 cd src/<service>
 uv sync
 uv run beyond-eta-<service>
-uv run pytest            # data has test suites
+uv run pytest            # data, model-deploy and api have test suites
 ```
 
 ## Data and preprocessing
