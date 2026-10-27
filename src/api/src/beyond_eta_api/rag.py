@@ -1,10 +1,12 @@
 # Construction notices for a route
 # Asks Leo's rag container, which searches past Cambridge construction reports
 import json
+import os
 from urllib.parse import quote
 from urllib.request import urlopen
 
-RAG_URL = "http://rag:8001"
+# Leo's rag: its name on the Docker network, or the RAG_URL setting when given (Cloud Run)
+RAG_URL = os.environ.get("RAG_URL", "http://rag:8001")
 
 
 # Searches the construction reports with the route's steps

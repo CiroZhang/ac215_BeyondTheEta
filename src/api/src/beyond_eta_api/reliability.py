@@ -1,6 +1,7 @@
 # Builds the route options for a trip
 # Scores how reliable each one is
 import json
+import os
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -16,8 +17,8 @@ PLACES = {"SEC": "Science and Engineering Complex", "Widener": "Widener Library"
 PATH = [[42.3634, -71.1255], [42.3651, -71.1264], [42.3683, -71.1238], [42.3699, -71.1219],
         [42.3718, -71.1197], [42.3730, -71.1190], [42.3734, -71.1167]]
 
-# Ciro's model, reached by its container name on the Docker network
-MODEL_URL = "http://model:8001/predict"
+# Ciro's model: its name on the Docker network, or the MODEL_URL setting when given (Cloud Run)
+MODEL_URL = os.environ.get("MODEL_URL", "http://model:8001/predict")
 
 BUSES = ["66", "86"]
 
