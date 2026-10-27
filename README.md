@@ -34,7 +34,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 
 | Deliverable | Where |
 | --- | --- |
-| Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/running_containers.png` |
+| Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/ms2/running_containers.png` |
 | Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model-training`, `src/model-deploy`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
 | One-command pipeline | `docker compose up --build` ([Run the pipeline](#run-the-pipeline)) |
 | Pipeline documentation with exact run steps | this README and each service's README |
@@ -43,7 +43,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 | RAG: chunking, vectorization, vector DB, one retrieval example | [RAG over construction reports](#rag-over-construction-reports) |
 | Ingestion + preprocessing pipeline | [Data and preprocessing](#data-and-preprocessing) |
 | Baseline model: datasets, hyperparameters, model versions, experiment logs, next iteration | [Model](#model-methodology-and-experiments) |
-| Wireframe + minimal working app (UI ↔ backend) | [App](#app); mock-up: `docs/wireframe.png`; app: `src/frontend/index.html` |
+| Wireframe + minimal working app (UI ↔ backend) | [App](#app); mock-up: `docs/ms2/wireframe.png`; app: `src/frontend/index.html` |
 | Slides | `docs/` (to add) |
 
 ## Architecture
@@ -221,7 +221,7 @@ curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: ap
 ```
 Interactive docs: https://api-229039346162.us-east4.run.app/docs
 
-The deployed api answering a chat request: [`docs/ms3_api_curl.png`](docs/ms3_api_curl.png).
+The deployed api answering a chat request: [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png).
 
 **Monitoring:** a Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
 15 minutes from several regions (30 s timeout). nginx forwards it to the api, so it covers both. If it fails, an
@@ -391,7 +391,7 @@ The MS1 wireframe of the route comparison page grew into the working app: a sing
 
 The page shows the reply, the ranked options and a map.
 
-Mock-up: `docs/wireframe.png` (screen flow, refined from the MS1 mock-up). Working app: `src/frontend/index.html`.
+Mock-up: `docs/ms2/wireframe.png` (screen flow, refined from the MS1 mock-up). Working app: `src/frontend/index.html`.
 
 ## Limitations and next steps
 
