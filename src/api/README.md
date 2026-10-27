@@ -19,7 +19,9 @@ Sample run: `samples/api/` has a request, the api's response, and the model, rag
 
 The route numbers sent to the page always come from step 2, never from Gemini's text. If Gemini can't be reached (no Google Cloud login, or an outage), the chat says so. Only SEC <-> Widener has routes so far. The api waits for the model and rag containers to be healthy.
 
-Known limit: the model's 80% range is one fixed width for every route and hour, so every bus currently scores Medium.
+Known limits:
+- The model's 80% range is one fixed width for every route and hour, so every bus currently scores Medium.
+- The last SEC-side Bus 66 (about 1:30 AM) ends at Harvard Sq @ Garden St, not the Upper Busway, but is still shown as going to the Upper Busway.
 
 ## Gemini through Vertex AI
 The api uses Gemini through Vertex AI in our Google Cloud project `beyond-the-eta`, so there is no API key. Google checks who is calling and whether they may use Vertex AI in that project, and the project is billed.

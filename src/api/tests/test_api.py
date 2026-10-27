@@ -1,9 +1,13 @@
 # The endpoints the page calls, run through FastAPI with the real chat and route code
+import json
+from datetime import datetime
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
 
+from beyond_eta_api import chat
 from beyond_eta_api.app import app
 from beyond_eta_api.chat import UNAVAILABLE
 from beyond_eta_api.reliability import PATH
@@ -20,12 +24,14 @@ def test_health():
 # Bus 66: walk 4 (latest 5), reach the stop 8:04, arrive 8:13 (latest 8:20) so ride 9 (16), walk 3 (4)
 #   usual 16, latest 16 + sqrt(1² + 7² + 1²) = 23.1 -> 23, gap 7 -> Medium
 # Bus 86: ride 12 (19), usual 19, latest 26, Medium. Walk: usual 31, latest 33, gap 2 -> High
-def test_chat_ranks_routes_by_latest_arrival():
+def test_chat_ranks_routes_by_latest_arrival(gemini):
     data = client.post("/chat", json={"message": "SEC to Widener at 8am"}).json()
     assert data["reply"] == "Take Bus 66."
     assert [(r["name"], r["med"], r["p90"], r["level"]) for r in data["routes"]] == [
         ("Bus 66", 16, 23, "Medium"), ("Bus 86", 19, 26, "Medium"), ("Walk", 31, 33, "High")]
     assert data["routes"][0]["departures"] == ["08:04", "08:14", "08:24"]
+    assert [r["bus"] for r in data["routes"]] == [[1, 5], [1, 5], None]  # the page draws the bus part from this
+    assert "no_more_buses" not in gemini.facts()
     assert data["focus"] == "Bus 66"
     assert data["trip"] == {"origin": "Science and Engineering Complex", "destination": "Widener Library",
                             "leave_at": "08:00", "path": PATH}
@@ -36,10 +42,12 @@ def test_chat_ranks_routes_by_latest_arrival():
                                   "page": 1, "url": "https://example.org/june9.pdf"}
 
 
-def test_reverse_trip_uses_the_other_stops_and_reverses_the_map_line(gemini):
+def test_reverse_trip_uses_the_other_stops_and_reverses_the_map_line(gemini, services):
     gemini.trip = TripRequest(origin="Widener", destination="SEC", leave_at="08:00", route=None)
     data = client.post("/chat", json={"message": "Widener to SEC at 8am"}).json()
     assert data["trip"]["path"] == PATH[::-1]
+    model = json.loads(services.requests[1].data)
+    assert (model["start_id"], model["stop_id"]) == ("22549", "2553")
     assert [leg["label"] for leg in data["routes"][0]["legs"]] == [
         "Walk to Harvard Sq @ Garden St", "Bus 66 to N Harvard St @ S Campus Dr", "Walk to Science and Engineering Complex"]
 
@@ -53,8 +61,10 @@ def test_asked_route_is_shown_and_searched_for_construction(gemini, services):
     assert gemini.facts()["asked_about"] == "Bus 86"
 
 
-def test_message_without_a_trip_gets_a_reply_only(gemini, services):
-    gemini.trip = TripRequest(origin=None, destination=None, leave_at=None, route=None)
+# Small talk, or a place we don't cover (like "MIT to Widener")
+@pytest.mark.parametrize("origin, destination", [(None, None), ("other", "Widener")])
+def test_message_without_a_trip_we_cover_gets_a_reply_only(origin, destination, gemini, services):
+    gemini.trip = TripRequest(origin=origin, destination=destination, leave_at=None, route=None)
     gemini.reply = "Hi! I compare routes between the SEC and Widener."
     data = client.post("/chat", json={"message": "hi"}).json()
     assert data == {"reply": "Hi! I compare routes between the SEC and Widener.",
@@ -99,6 +109,19 @@ def test_message_is_trimmed_and_history_passed_to_gemini(gemini):
     history = [{"role": "user", "text": "SEC to Widener"}, {"role": "app", "text": "When?"}]
     client.post("/chat", json={"message": "  at 8am  ", "history": history})
     assert gemini.calls[0] == "Conversation so far\nuser: SEC to Widener\napp: When?\n\nNew message\nat 8am"
+    assert gemini.facts()["conversation"] == "user: SEC to Widener\napp: When?"  # for the reply too
+
+
+# No time in the message means leaving now, on Boston's 24-hour clock (8 PM here)
+def test_no_time_given_means_now_in_boston(gemini, services, monkeypatch):
+    monkeypatch.setattr(chat, "datetime", SimpleNamespace(now=lambda tz: datetime(2026, 11, 2, 20, 0, tzinfo=tz)))
+    gemini.trip = TripRequest(origin="SEC", destination="Widener", leave_at=None, route=None)
+    services.schedule = {"66": ["20:06"], "86": ["20:10"]}
+    services.arrival = {"66": ("20:15", "20:22"), "86": ("20:19", "20:26")}
+    data = client.post("/chat", json={"message": "SEC to Widener"}).json()
+    assert data["trip"]["leave_at"] == "20:00"
+    assert gemini.facts()["leave_at"] == "8:00 PM"
+    assert "filter%5Bmin_time%5D=20%3A04" in services.urls()[0]  # buses after reaching the stop at 8:04 PM
 
 
 @pytest.mark.parametrize("body", [
@@ -116,3 +139,10 @@ def test_bad_requests_are_rejected_before_any_call(body, gemini, services):
 
 def test_longest_allowed_message_is_accepted():
     assert client.post("/chat", json={"message": "x" * 500}).status_code == 200
+
+
+# The page at localhost:8080 may call the api at localhost:8000 (the browser checks first)
+def test_page_is_allowed_to_call_the_api():
+    response = client.options("/chat", headers={"Origin": "http://localhost:8080", "Access-Control-Request-Method": "POST"})
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:8080"

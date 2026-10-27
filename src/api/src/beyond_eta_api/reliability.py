@@ -83,25 +83,17 @@ def walk(to: str, minutes: int) -> Leg:
 
 # Adds up the legs' usual times, and combines their spreads into a latest time
 # Rates the route High, Medium or Low by the gap between the two, and gives back the finished route
-def score(name: str, bus: list[int] | None, times: list[str], legs: list[Leg]) -> Route:
+# bus: the PATH points the bus covers on the map (None for walking); times: departures, in minutes
+def score(name: str, bus: list[int] | None, times: list[int], legs: list[Leg]) -> Route:
     med = sum(leg.med for leg in legs)
     p90 = round(med + sqrt(sum((leg.p90 - leg.med) ** 2 for leg in legs)))
     level = "High" if p90 - med <= 3 else "Medium" if p90 - med <= 7 else "Low"
-    return Route(name=name, bus=bus, departures=times, legs=legs, med=med, p90=p90, level=level)
-
-
-# Builds one bus route: walk to the stop, ride, walk to the destination
-# The ride runs from reaching the stop to Ciro's predicted arrival, so the wait is included
-def bus_route(bus: str, stops: dict, destination: str, at_stop: int, times: list[int],
-              usual: int, latest: int) -> Route:
-    return score(f"Bus {bus}", [1, 5], [hhmm(t) for t in times], [
-        walk(stops["start"], stops["walk_to_start"]),
-        Leg(label=f"Bus {bus} to {stops['end']}", med=usual - at_stop, p90=latest - at_stop),
-        walk(PLACES[destination], stops["walk_from_end"])])
+    return Route(name=name, bus=bus, departures=[hhmm(t) for t in times], legs=legs, med=med, p90=p90, level=level)
 
 
 # Builds one route per bus in BUSES that still runs that night, plus walking the whole way
 # Each bus uses the next scheduled departure and Ciro's predicted arrival for it
+# The ride runs from reaching the stop to that arrival, so the wait is included
 # Gives back nothing if we don't cover the trip
 def trip_routes(origin: str, destination: str, leave: int) -> list[Route]:
     stops = STOPS_TABLE.get((origin, destination))
@@ -114,7 +106,10 @@ def trip_routes(origin: str, destination: str, leave: int) -> list[Route]:
         if not times:
             continue
         usual, latest = bus_arrival(bus, stops["start_id"], stops["end_id"], times[0])
-        routes.append(bus_route(bus, stops, destination, at_stop, times, usual, latest))
+        routes.append(score(f"Bus {bus}", [1, 5], times, [
+            walk(stops["start"], stops["walk_to_start"]),
+            Leg(label=f"Bus {bus} to {stops['end']}", med=usual - at_stop, p90=latest - at_stop),
+            walk(PLACES[destination], stops["walk_from_end"])]))
     routes.append(score("Walk", None, [], [Leg(label=f"Walk to {PLACES[destination]}", **WALK)]))
     return routes
 

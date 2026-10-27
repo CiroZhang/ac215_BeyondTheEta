@@ -21,4 +21,5 @@ def construction_notices(route: Route) -> list[Notice]:
             notices = json.load(response)[:2]
     except OSError:
         return []
-    return [Notice(**{**n, "text": " ".join(n["text"].split()[:30]) + " …"}) for n in notices]
+    return [Notice(text=" ".join(n["text"].split()[:30]) + " …", report=n["report"], page=n["page"], url=n["url"])
+            for n in notices]

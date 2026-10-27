@@ -16,7 +16,7 @@ def route(name, med, p90, departures=()):
 
 
 def test_facts_give_clock_times_so_gemini_never_calculates():
-    out = facts("", "SEC to Widener at 8am", TRIP, 480, [route("Bus 66", 16, 23, ["08:04"])], [NOTICE])
+    out = facts("", "SEC to Widener at 8am", TRIP, 480, [route("Bus 66", 16, 23, [484, 494])], [NOTICE])
     assert out["leave_at"] == "8:00 AM"
     assert out["trip"] == "Science and Engineering Complex to Widener Library"
     assert out["routes"] == [{"name": "Bus 66", "usual_min": 16, "latest_min": 23, "reliability": "Medium",
@@ -51,7 +51,9 @@ def test_ask_uses_gemini_through_vertex_ai_in_our_project(monkeypatch):
     answer = ask("instructions", "message", schema=TripRequest)
     assert (made["vertexai"], made["project"], made["location"]) == (True, "test-project", "global")
     assert (answer.model, answer.contents) == (MODEL, "message")
-    assert answer.config.response_schema is TripRequest and answer.config.temperature == 0
+    # Gemini answers in JSON shaped like TripRequest, the same way every time, within 15 s
+    assert (answer.config.response_mime_type, answer.config.response_schema) == ("application/json", TripRequest)
+    assert answer.config.temperature == 0 and made["http_options"].timeout == 15000
 
 
 def test_ask_gives_nothing_when_gemini_fails(monkeypatch):
