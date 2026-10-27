@@ -67,6 +67,8 @@ services:
     build: ./src/frontend
     ports:
       - "8080:80"     # open http://localhost:8080
+    depends_on:
+      - api
 
 volumes:
   rag-model-cache:

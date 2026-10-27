@@ -1,0 +1,33 @@
+# The nginx image fills in PORT and API_UPSTREAM from the container's settings at startup.
+# The browser uses one address for both the page and the API requests below.
+server {
+    listen ${PORT};
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # On Cloud Run, API_UPSTREAM is the api's https address, which needs its name sent when connecting.
+    # Locally (http://api:8000) this setting does nothing.
+    proxy_ssl_server_name on;
+
+    # /app loads the same page as /. The browser runs its JavaScript after receiving it.
+    location = /app {
+        try_files /index.html =404;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Forward the message and return the API's JSON response, keeping the /chat path.
+    # Allow time for the API's sequence of model, schedule, RAG and Vertex requests.
+    location = /chat {
+        proxy_pass ${API_UPSTREAM};
+        proxy_read_timeout 180s;
+    }
+
+    # This checks whether the API can answer through nginx; it does not check its dependencies.
+    location = /health {
+        proxy_pass ${API_UPSTREAM};
+    }
+}

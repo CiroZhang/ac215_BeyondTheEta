@@ -63,14 +63,24 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
                                ▼
    api  (FastAPI on :8000, POST /chat)  ── also calls the MBTA V3 schedules API and Gemini (Vertex AI)
                                ▲
-                               │ the browser calls the api
-   frontend  (nginx on :8080, index.html)
+                               │ nginx forwards /chat and /health to api:8000
+   frontend  (nginx on container port 80, reached at localhost:8080)
+                               ▲
+                               │ the browser loads /app and sends messages to /chat
+                            browser
 ```
 
 - **Start order:** `data` must finish successfully before `model` and `rag` start. `api` waits until `model`
   passes its health check; if `rag` fails, `api` starts anyway and replies without construction notices.
 - **How containers talk:** Compose puts every service on one network, and they call each other by service
   name (for example, `api` calls `http://model:8001/predict` and `http://rag:8001/search`).
+- **How the page calls the API:** nginx serves `/app` (and `/`) and forwards `/chat` and `/health`
+  to the API. The browser calls relative `/chat`, so requests and replies use the same website address.
+  `src/frontend/default.conf.template` defines the routes. The frontend settings default to `PORT=80`
+  and `API_UPSTREAM=http://api:8000`. On Cloud Run (planned, not deployed yet), each container is its own
+  service: the frontend gets `API_UPSTREAM` set to the api's https address, and Cloud Run supplies `PORT`.
+  Restart the frontend after recreating the API container so nginx resolves its current address. Port
+  8000 remains published locally for direct API debugging.
 - **How data moves:** the repo's `data/` folder is mounted into the data container at `/data`. Each
   snapshot's ID is recorded where it's used (see [Data versioning](#data-versioning)).
 
@@ -123,7 +133,7 @@ From the repo root:
 ```bash
 docker compose up --build
 ```
-Then open http://localhost:8080 and ask about a trip, for example "How do I get from SEC to Widener at
+Then open http://localhost:8080/app and ask about a trip, for example "How do I get from SEC to Widener at
 8:30?". The api's interactive docs are at http://localhost:8000/docs.
 
 What happens, in order:
