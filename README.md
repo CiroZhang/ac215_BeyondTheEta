@@ -221,6 +221,8 @@ curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: ap
 ```
 Interactive docs: https://api-229039346162.us-east4.run.app/docs
 
+The deployed api answering a chat request: [`docs/ms3_api_curl.png`](docs/ms3_api_curl.png).
+
 **Monitoring:** a Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
 15 minutes from several regions (30 s timeout). nginx forwards it to the api, so it covers both. If it fails, an
 alert policy sends an email (currently to Yanyu). Each service's requests, response times and errors are under Cloud Run →
