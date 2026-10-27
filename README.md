@@ -19,6 +19,7 @@ construction reports.
 - [Repository structure](#repository-structure)
 - [Setup](#setup)
 - [Run the pipeline](#run-the-pipeline)
+- [Deploy to Google Cloud (Cloud Run)](#deploy-to-google-cloud-cloud-run)
 - [Data and preprocessing](#data-and-preprocessing)
 - [Data versioning](#data-versioning)
 - [Model: methodology and experiments](#model-methodology-and-experiments)
@@ -160,6 +161,72 @@ cd src/<service>
 uv sync
 uv run beyond-eta-<service>
 uv run pytest            # data, model-deploy and api have test suites
+```
+
+## Deploy to Google Cloud (Cloud Run)
+
+**Live app:** https://frontend-229039346162.us-east4.run.app/app
+
+Each container runs as its own public Cloud Run service in project `beyond-the-eta`, region `us-east4`.
+A service only needs the address of what it calls, so they are deployed in this order:
+
+| Service | Address | Calls | Settings |
+| --- | --- | --- | --- |
+| `model` | https://model-229039346162.us-east4.run.app | nothing | port 8001 |
+| `api` | https://api-229039346162.us-east4.run.app | model, MBTA, Gemini (Vertex AI), rag | port 8000, `GOOGLE_CLOUD_PROJECT`, `MODEL_URL` |
+| `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat` and `/health`) | `API_UPSTREAM` |
+| `rag` | not deployed yet | nothing | port 8001 |
+
+Until rag is deployed, the chat works without construction notices. The api runs as the project's default
+service account, which is how it reaches Gemini on Vertex AI without a key. `--max-instances 2` caps how many
+copies of each service run at once.
+
+**Access:** to build and deploy, your Google account needs the **Editor** and **Cloud Run Admin** roles on
+`beyond-the-eta` (ask Yanyu), and the [gcloud CLI](https://cloud.google.com/sdk/docs/install) logged in with
+`gcloud auth login`. Cloud Run Admin is what allows making a service public.
+
+**One-time setup** (already done): one Artifact Registry repository holds every image.
+```bash
+gcloud artifacts repositories create beyond-the-eta --repository-format=docker --location=us-east4
+```
+
+**Build** each image in Cloud Build, from the repo root. Building in the cloud gives the x86 images Cloud Run
+needs (Apple Silicon Macs build ARM images by default).
+```bash
+gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1
+gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1
+gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1
+```
+
+**Deploy**, in order:
+```bash
+gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1 --region us-east4 --port 8001 --memory 1Gi --max-instances 2 --allow-unauthenticated
+gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict
+gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
+```
+Our Harvard project does not allow `--no-invoker-iam-check`, so services are made public with
+`--allow-unauthenticated`.
+
+**Redeploy after a code change:** build the changed service with a new tag (`v2`, `v3`, …) and run its
+`gcloud run deploy` line again with that tag. The service keeps its address and settings. To connect rag once
+it is deployed:
+```bash
+gcloud run services update api --region us-east4 --update-env-vars RAG_URL=<rag service address>
+```
+
+**Use the API directly:**
+```bash
+curl https://api-229039346162.us-east4.run.app/health
+curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: application/json" -d '{"message": "I am leaving SEC for Widener at 8am"}'
+```
+Interactive docs: https://api-229039346162.us-east4.run.app/docs
+
+**Monitoring:** a Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
+15 minutes from several regions (30 s timeout). nginx forwards it to the api, so it covers both. If it fails, an
+alert policy sends an email (currently to Yanyu). Each service's requests, response times and errors are under Cloud Run →
+service → Metrics, and its logs under Logs, or:
+```bash
+gcloud run services logs read api --region us-east4 --limit 50
 ```
 
 ## Data and preprocessing

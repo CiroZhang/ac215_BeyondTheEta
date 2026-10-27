@@ -6,7 +6,7 @@ Backend service that answers the page's chat messages with ranked, reliability-s
 - `GET /health`: liveness check
 - `POST /chat` with `{"message": "...", "history": [{"role": "user" or "app", "text": "..."}]}`: returns `{"reply", "trip", "routes", "focus", "notices"}` for the frontend to draw. `history` is the conversation so far, so follow-ups work. The message must be 1–500 characters, otherwise the api answers 422.
 
-Interactive docs: http://localhost:8000/docs
+Interactive docs: http://localhost:8000/docs locally, https://api-229039346162.us-east4.run.app/docs deployed. How it is deployed: [Deploy to Google Cloud](../../README.md#deploy-to-google-cloud-cloud-run) in the main README.
 
 Sample run: `samples/api/` has a request, the api's response, and the model, rag and api logs for that one request.
 
