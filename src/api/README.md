@@ -13,7 +13,7 @@ Sample run: `samples/api/` has a request, the api's response, and the model, rag
 ## How /chat works
 `chat.py` runs these steps for each message:
 1. **Gemini reads the message** (with the conversation) into trip fields: origin, destination, leave time, route asked about (structured output, `TripRequest` in `schemas.py`).
-2. **The code computes the routes** (`reliability.py`). `stops_table.py` gives each trip's MBTA stop IDs and walks. The MBTA V3 API schedule (Monday's, for now) gives the next departures. **Ciro's model** (`POST http://model:8001/predict`) predicts when that bus reaches the stop where you get off: usual = `predicted`, latest = the top of its 80% `range`. Routes get usual and latest minutes, a reliability level, and are ranked by latest arrival. Times before 3 AM count as late that night, like the MBTA's own schedule, and a bus with no more trips that night is left out (the reply says so). Walk times are estimates (`WALK` in `reliability.py`, `walk_to_start`/`walk_from_end` in `stops_table.py`).
+2. **The code computes the routes** (`reliability.py`). `stops_table.py` gives each trip's MBTA stop IDs and walks. The MBTA V3 API schedule (Monday's, for now) gives the next departures. **Ciro's model** (`POST http://model:8001/predict`) predicts when that bus reaches the stop where you get off: usual = `predicted`, latest = the top of its 80% `range`. Routes get usual and latest minutes, a reliability level, and are ranked by latest arrival. A requested leave time before 3 AM counts as late that night. The MBTA and model responses already contain dates; those dates are kept when calculating durations, so crossing midnight or 3 AM does not create negative trips. A bus with no more trips that night is left out (the reply says so). Walk times are estimates (`WALK` in `reliability.py`, `walk_to_start`/`walk_from_end` in `stops_table.py`).
 3. **Construction notices** come from Leo's search (`GET http://rag:8001/search?q=...`, called in `rag.py`) for the route shown. They are past reports found by text search, so they may not apply.
 4. **Gemini writes the reply** from those numbers, the notices and the conversation. With no routes (small talk, or a place we don't cover), it says what the app can do.
 
@@ -22,6 +22,10 @@ The route numbers sent to the page always come from step 2, never from Gemini's 
 Known limits:
 - The model's 80% range is one fixed width for every route and hour, so every bus currently scores Medium.
 - The last SEC-side Bus 66 (about 1:30 AM) ends at Harvard Sq @ Garden St, not the Upper Busway, but is still shown as going to the Upper Busway.
+- A failed MBTA/model request or a malformed clock time returned by Gemini still causes an API error. These cases do not produce substitute travel times.
+
+## Reading the code
+Start at `chat()` in `app.py`: FastAPI has already checked the request against `ChatRequest`, and `chat()` hands it to `chat_reply()` in `chat.py`, which runs steps 1–4 above in order. Every function starts with two comment lines: what it does, then who calls it and what it hands off to.
 
 ## Gemini through Vertex AI
 The api uses Gemini through Vertex AI in our Google Cloud project `beyond-the-eta`, so there is no API key. Google checks who is calling and whether they may use Vertex AI in that project, and the project is billed.
@@ -53,8 +57,8 @@ uv sync
 uv run pytest --cov=beyond_eta_api --cov-report=term-missing
 ```
 The tests run offline: Gemini, the MBTA, Ciro's model and Leo's rag are replaced with fixed answers (`tests/conftest.py`), so they need no login, containers or internet, and cost nothing. They check:
-- `test_api.py`: `/health`; `/chat` end to end (routes ranked with hand-worked usual and latest times, focus, trip, notices, both directions); small talk; Gemini unreachable; late-night buses left out; bad messages rejected with 422.
-- `test_reliability.py`: scoring and reliability levels, building a bus route, ranking, times after midnight, and what the MBTA and the model are asked.
+- `test_api.py`: `/health`; `/chat` end to end (routes ranked with hand-worked usual and latest times, focus, trip, notices, both directions); small talk; Gemini unreachable or unreadable, for reading and for writing; late-night buses left out and trips across midnight; no time given means now in Boston; bad messages rejected with 422.
+- `test_reliability.py`: scoring and reliability levels, building a bus route, ranking, times after midnight, the coming Monday, what the MBTA and the model are asked, and the `MODEL_URL` / `RAG_URL` settings.
 - `test_chat.py`: the facts Gemini writes from, clock formatting, and that Gemini is called through Vertex AI in our project.
 - `test_rag.py`: the construction search question, keeping 2 short notices, and the rag being down.
 

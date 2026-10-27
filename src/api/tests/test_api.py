@@ -1,6 +1,7 @@
-# The endpoints the page calls, run through FastAPI with the real chat and route code
+# Checks the endpoints the page calls, sending real requests through FastAPI and all of our chat and route code.
+# Only the outside services are fake (conftest.py), so these are the api's integration tests.
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from urllib.parse import quote
 
@@ -72,8 +73,13 @@ def test_message_without_a_trip_we_cover_gets_a_reply_only(origin, destination, 
     assert services.requests == []
 
 
-def test_unreachable_gemini_gives_the_fixed_message(gemini, services):
-    gemini.trip = None
+# Gemini can't be reached, or answers in a shape that doesn't fit TripRequest
+@pytest.mark.parametrize("unreachable", [True, False])
+def test_unreadable_message_gives_the_fixed_message(unreachable, gemini, services):
+    if unreachable:
+        gemini.trip = None
+    else:
+        gemini.unreadable = True
     data = client.post("/chat", json={"message": "SEC to Widener at 8am"}).json()
     assert data["reply"] == UNAVAILABLE
     assert data["routes"] == []
@@ -81,8 +87,10 @@ def test_unreachable_gemini_gives_the_fixed_message(gemini, services):
     assert services.requests == []
 
 
-def test_routes_still_show_if_gemini_fails_to_write(gemini):
-    gemini.reply = None
+# Gemini can't be reached for the reply (like the 10/22 outage), or answers with empty text
+@pytest.mark.parametrize("reply", [None, ""])
+def test_routes_still_show_if_gemini_fails_to_write(reply, gemini):
+    gemini.reply = reply
     data = client.post("/chat", json={"message": "SEC to Widener at 8am"}).json()
     assert data["reply"] == UNAVAILABLE
     assert [r["name"] for r in data["routes"]] == ["Bus 66", "Bus 86", "Walk"]
@@ -92,8 +100,8 @@ def test_routes_still_show_if_gemini_fails_to_write(gemini):
 # Bus 66 ride 1:44 -> 1:59 (latest 2:06) = 15 (22), so usual 22, latest 29: still ahead of walking
 def test_late_night_leaves_out_buses_that_stopped_and_tells_gemini(gemini, services):
     gemini.trip = TripRequest(origin="SEC", destination="Widener", leave_at="01:40", route=None)
-    services.schedule = {"66": ["01:50"], "86": []}
-    services.arrival["66"] = ("01:59", "02:06")
+    services.schedule = {"66": ["2026-11-03T01:50:00-05:00"], "86": []}
+    services.arrival["66"] = ("2026-11-03T01:59-05:00", "2026-11-03T02:06-05:00")
     data = client.post("/chat", json={"message": "SEC to Widener at 1:40am"}).json()
     assert [(r["name"], r["med"], r["p90"]) for r in data["routes"]] == [("Bus 66", 22, 29), ("Walk", 31, 33)]
     assert gemini.facts()["no_more_buses"] == ["Bus 86"]
@@ -105,6 +113,31 @@ def test_late_night_leaves_out_buses_that_stopped_and_tells_gemini(gemini, servi
     assert gemini.facts()["no_more_buses"] == ["Bus 66", "Bus 86"]
 
 
+# These trips cross midnight or 3 AM. The full dates must survive the model call and route calculation.
+# The browser receives durations, while the writing call receives the matching arrival clock times.
+@pytest.mark.parametrize("leave_at, scheduled, predicted, latest, expected_minutes, expected_arrival", [
+    ("23:50", "2026-11-02T23:59:00-05:00", "2026-11-03T00:06-05:00", "2026-11-03T00:13-05:00", (19, 26), "12:09 AM"),
+    ("02:50", "2026-11-03T02:54:00-05:00", "2026-11-03T03:02-05:00", "2026-11-03T03:09-05:00", (15, 22), "3:05 AM"),
+    ("02:50", "2026-11-03T02:54:00-05:00", "2026-11-03T02:59-05:00", "2026-11-03T03:06-05:00", (12, 19), "3:02 AM"),
+])
+def test_chat_keeps_nighttime_arrivals_on_the_correct_day(
+    leave_at, scheduled, predicted, latest, expected_minutes, expected_arrival, gemini, services,
+):
+    gemini.trip = TripRequest(origin="SEC", destination="Widener", leave_at=leave_at, route=None)
+    services.schedule = {"66": [scheduled], "86": []}
+    services.arrival["66"] = (predicted, latest)
+
+    response = client.post("/chat", json={"message": f"SEC to Widener at {leave_at}"})
+    assert response.status_code == 200
+    data = response.json()
+    bus_route = data["routes"][0]
+
+    assert (bus_route["name"], bus_route["level"]) == ("Bus 66", "Medium")
+    assert (bus_route["med"], bus_route["p90"]) == expected_minutes
+    assert gemini.facts()["routes"][0]["arrive_usual"] == expected_arrival
+    assert json.loads(services.requests[1].data)["scheduled"] == scheduled[:16]
+
+
 def test_message_is_trimmed_and_history_passed_to_gemini(gemini):
     history = [{"role": "user", "text": "SEC to Widener"}, {"role": "app", "text": "When?"}]
     client.post("/chat", json={"message": "  at 8am  ", "history": history})
@@ -112,12 +145,17 @@ def test_message_is_trimmed_and_history_passed_to_gemini(gemini):
     assert gemini.facts()["conversation"] == "user: SEC to Widener\napp: When?"  # for the reply too
 
 
-# No time in the message means leaving now, on Boston's 24-hour clock (8 PM here)
+# No time in the message means leaving now, on Boston's 24-hour clock: 1 AM UTC is 8 PM the evening before in Boston
+# Without a time zone the fake clock gives UTC, like a Cloud Run server
 def test_no_time_given_means_now_in_boston(gemini, services, monkeypatch):
-    monkeypatch.setattr(chat, "datetime", SimpleNamespace(now=lambda tz: datetime(2026, 11, 2, 20, 0, tzinfo=tz)))
+    utc_now = datetime(2026, 11, 3, 1, 0, tzinfo=UTC)
+    monkeypatch.setattr(chat, "datetime", SimpleNamespace(now=lambda tz=None: utc_now.astimezone(tz) if tz else utc_now))
     gemini.trip = TripRequest(origin="SEC", destination="Widener", leave_at=None, route=None)
-    services.schedule = {"66": ["20:06"], "86": ["20:10"]}
-    services.arrival = {"66": ("20:15", "20:22"), "86": ("20:19", "20:26")}
+    services.schedule = {"66": ["2026-11-02T20:06:00-05:00"], "86": ["2026-11-02T20:10:00-05:00"]}
+    services.arrival = {
+        "66": ("2026-11-02T20:15-05:00", "2026-11-02T20:22-05:00"),
+        "86": ("2026-11-02T20:19-05:00", "2026-11-02T20:26-05:00"),
+    }
     data = client.post("/chat", json={"message": "SEC to Widener"}).json()
     assert data["trip"]["leave_at"] == "20:00"
     assert gemini.facts()["leave_at"] == "8:00 PM"

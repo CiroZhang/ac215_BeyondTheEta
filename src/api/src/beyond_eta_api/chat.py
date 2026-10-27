@@ -1,5 +1,5 @@
-# The steps behind /chat
-# Gemini reads the message, reliability.py builds the routes, rag.py finds construction notices, Gemini writes the reply
+# Runs the conversation: Gemini reads each message, the code builds the routes, and Gemini writes the reply.
+# app.py's /chat calls chat_reply(), which uses reliability.py for the routes and rag.py for construction notices.
 import json
 import logging
 import os
@@ -35,74 +35,117 @@ Two or three short sentences, plain text, no markdown."""
 UNAVAILABLE = "I can't reach Gemini right now. Please try again in a minute."
 
 
-# Sends one request to Gemini and gives back its answer
-# Uses Gemini through Vertex AI in our Google Cloud project
-# Gives back nothing if Gemini can't be reached
-def ask(instructions: str, contents: str, schema: type | None = None):
+# Sends one request to Gemini through Vertex AI in our Google Cloud project and gives back its answer.
+# chat_reply() calls it twice, to read the message and to write the reply; it gives back None if Gemini can't be reached.
+def ask_gemini(instructions: str, contents: str, schema: type | None = None):
     config = types.GenerateContentConfig(
-        system_instruction=instructions, temperature=0,
-        response_mime_type="application/json" if schema else None, response_schema=schema)
+        system_instruction=instructions,
+        temperature=0,
+        response_mime_type="application/json" if schema else None,
+        response_schema=schema,
+    )
     try:
-        client = genai.Client(vertexai=True, project=os.environ["GOOGLE_CLOUD_PROJECT"], location="global", http_options=types.HttpOptions(timeout=15000))
+        client = genai.Client(
+            vertexai=True,
+            project=os.environ["GOOGLE_CLOUD_PROJECT"],
+            location="global",
+            http_options=types.HttpOptions(timeout=15000),
+        )
         return client.models.generate_content(model=MODEL, contents=contents, config=config)
     except Exception as err:  # noqa: BLE001
         log.warning("Gemini call failed: %s", err)
         return None
 
 
-# Turns minutes after midnight into a time people read, like "2:24 PM"
-# Used for the times in Gemini's reply
-def fmt(minute: int) -> str:
-    h, m = divmod(minute % (24 * 60), 60)
-    return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+# Turns minutes after midnight into a time people read, like "2:24 PM", wrapping late-night minutes (1470 becomes "12:30 AM").
+# route_reply_facts() and build_reply_facts() use it for every clock time they give Gemini.
+def format_clock_time(total_minutes: int) -> str:
+    hour, minute = divmod(total_minutes % (24 * 60), 60)
+    period = "AM" if hour < 12 else "PM"
+    return f"{hour % 12 or 12}:{minute:02d} {period}"
 
 
-# Collects the facts Gemini writes the reply from
-# Clock times are worked out here, so Gemini never calculates them
-def facts(conversation: str, message: str, request: TripRequest, leave: int,
-          routes: list[Route], notices: list[Notice]) -> dict:
-    out = {
-        "conversation": conversation, "message": message, "leave_at": fmt(leave),
-        "asked_about": request.route,
-        "routes": [{"name": r.name, "usual_min": r.med, "latest_min": r.p90,
-                    "reliability": r.level, "arrive_usual": fmt(leave + r.med),
-                    "arrive_latest": fmt(leave + r.p90),
-                    "next_bus": fmt(to_minute(r.departures[0])) if r.departures else None,
-                    "steps": [leg.label for leg in r.legs]}
-                   for r in routes],
-        "construction_passages": [n.model_dump() for n in notices],
+# Describes one route for Gemini: its usual and latest minutes and arrival times, its reliability, its next bus and its steps.
+# build_reply_facts() calls it for each route, counting from the trip's leave time.
+def route_reply_facts(route: Route, leave_minutes: int) -> dict:
+    next_bus = None
+    if route.departures:
+        next_bus = format_clock_time(to_minute(route.departures[0]))
+    return {
+        "name": route.name,
+        "usual_min": route.med,
+        "latest_min": route.p90,
+        "reliability": route.level,
+        "arrive_usual": format_clock_time(leave_minutes + route.med),
+        "arrive_latest": format_clock_time(leave_minutes + route.p90),
+        "next_bus": next_bus,
+        "steps": [leg.label for leg in route.legs],
+    }
+
+
+# Collects everything Gemini needs to write the reply: the conversation, the routes with their clock times, and the notices.
+# Called by chat_reply() before the writing request; working out the times here means Gemini never calculates them.
+def build_reply_facts(conversation: str, message: str, trip_request: TripRequest, leave_minutes: int,
+                      routes: list[Route], notices: list[Notice]) -> dict:
+    reply_facts = {
+        "conversation": conversation,
+        "message": message,
+        "leave_at": format_clock_time(leave_minutes),
+        "asked_about": trip_request.route,
+        "routes": [route_reply_facts(route, leave_minutes) for route in routes],
+        "construction_passages": [notice.model_dump() for notice in notices],
     }
     if routes:
-        out["trip"] = f"{PLACES[request.origin]} to {PLACES[request.destination]}"
-        fastest = min(routes, key=lambda r: r.med)
-        if fastest is not routes[0]:
-            out["faster_alternative"] = fastest.name
-        # buses left out of routes because they have no more trips that night
-        names = [r.name for r in routes]
-        gone = [f"Bus {bus}" for bus in BUSES if f"Bus {bus}" not in names]
-        if gone:
-            out["no_more_buses"] = gone
-    return out
+        reply_facts["trip"] = f"{PLACES[trip_request.origin]} to {PLACES[trip_request.destination]}"
+
+        # Routes are ranked by latest arrival, so the route with the shortest usual trip may come later.
+        fastest_route = min(routes, key=lambda route: route.med)
+        if fastest_route is not routes[0]:
+            reply_facts["faster_alternative"] = fastest_route.name
+
+        # trip_routes() leaves out a bus that has no more trips that night.
+        route_names = [route.name for route in routes]
+        stopped_buses = [f"Bus {bus}" for bus in BUSES if f"Bus {bus}" not in route_names]
+        if stopped_buses:
+            reply_facts["no_more_buses"] = stopped_buses
+    return reply_facts
 
 
-# Runs every step for one chat message
-# Gemini reads the message and the conversation, the code builds and scores the routes
-# rag.py finds construction notices, and Gemini writes the reply from all of that
+# Answers one chat message with a reply, the trip, the ranked routes and any construction notices.
+# Called by chat() in app.py; asks Gemini to read the message, gets routes from ranked_routes() and notices from construction_notices(), then asks Gemini to write the reply.
 def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
-    conversation = "\n".join(f"{t.role}: {t.text}" for t in history)
-    response = ask(READ, f"Conversation so far\n{conversation}\n\nNew message\n{message}", schema=TripRequest)
-    request = response.parsed if response else None
-    if request is None:
+    # Gemini reads the new message together with the conversation so far.
+    conversation = "\n".join(f"{turn.role}: {turn.text}" for turn in history)
+    reading = ask_gemini(READ, f"Conversation so far\n{conversation}\n\nNew message\n{message}", schema=TripRequest)
+    if reading is None or reading.parsed is None:
         return ChatResponse(reply=UNAVAILABLE)
-    leave_at = request.leave_at or datetime.now(BOSTON).strftime("%H:%M")
-    leave = to_minute(leave_at)
-    routes = ranked_routes(request.origin, request.destination, leave)
-    focus = next((r for r in routes if r.name == request.route), routes[0]) if routes else None
-    notices = construction_notices(focus) if focus else []
-    response = ask(WRITE, json.dumps(facts(conversation, message, request, leave, routes, notices)))
-    reply = response.text.strip() if response and response.text else UNAVAILABLE
+    trip_request = reading.parsed
+
+    # Use the leave time from the message, or the current Boston time when none was given.
+    leave_at = trip_request.leave_at or datetime.now(BOSTON).strftime("%H:%M")
+    leave_minutes = to_minute(leave_at)
+    routes = ranked_routes(trip_request.origin, trip_request.destination, leave_minutes)
+
+    # Show the recommended route, unless the user asked about another route that is available.
+    selected_route = None
+    if routes:
+        selected_route = routes[0]
+        for route in routes:
+            if route.name == trip_request.route:
+                selected_route = route
+    notices = construction_notices(selected_route) if selected_route else []
+
+    # Gemini writes the reply from the computed facts only.
+    reply_facts = build_reply_facts(conversation, message, trip_request, leave_minutes, routes, notices)
+    writing = ask_gemini(WRITE, json.dumps(reply_facts))
+    reply = UNAVAILABLE
+    if writing is not None and writing.text:
+        reply = writing.text.strip()
+
+    # Small talk or a trip we don't cover: the reply only, with the other fields left empty.
     if not routes:
         return ChatResponse(reply=reply)
-    trip = Trip(origin=PLACES[request.origin], destination=PLACES[request.destination],
-                leave_at=leave_at, path=PATH if request.origin == "SEC" else PATH[::-1])
-    return ChatResponse(reply=reply, trip=trip, routes=routes, focus=focus.name, notices=notices)
+    map_path = PATH if trip_request.origin == "SEC" else PATH[::-1]
+    trip = Trip(origin=PLACES[trip_request.origin], destination=PLACES[trip_request.destination],
+                leave_at=leave_at, path=map_path)
+    return ChatResponse(reply=reply, trip=trip, routes=routes, focus=selected_route.name, notices=notices)
