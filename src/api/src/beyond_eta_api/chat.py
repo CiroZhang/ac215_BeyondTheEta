@@ -9,7 +9,7 @@ from google import genai
 from google.genai import types
 
 from .rag import construction_notices
-from .reliability import BOSTON, PATH, PLACES, ranked_routes, to_minute
+from .reliability import BOSTON, BUSES, PATH, PLACES, ranked_routes, to_minute
 from .schemas import ChatResponse, Notice, Route, Trip, TripRequest, Turn
 
 log = logging.getLogger(__name__)
@@ -28,6 +28,7 @@ If routes is empty, there is no trip to show. Say in a friendly way what the app
 "usual" is the typical trip time and "latest" is the time 9 in 10 trips beat.
 routes lists every option for the trip, sorted by latest arrival, earliest first. If the user asked about one route, answer about that route. Otherwise recommend the first route. If faster_alternative is given, say that route is usually faster but can take longer. Otherwise don't call any route faster.
 Use the clock times given, including next_bus (the scheduled bus to catch). Don't calculate new ones.
+If no_more_buses is given, tell the user those buses have no more trips scheduled that night.
 construction_passages are past reports found by text search and may not apply. Mention one only if it names a street on the route, with its report date.
 Two or three short sentences, plain text, no markdown."""
 
@@ -35,7 +36,7 @@ UNAVAILABLE = "I can't reach Gemini right now. Please try again in a minute."
 
 
 # Sends one request to Gemini and gives back its answer
-# Uses Gemini through Vertex Ai in our Google Cloud Project
+# Uses Gemini through Vertex AI in our Google Cloud project
 # Gives back nothing if Gemini can't be reached
 def ask(instructions: str, contents: str, schema: type | None = None):
     config = types.GenerateContentConfig(
@@ -76,6 +77,11 @@ def facts(conversation: str, message: str, request: TripRequest, leave: int,
         fastest = min(routes, key=lambda r: r.med)
         if fastest is not routes[0]:
             out["faster_alternative"] = fastest.name
+        # buses left out of routes because they have no more trips that night
+        names = [r.name for r in routes]
+        gone = [f"Bus {bus}" for bus in BUSES if f"Bus {bus}" not in names]
+        if gone:
+            out["no_more_buses"] = gone
     return out
 
 

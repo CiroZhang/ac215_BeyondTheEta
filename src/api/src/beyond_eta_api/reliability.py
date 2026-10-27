@@ -4,7 +4,7 @@ import json
 import os
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from math import sqrt
 from zoneinfo import ZoneInfo
 
@@ -29,8 +29,10 @@ WALK = {"med": 31, "p90": 33}
 
 # Turns a clock time like "14:24" into minutes after midnight
 # Lets us add and compare times
+# Times before 3:00 count as late that night (1:30 is 25:30), the way the MBTA schedules them
 def to_minute(hhmm: str) -> int:
-    return int(hhmm[:2]) * 60 + int(hhmm[3:5])
+    minute = int(hhmm[:2]) * 60 + int(hhmm[3:5])
+    return minute + 24 * 60 if minute < 3 * 60 else minute
 
 
 # Turns minutes after midnight back into a clock time like "14:24"
@@ -47,21 +49,25 @@ def monday() -> str:
 
 
 # Asks the MBTA for the next 3 scheduled buses from a stop after a given time
-# Uses the Monday timetable
+# Uses the Monday timetable, where times after midnight are written 24:00 and up
+# Gives back nothing if no more buses leave that night
 def departures(stop_id: str, route: str, after: int) -> list[int]:
     query = urllib.parse.urlencode({
         "filter[stop]": stop_id, "filter[route]": route, "filter[date]": monday(),
-        "filter[min_time]": hhmm(after), "sort": "departure_time", "page[limit]": 3})
+        "filter[min_time]": f"{after // 60:02d}:{after % 60:02d}", "sort": "departure_time", "page[limit]": 3})
     with urllib.request.urlopen(f"https://api-v3.mbta.com/schedules?{query}", timeout=5) as response:
         schedule = json.load(response)["data"]
-    return [to_minute(s["attributes"]["departure_time"][11:16]) for s in schedule]
+    # a bus that ends its trip at this stop has no departure time
+    return [to_minute(s["attributes"]["departure_time"][11:16]) for s in schedule if s["attributes"]["departure_time"]]
 
 
 # Asks Ciro's model when a scheduled bus will really reach the stop where you get off
 # Gives back the usual and latest arrival, in minutes after midnight
+# A bus after midnight is sent with Tuesday's date
 def bus_arrival(route: str, start_id: str, stop_id: str, scheduled: int) -> tuple[int, int]:
+    day = date.fromisoformat(monday()) + timedelta(days=scheduled // (24 * 60))
     trip = {"route": route, "start_id": start_id, "stop_id": stop_id,
-            "scheduled": f"{monday()}T{hhmm(scheduled)}"}
+            "scheduled": f"{day}T{hhmm(scheduled)}"}
     request = urllib.request.Request(MODEL_URL, json.dumps(trip).encode(),
                                      {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=10) as response:
@@ -94,7 +100,7 @@ def bus_route(bus: str, stops: dict, destination: str, at_stop: int, times: list
         walk(PLACES[destination], stops["walk_from_end"])])
 
 
-# Builds one route per bus in BUSES, plus walking the whole way
+# Builds one route per bus in BUSES that still runs that night, plus walking the whole way
 # Each bus uses the next scheduled departure and Ciro's predicted arrival for it
 # Gives back nothing if we don't cover the trip
 def trip_routes(origin: str, destination: str, leave: int) -> list[Route]:
@@ -105,6 +111,8 @@ def trip_routes(origin: str, destination: str, leave: int) -> list[Route]:
     routes = []
     for bus in BUSES:
         times = departures(stops["start_id"], bus, at_stop)
+        if not times:
+            continue
         usual, latest = bus_arrival(bus, stops["start_id"], stops["end_id"], times[0])
         routes.append(bus_route(bus, stops, destination, at_stop, times, usual, latest))
     routes.append(score("Walk", None, [], [Leg(label=f"Walk to {PLACES[destination]}", **WALK)]))
