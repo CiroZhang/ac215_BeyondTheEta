@@ -183,7 +183,8 @@ copies of each service run at once.
 
 **Access:** to build and deploy, your Google account needs the **Editor** and **Cloud Run Admin** roles on
 `beyond-the-eta` (ask Yanyu), and the [gcloud CLI](https://cloud.google.com/sdk/docs/install) logged in with
-`gcloud auth login`. Cloud Run Admin is what allows making a service public.
+`gcloud auth login` and pointed at the project with `gcloud config set project beyond-the-eta`. Cloud Run Admin
+is what allows making a service public.
 
 **One-time setup** (already done): one Artifact Registry repository holds every image.
 ```bash
