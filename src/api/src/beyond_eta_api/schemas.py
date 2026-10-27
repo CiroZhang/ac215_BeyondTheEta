@@ -46,9 +46,17 @@ class TripRequest(BaseModel):
     route: Literal["Bus 66", "Bus 86", "Walk"] | None
 
 
+# One construction passage from the rag container
+class Notice(BaseModel):
+    text: str
+    report: str  # which weekly report, like "2025 Week of May 5"
+    page: int
+    url: str  # the report's PDF
+
+
 class ChatResponse(BaseModel):
     reply: str
     trip: Trip | None = None
     routes: list[Route] = []
     focus: str | None = None  # route to highlight
-    notices: list[dict] = []  # construction passages from the rag container
+    notices: list[Notice] = []

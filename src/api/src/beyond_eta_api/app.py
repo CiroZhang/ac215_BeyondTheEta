@@ -23,5 +23,5 @@ def health() -> dict:
 # Takes a chat message from the page
 # Sends back the reply, the routes and the construction notices
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest) -> dict:
+def chat(request: ChatRequest) -> ChatResponse:
     return chat_reply(request.message, request.history)

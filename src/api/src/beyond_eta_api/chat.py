@@ -10,7 +10,7 @@ from google.genai import types
 
 from .rag import construction_notices
 from .reliability import BOSTON, PATH, PLACES, ranked_routes, to_minute
-from .schemas import TripRequest, Turn
+from .schemas import ChatResponse, Notice, Route, Trip, TripRequest, Turn
 
 log = logging.getLogger(__name__)
 MODEL = "gemini-3.5-flash-lite"
@@ -56,40 +56,47 @@ def fmt(minute: int) -> str:
     return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
 
 
+# Collects the facts Gemini writes the reply from
+# Clock times are worked out here, so Gemini never calculates them
+def facts(conversation: str, message: str, request: TripRequest, leave: int,
+          routes: list[Route], notices: list[Notice]) -> dict:
+    out = {
+        "conversation": conversation, "message": message, "leave_at": fmt(leave),
+        "asked_about": request.route,
+        "routes": [{"name": r.name, "usual_min": r.med, "latest_min": r.p90,
+                    "reliability": r.level, "arrive_usual": fmt(leave + r.med),
+                    "arrive_latest": fmt(leave + r.p90),
+                    "next_bus": fmt(to_minute(r.departures[0])) if r.departures else None,
+                    "steps": [leg.label for leg in r.legs]}
+                   for r in routes],
+        "construction_passages": [n.model_dump() for n in notices],
+    }
+    if routes:
+        out["trip"] = f"{PLACES[request.origin]} to {PLACES[request.destination]}"
+        fastest = min(routes, key=lambda r: r.med)
+        if fastest is not routes[0]:
+            out["faster_alternative"] = fastest.name
+    return out
+
+
 # Runs every step for one chat message
 # Gemini reads the message and the conversation, the code builds and scores the routes
 # rag.py finds construction notices, and Gemini writes the reply from all of that
-def chat_reply(message: str, history: list[Turn]) -> dict:
+def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
     conversation = "\n".join(f"{t.role}: {t.text}" for t in history)
     response = ask(READ, f"Conversation so far\n{conversation}\n\nNew message\n{message}", schema=TripRequest)
     request = response.parsed if response else None
     if request is None:
-        return {"reply": UNAVAILABLE}
+        return ChatResponse(reply=UNAVAILABLE)
     leave_at = request.leave_at or datetime.now(BOSTON).strftime("%H:%M")
     leave = to_minute(leave_at)
     routes = ranked_routes(request.origin, request.destination, leave)
-    focus = next((r for r in routes if r["name"] == request.route), routes[0]) if routes else None
+    focus = next((r for r in routes if r.name == request.route), routes[0]) if routes else None
     notices = construction_notices(focus) if focus else []
-    facts = {
-        "conversation": conversation, "message": message, "leave_at": fmt(leave),
-        "asked_about": request.route,
-        "routes": [{"name": r["name"], "usual_min": r["med"], "latest_min": r["p90"],
-                    "reliability": r["level"], "arrive_usual": fmt(leave + r["med"]),
-                    "arrive_latest": fmt(leave + r["p90"]),
-                    "next_bus": fmt(to_minute(r["departures"][0])) if r["departures"] else None,
-                    "steps": [leg["label"] for leg in r["legs"]]}
-                   for r in routes],
-        "construction_passages": notices,
-    }
-    if routes:
-        facts["trip"] = f"{PLACES[request.origin]} to {PLACES[request.destination]}"
-        fastest = min(routes, key=lambda r: r["med"])
-        if fastest is not routes[0]:
-            facts["faster_alternative"] = fastest["name"]
-    response = ask(WRITE, json.dumps(facts))
+    response = ask(WRITE, json.dumps(facts(conversation, message, request, leave, routes, notices)))
     reply = response.text.strip() if response and response.text else UNAVAILABLE
     if not routes:
-        return {"reply": reply}
-    trip = {"origin": PLACES[request.origin], "destination": PLACES[request.destination],
-            "leave_at": leave_at, "path": PATH if request.origin == "SEC" else PATH[::-1]}
-    return {"reply": reply, "trip": trip, "routes": routes, "focus": focus["name"], "notices": notices}
+        return ChatResponse(reply=reply)
+    trip = Trip(origin=PLACES[request.origin], destination=PLACES[request.destination],
+                leave_at=leave_at, path=PATH if request.origin == "SEC" else PATH[::-1])
+    return ChatResponse(reply=reply, trip=trip, routes=routes, focus=focus.name, notices=notices)
