@@ -35,14 +35,14 @@ UNAVAILABLE = "I can't reach Gemini right now. Please try again in a minute."
 
 
 # Sends one request to Gemini and gives back its answer
+# Uses Gemini through Vertex Ai in our Google Cloud Project
 # Gives back nothing if Gemini can't be reached
 def ask(instructions: str, contents: str, schema: type | None = None):
     config = types.GenerateContentConfig(
         system_instruction=instructions, temperature=0,
         response_mime_type="application/json" if schema else None, response_schema=schema)
     try:
-        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"],
-                              http_options=types.HttpOptions(timeout=15_000))
+        client = genai.Client(vertexai=True, project=os.environ["GOOGLE_CLOUD_PROJECT"], location="global", http_options=types.HttpOptions(timeout=15000))
         return client.models.generate_content(model=MODEL, contents=contents, config=config)
     except Exception as err:  # noqa: BLE001
         log.warning("Gemini call failed: %s", err)
