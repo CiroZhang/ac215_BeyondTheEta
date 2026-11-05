@@ -48,10 +48,14 @@ services:
     build: ./src/api
     ports:
       - "8000:8000"   # HOST:CONTAINER
-    # .env holds GEMINI_API_KEY (never committed)
-    env_file:
-      - path: .env
-        required: false
+    
+    # Gemini through Vertex AI
+    environment:
+      - GOOGLE_CLOUD_PROJECT=beyond-the-eta
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/adc.json
+    volumes:
+      - ~/.config/gcloud/application_default_credentials.json:/app/adc.json:ro
+
     depends_on:
       model:
         condition: service_healthy
@@ -63,6 +67,8 @@ services:
     build: ./src/frontend
     ports:
       - "8080:80"     # open http://localhost:8080
+    depends_on:
+      - api
 
 volumes:
   rag-model-cache:

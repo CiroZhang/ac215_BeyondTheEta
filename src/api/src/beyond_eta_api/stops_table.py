@@ -1,5 +1,5 @@
-# Which MBTA stops each trip uses (Bus 66 and 86 share them), and the walks to and from them
-# Stop IDs are timepoints in Ciro's model, walk minutes are estimates
+# Lists the boarding stop, arrival stop and estimated walking minutes for each supported trip.
+# trip_routes() uses these fixed choices for Bus 66 and Bus 86; their stop IDs are known to the model.
 
 STOPS_TABLE = {
     ("SEC", "Widener"): {

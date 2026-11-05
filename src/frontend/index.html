@@ -84,9 +84,8 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  // The back end (api container) does the work: POST /chat returns { reply, trip, routes, focus, notices }.
-  // The page only draws what comes back.
-  const API = "http://localhost:8000";
+  // The browser sends /chat to the same website that supplied this page; nginx forwards it to the API.
+  // The API returns { reply, trip, routes, focus, notices }, which this JavaScript displays.
   const WALK = { color: "#5f6368", weight: 4, dashArray: "2 8" }, BUS = { color: "#a51c30", weight: 5 };
   const $ = (id) => document.getElementById(id);
 
@@ -185,7 +184,7 @@
     $("examples").classList.add("hidden");
     say(text, "user");
     try {
-      const res = await fetch(`${API}/chat`, {
+      const res = await fetch("/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text, history }),
@@ -199,10 +198,10 @@
       shownNotices = notices || shownNotices;
       if (data.routes.length) showRoutes(data);
     } catch (err) {
-      // a page opened from the file itself has no web address, so the api refuses it (CORS)
+      // A local HTML file has no website server to receive /chat; open the served page instead.
       say(location.protocol === "file:"
-        ? "This page needs to be opened at http://localhost:8080, not from the file."
-        : "Can't reach the server right now. Is the api container running? (It may still be waiting for rag.)", "bot");
+        ? "Open the app through its website address rather than opening the HTML file."
+        : "Can't reach the server right now. Please try again in a moment.", "bot");
     }
   }
 

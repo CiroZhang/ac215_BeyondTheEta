@@ -19,6 +19,7 @@ construction reports.
 - [Repository structure](#repository-structure)
 - [Setup](#setup)
 - [Run the pipeline](#run-the-pipeline)
+- [Deploy to Google Cloud (Cloud Run)](#deploy-to-google-cloud-cloud-run)
 - [Data and preprocessing](#data-and-preprocessing)
 - [Data versioning](#data-versioning)
 - [Model: methodology and experiments](#model-methodology-and-experiments)
@@ -33,7 +34,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 
 | Deliverable | Where |
 | --- | --- |
-| Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/running_containers.png` |
+| Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/ms2/running_containers.png` |
 | Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model-training`, `src/model-deploy`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
 | One-command pipeline | `docker compose up --build` ([Run the pipeline](#run-the-pipeline)) |
 | Pipeline documentation with exact run steps | this README and each service's README |
@@ -42,7 +43,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 | RAG: chunking, vectorization, vector DB, one retrieval example | [RAG over construction reports](#rag-over-construction-reports) |
 | Ingestion + preprocessing pipeline | [Data and preprocessing](#data-and-preprocessing) |
 | Baseline model: datasets, hyperparameters, model versions, experiment logs, next iteration | [Model](#model-methodology-and-experiments) |
-| Wireframe + minimal working app (UI ↔ backend) | [App](#app); mock-up: `docs/wireframe.png`; app: `src/frontend/index.html` |
+| Wireframe + minimal working app (UI ↔ backend) | [App](#app); mock-up: `docs/ms2/wireframe.png`; app: `src/frontend/index.html` |
 | Slides | `docs/` (to add) |
 
 ## Architecture
@@ -61,16 +62,26 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
             │                                               │
             └──────────────────┬────────────────────────────┘
                                ▼
-   api  (FastAPI on :8000, POST /chat)  ── also calls the MBTA V3 schedules API and Gemini
+   api  (FastAPI on :8000, POST /chat)  ── also calls the MBTA V3 schedules API and Gemini (Vertex AI)
                                ▲
-                               │ the browser calls the api
-   frontend  (nginx on :8080, index.html)
+                               │ nginx forwards /chat and /health to api:8000
+   frontend  (nginx on container port 80, reached at localhost:8080)
+                               ▲
+                               │ the browser loads /app and sends messages to /chat
+                            browser
 ```
 
 - **Start order:** `data` must finish successfully before `model` and `rag` start. `api` waits until `model`
   passes its health check; if `rag` fails, `api` starts anyway and replies without construction notices.
 - **How containers talk:** Compose puts every service on one network, and they call each other by service
   name (for example, `api` calls `http://model:8001/predict` and `http://rag:8001/search`).
+- **How the page calls the API:** nginx serves `/app` (and `/`) and forwards `/chat` and `/health`
+  to the API. The browser calls relative `/chat`, so requests and replies use the same website address.
+  `src/frontend/default.conf.template` defines the routes. The frontend settings default to `PORT=80`
+  and `API_UPSTREAM=http://api:8000`. On Cloud Run (planned, not deployed yet), each container is its own
+  service: the frontend gets `API_UPSTREAM` set to the api's https address, and Cloud Run supplies `PORT`.
+  Restart the frontend after recreating the API container so nginx resolves its current address. Port
+  8000 remains published locally for direct API debugging.
 - **How data moves:** the repo's `data/` folder is mounted into the data container at `/data`. Each
   snapshot's ID is recorded where it's used (see [Data versioning](#data-versioning)).
 
@@ -90,7 +101,6 @@ samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
 docker-compose.yml     # runs the full pipeline with one command
-.env.example           # template for secrets; copy to .env
 ```
 
 Each Python service has its own `Dockerfile`, `pyproject.toml`, `uv.lock` and `README.md`.
@@ -104,17 +114,19 @@ every machine installs the same versions.
 **Prerequisites**
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Docker Compose)
 - [uv](https://docs.astral.sh/uv/) (only needed for local development and tests)
-- A free Gemini API key for the chat: https://aistudio.google.com/apikey
+- For the chat: the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and access to our Google Cloud
+  project `beyond-the-eta` with the Vertex AI User role (ask Yanyu)
 
-**Secrets.** Copy the template and fill in your key:
+**Credentials.** The chat uses Gemini through Vertex AI in our Google Cloud project, so there is no API key.
+Log in once with your Google account:
 ```bash
-cp .env.example .env
+gcloud auth application-default login
 ```
-`.env` is gitignored, so keys never reach the repo. Compose passes it to the api container as environment
-variables at run time (`env_file` in `docker-compose.yml`), and keys are never copied into images. Without a
-key the app still runs, and the chat replies that it can't reach Gemini. The `.gitignore` also excludes
-`*.json.key` and `secrets/`, so a GCP service-account key, if we add one later, stays outside git and is
-mounted into the container at run time.
+This saves a login file in `~/.config/gcloud/` (macOS/Linux). Compose shares it with the api container,
+read-only, at run time (`volumes` in `docker-compose.yml`); it is never copied into an image or committed.
+Without it the app still runs, and the chat replies that it can't reach Gemini. The `.gitignore` also excludes
+`.env`, `*.json.key` and `secrets/`, so no key file reaches the repo. On Cloud Run the api uses its own
+service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run the pipeline
 
@@ -122,7 +134,7 @@ From the repo root:
 ```bash
 docker compose up --build
 ```
-Then open http://localhost:8080 and ask about a trip, for example "How do I get from SEC to Widener at
+Then open http://localhost:8080/app and ask about a trip, for example "How do I get from SEC to Widener at
 8:30?". The api's interactive docs are at http://localhost:8000/docs.
 
 What happens, in order:
@@ -148,7 +160,76 @@ docker compose down                       # stop and remove the containers
 cd src/<service>
 uv sync
 uv run beyond-eta-<service>
-uv run pytest            # data has test suites
+uv run pytest            # data, model-deploy and api have test suites
+```
+
+## Deploy to Google Cloud (Cloud Run)
+
+**Live app:** https://frontend-229039346162.us-east4.run.app/app
+
+Each container runs as its own public Cloud Run service in project `beyond-the-eta`, region `us-east4`.
+A service only needs the address of what it calls, so they are deployed in this order:
+
+| Service | Address | Calls | Settings |
+| --- | --- | --- | --- |
+| `model` | https://model-229039346162.us-east4.run.app | nothing | port 8001 |
+| `api` | https://api-229039346162.us-east4.run.app | model, MBTA, Gemini (Vertex AI), rag | port 8000, `GOOGLE_CLOUD_PROJECT`, `MODEL_URL` |
+| `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat` and `/health`) | `API_UPSTREAM` |
+| `rag` | not deployed yet | nothing | port 8001 |
+
+Until rag is deployed, the chat works without construction notices. The api runs as the project's default
+service account, which is how it reaches Gemini on Vertex AI without a key. `--max-instances 2` caps how many
+copies of each service run at once.
+
+**Access:** to build and deploy, your Google account needs the **Editor** and **Cloud Run Admin** roles on
+`beyond-the-eta` (ask Yanyu), and the [gcloud CLI](https://cloud.google.com/sdk/docs/install) logged in with
+`gcloud auth login` and pointed at the project with `gcloud config set project beyond-the-eta`. Cloud Run Admin
+is what allows making a service public.
+
+**One-time setup** (already done): one Artifact Registry repository holds every image.
+```bash
+gcloud artifacts repositories create beyond-the-eta --repository-format=docker --location=us-east4
+```
+
+**Build** each image in Cloud Build, from the repo root. Building in the cloud gives the x86 images Cloud Run
+needs (Apple Silicon Macs build ARM images by default).
+```bash
+gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1
+gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1
+gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1
+```
+
+**Deploy**, in order:
+```bash
+gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1 --region us-east4 --port 8001 --memory 1Gi --max-instances 2 --allow-unauthenticated
+gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict
+gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
+```
+Our Harvard project does not allow `--no-invoker-iam-check`, so services are made public with
+`--allow-unauthenticated`.
+
+**Redeploy after a code change:** build the changed service with a new tag (`v2`, `v3`, …) and run its
+`gcloud run deploy` line again with that tag. The service keeps its address and settings. To connect rag once
+it is deployed:
+```bash
+gcloud run services update api --region us-east4 --update-env-vars RAG_URL=<rag service address>
+```
+
+**Use the API directly:**
+```bash
+curl https://api-229039346162.us-east4.run.app/health
+curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: application/json" -d '{"message": "I am leaving SEC for Widener at 8am"}'
+```
+Interactive docs: https://api-229039346162.us-east4.run.app/docs
+
+The deployed api answering a chat request: [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png).
+
+**Monitoring:** a Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
+15 minutes from several regions (30 s timeout). nginx forwards it to the api, so it covers both. If it fails, an
+alert policy sends an email (currently to Yanyu). Each service's requests, response times and errors are under Cloud Run →
+service → Metrics, and its logs under Logs, or:
+```bash
+gcloud run services logs read api --region us-east4 --limit 50
 ```
 
 ## Data and preprocessing
@@ -311,7 +392,7 @@ The MS1 wireframe of the route comparison page grew into the working app: a sing
 
 The page shows the reply, the ranked options and a map.
 
-Mock-up: `docs/wireframe.png` (screen flow, refined from the MS1 mock-up). Working app: `src/frontend/index.html`.
+Mock-up: `docs/ms2/wireframe.png` (screen flow, refined from the MS1 mock-up). Working app: `src/frontend/index.html`.
 
 ## Limitations and next steps
 
