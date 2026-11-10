@@ -22,6 +22,10 @@ As a container, from the repo root (not part of `docker compose up`, since train
 ```bash
 docker compose run --build --rm --no-deps model-training
 ```
+**W&B tracking (MS3):** the last cell logs the run (settings, MLP loss and validation R² per epoch, results, saved
+models) to the W&B project `beyond-the-eta`. Set your key first (https://wandb.ai/authorize):
+`export WANDB_API_KEY=<key>`. Without it, tracking is off and the notebook runs as before.
+
 Locally, from this folder:
 ```bash
 uv sync
