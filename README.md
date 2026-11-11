@@ -78,7 +78,7 @@ Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io
 - **How the page calls the API:** nginx serves `/app` (and `/`) and forwards `/chat` and `/health`
   to the API. The browser calls relative `/chat`, so requests and replies use the same website address.
   `src/frontend/default.conf.template` defines the routes. The frontend settings default to `PORT=80`
-  and `API_UPSTREAM=http://api:8000`. On Cloud Run (planned, not deployed yet), each container is its own
+  and `API_UPSTREAM=http://api:8000`. On Cloud Run, each container is its own
   service: the frontend gets `API_UPSTREAM` set to the api's https address, and Cloud Run supplies `PORT`.
   Restart the frontend after recreating the API container so nginx resolves its current address. Port
   8000 remains published locally for direct API debugging.
@@ -173,11 +173,12 @@ A service only needs the address of what it calls, so they are deployed in this 
 | Service | Address | Calls | Settings |
 | --- | --- | --- | --- |
 | `model` | https://model-229039346162.us-east4.run.app | nothing | port 8001 |
-| `api` | https://api-229039346162.us-east4.run.app | model, MBTA, Gemini (Vertex AI), rag | port 8000, `GOOGLE_CLOUD_PROJECT`, `MODEL_URL` |
+| `rag` | https://rag-229039346162.us-east4.run.app | nothing | port 8001; search index built into the image |
+| `api` | https://api-229039346162.us-east4.run.app | model, MBTA, Gemini (Vertex AI), rag | port 8000, `GOOGLE_CLOUD_PROJECT`, `MODEL_URL`, `RAG_URL` |
 | `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat` and `/health`) | `API_UPSTREAM` |
-| `rag` | not deployed yet | nothing | port 8001 |
 
-Until rag is deployed, the chat works without construction notices. The api runs as the project's default
+rag's image builds the search index (download + ingest) at build time, so the service starts ready; if rag
+can't be reached, the chat replies without construction notices. The api runs as the project's default
 service account, which is how it reaches Gemini on Vertex AI without a key. `--max-instances 2` caps how many
 copies of each service run at once.
 
@@ -195,6 +196,7 @@ gcloud artifacts repositories create beyond-the-eta --repository-format=docker -
 needs (Apple Silicon Macs build ARM images by default).
 ```bash
 gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1
+gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1  # downloads + indexes the reports
 gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1
 gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1
 ```
@@ -202,23 +204,25 @@ gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.de
 **Deploy**, in order:
 ```bash
 gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1 --region us-east4 --port 8001 --memory 1Gi --max-instances 2 --allow-unauthenticated
-gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict
+gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
+gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
 gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
 ```
 Our Harvard project does not allow `--no-invoker-iam-check`, so services are made public with
 `--allow-unauthenticated`.
 
 **Redeploy after a code change:** build the changed service with a new tag (`v2`, `v3`, …) and run its
-`gcloud run deploy` line again with that tag. The service keeps its address and settings. To connect rag once
-it is deployed:
+`gcloud run deploy` line again with that tag. The service keeps its address and settings. To change only a setting (no rebuild), e.g. point the api at rag:
 ```bash
-gcloud run services update api --region us-east4 --update-env-vars RAG_URL=<rag service address>
+RAG=$(gcloud run services describe rag --region us-east4 --format='value(status.url)')
+gcloud run services update api --region us-east4 --update-env-vars RAG_URL=$RAG
 ```
 
 **Use the API directly:**
 ```bash
 curl https://api-229039346162.us-east4.run.app/health
 curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: application/json" -d '{"message": "I am leaving SEC for Widener at 8am"}'
+curl "https://rag-229039346162.us-east4.run.app/search?q=Construction%20on%20Mount%20Auburn%20Street"   # rag alone: 3 passages
 ```
 Interactive docs: https://api-229039346162.us-east4.run.app/docs
 
@@ -230,6 +234,7 @@ alert policy sends an email (currently to Yanyu). Each service's requests, respo
 service → Metrics, and its logs under Logs, or:
 ```bash
 gcloud run services logs read api --region us-east4 --limit 50
+gcloud run services logs read rag --region us-east4 --limit 50
 ```
 
 ## Data and preprocessing

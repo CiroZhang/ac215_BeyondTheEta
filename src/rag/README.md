@@ -75,3 +75,12 @@ docker compose run --build --rm --no-deps rag
 - First run needs internet and may take several minutes.
 - Expected RAG log: download → ingest → query → three passages with sources.
 - Avoid running local and Docker database writers simultaneously.
+
+## Cloud Run (MS3)
+
+Deployed as the `rag` service: https://rag-229039346162.us-east4.run.app/search?q=...
+
+- The image downloads and indexes the reports at build time, so the service starts with its index ready.
+- On Cloud Run only the search server runs (`python -m beyond_eta_rag.serve`); the api finds it through `RAG_URL`.
+- Rebuild the image to pick up new reports.
+- Build, deploy and log commands: [root README](../../README.md#deploy-to-google-cloud-cloud-run).
