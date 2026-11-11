@@ -4,47 +4,57 @@ A reliability-aware campus travel assistant for Harvard (Cambridge and Allston).
 time; we measure how far MBTA buses actually stray from their schedules and show a typical and a bad-case
 time for each option, so students can pick the trip least likely to make them late.
 
-We don't build a trip planner. For Milestone 2 the app compares fixed options for preset trips (the Science
-and Engineering Complex ↔ Widener Library by bus 66, bus 86 or on foot), and later milestones plug into
-existing planners. Our value is the data: a year of MBTA scheduled vs. actual bus times and Cambridge
-construction reports.
+We don't build a trip planner. The app compares fixed options for preset trips (the Science and Engineering
+Complex ↔ Widener Library by bus 66, bus 86 or on foot); later milestones plug into existing planners. Our value
+is the data: a year of MBTA scheduled vs. actual bus times and Cambridge construction reports.
+
+**Live app:** https://frontend-229039346162.us-east4.run.app/app
 
 **Team:** Ciro Zhang, Leo Zhang, Mark Hu, Yanyu Lei
 
-> **Draft note (remove before submitting):** sections marked "to confirm" TBD, rag/api branches merged. 
-
 ## Contents
-- [Milestone 2 deliverables](#milestone-2-deliverables)
+- [Milestone 3 deliverables](#milestone-3-deliverables)
+- [Changes since Milestone 2](#changes-since-milestone-2)
 - [Architecture](#architecture)
 - [Repository structure](#repository-structure)
 - [Setup](#setup)
-- [Run the pipeline](#run-the-pipeline)
+- [Run locally (Docker Compose)](#run-locally-docker-compose)
 - [Deploy to Google Cloud (Cloud Run)](#deploy-to-google-cloud-cloud-run)
+- [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai)
 - [Data and preprocessing](#data-and-preprocessing)
 - [Data versioning](#data-versioning)
 - [Model: methodology and experiments](#model-methodology-and-experiments)
 - [RAG over construction reports](#rag-over-construction-reports)
 - [App](#app)
 - [Limitations and next steps](#limitations-and-next-steps)
+- [Milestone 2 (archive)](#milestone-2-archive)
 - [References](#references)
 
-## Milestone 2 deliverables
+## Milestone 3 deliverables
 
-Where each item from the [Milestone 2 guidelines](https://harvard-iacs.github.io/2026-AC215/milestone2/) lives.
+Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io/2026-AC215/milestone3/) lives.
 
 | Deliverable | Where |
 | --- | --- |
-| Virtual environment setup + screenshot of running instances | [Setup](#setup); screenshot: `docs/ms2/running_containers.png` |
-| Dockerfile, uv `pyproject.toml` and README per container | `src/data`, `src/model-training`, `src/model-deploy`, `src/api`, `src/rag`, `src/frontend` (static page, no Python) |
-| One-command pipeline | `docker compose up --build` ([Run the pipeline](#run-the-pipeline)) |
-| Pipeline documentation with exact run steps | this README and each service's README |
-| End-to-end evidence: logs + sample input → output | Data: `samples/data/` (raw sample → cleaned snapshot + manifest) and `samples/data/run_log.txt` (full 2025 run from a fresh clone: download → snapshot `ff5237b7d195`). RAG: `src/rag/MS2_materials/` (query → retrieved chunks, full run log). Model: metrics below, training log `src/model-training/logs/training_log.txt`, test-set predictions `src/model-training/output/`. API: `samples/api/` (request → response, plus the model, rag and api log for that request) |
-| Data versioning, and which data version each container uses | [Data versioning](#data-versioning) |
-| RAG: chunking, vectorization, vector DB, one retrieval example | [RAG over construction reports](#rag-over-construction-reports) |
-| Ingestion + preprocessing pipeline | [Data and preprocessing](#data-and-preprocessing) |
-| Baseline model: datasets, hyperparameters, model versions, experiment logs, next iteration | [Model](#model-methodology-and-experiments) |
-| Wireframe + minimal working app (UI ↔ backend) | [App](#app); mock-up: `docs/ms2/wireframe.png`; app: `src/frontend/index.html` |
-| Slides | `docs/` (to add) |
+| Experiment tracking (W&B) + screenshot | [Model](#model-methodology-and-experiments) → Experiment tracking; `docs/ms3/wandb_run.png` |
+| Serverless training on Vertex AI | the training step of the [ML pipeline](#ml-pipeline-vertex-ai) runs as a serverless Vertex AI job (8 vCPU, 32 GB; no GPU needed) |
+| Automated ML pipeline (preprocessing → training + evaluation) | [ML pipeline](#ml-pipeline-vertex-ai), `src/pipeline/`; screenshot `docs/ms3/vertexpipeline.png` |
+| Serverless deployment + how to redeploy | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run): model, rag, api and frontend on Cloud Run |
+| Production monitoring | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) → Monitoring (logs, metrics, uptime check, alerts) |
+| Working API: endpoints, input/output, example calls | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) → Use the API directly; [`src/api/README.md`](src/api/README.md) |
+| Tests | `uv run pytest` in `src/api`, `src/model-deploy` and `src/data` |
+| Screenshot: deployed service answering a request | `docs/ms3/api_curl.png` |
+
+## Changes since Milestone 2
+
+- **Cloud Run:** model, rag, api and frontend each run as a public Cloud Run service, with build, deploy and
+  redeploy commands. rag's image builds its search index at build time.
+- **Monitoring:** an uptime check on `/health` with email alerts; per-service metrics and logs in Cloud Run.
+- **Experiment tracking:** every training run logs to W&B (project `beyond-the-eta`).
+- **Vertex AI pipeline:** `src/pipeline/` runs the data and model-training containers as serverless jobs, in order.
+- **API:** Gemini through Vertex AI (no API key); model and rag addresses come from settings (`MODEL_URL`,
+  `RAG_URL`); late-night trips handled; tests for `/chat`, route building, scoring, Gemini and rag calls.
+- **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
 
 ## Architecture
 
@@ -94,12 +104,14 @@ src/
 ├── model-deploy/    # model API on :8001, serving the saved weights (Ciro)
 ├── rag/       # construction-report retrieval: download, chunk, embed, search (Leo)
 ├── api/       # backend (FastAPI): /health, /chat (Yanyu) (Leo - RAG Integration)
-└── frontend/  # web app (nginx): index.html, which talks to the api (Yanyu)
+├── frontend/  # web app (nginx): index.html, which talks to the api (Yanyu)
+└── pipeline/  # Vertex AI pipeline: data → model-training as serverless jobs (Leo)
 scripts/
 └── explore_month.py   # one-off exploration of one month of MBTA data
 samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
+docs/                  # screenshots: ms2/, ms3/
 docker-compose.yml     # runs the full pipeline with one command
 ```
 
@@ -128,7 +140,7 @@ Without it the app still runs, and the chat replies that it can't reach Gemini. 
 `.env`, `*.json.key` and `secrets/`, so no key file reaches the repo. On Cloud Run the api uses its own
 service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
-## Run the pipeline
+## Run locally (Docker Compose)
 
 From the repo root:
 ```bash
@@ -237,6 +249,22 @@ gcloud run services logs read api --region us-east4 --limit 50
 gcloud run services logs read rag --region us-east4 --limit 50
 ```
 
+## ML pipeline (Vertex AI)
+
+`src/pipeline/pipeline.py` submits a Vertex AI pipeline that runs two of our containers as serverless jobs:
+**data** (download + clean → snapshot), then **model-training** (runs `baseline.ipynb`: trains, evaluates against
+the baselines, saves the models and logs the run to W&B). The steps share files through `gs://beyond-the-eta-ml`.
+One-time setup and details: [`src/pipeline/README.md`](src/pipeline/README.md). From the repo root:
+```bash
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v1
+gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v1
+gcloud auth application-default login   # once
+export WANDB_API_KEY=<key>              # optional; without it the run isn't tracked
+uv run src/pipeline/pipeline.py         # prints a link to the run
+```
+Results: the run graph and step logs in Vertex AI → Pipelines (`docs/ms3/vertexpipeline.png`); the snapshot,
+models, `metrics.json` and executed notebook in `gs://beyond-the-eta-ml/data/`; the run in W&B (`docs/ms3/wandb_run.png`).
+
 ## Data and preprocessing
 
 **Source.** [MBTA Bus Arrival Departure Times 2025](https://www.arcgis.com/sharing/rest/content/items/924df13d845f4907bb6a6c3ed380d57a/data)
@@ -248,30 +276,9 @@ one timepoint stop on one trip, with its scheduled and actual time.
 2. Keeps routes 1, 66, 70 and 86 (the `ROUTES` setting), reading each month in chunks to keep memory low.
 3. Converts times to Boston time and computes `delay_min` (actual − scheduled), `headway_min` (minutes since
    the previous bus at that stop), hour and day of week.
-4. Applies the cleaning rules, counting what each one removes:
+4. Applies the cleaning rules (listed with their counts in [`src/data/README.md`](src/data/README.md)).
 
-| Rule | Why | Rows (2025) |
-| --- | --- | --- |
-| Drop rows with no trip id | can't be linked to a trip | 104 |
-| Drop trips with no actual time at any stop, but count them per route | possibly cancelled buses: reported, not hidden | 28,383 |
-| Drop other rows with no actual time | arrival time is what we measure, so we never fill it in | 43,998 |
-| Blank headway gaps over 60 min on headway trips | time since a stop's last service period, not a real wait | 701 gaps |
-| Keep early buses | for a rider, an early bus is a missed bus | — |
-
-Result: 1,903,095 rows in, 1,830,610 out.
-
-**What the exploration found** (`scripts/explore_month.py`):
-- Routes 1 and 66 run almost entirely on headways ("a bus every N minutes"), so we judge them by the wait
-  between buses, not the timetable. At Harvard Square on weekdays, the 66's gap is about 9–10 minutes
-  typically but 22+ minutes in the worst 10%.
-- On schedule-based trips, delay peaks at 5–6 PM (worst 10%: about 12 minutes late over the year).
-- About 1.5% of trips have no recorded arrivals at all (about 2% on the 1 and 66).
-
-**Time encoding.** The MBTA re-published the 2025 files on 2026-10-15. The new files write times on a fixed
-UTC−5 clock (Eastern Standard Time all year, no daylight saving) even though the values end in "Z"; the
-earlier copy was true UTC. We found this when the snapshot ID changed, and confirmed it by matching rows
-between the two versions: every month is exactly 5 hours behind, summer and winter. The cleaning code
-handles the current files (cleaning version 2).
+Result: 1,903,095 rows in, 1,830,610 out (2025).
 
 ## Data versioning
 
@@ -292,10 +299,6 @@ an existing ID does nothing. `data/processed/LATEST` holds the newest ID for dow
 | `rag` | 134 Cambridge construction PDFs (2022–2026) downloaded on 2026-10-15, with a data versioning note in the README |
 | sample | `samples/data/processed/fdeb890e2985/` (67 real rows in, 46 out) |
 | `api` | no data of its own; calls `model` and `rag` |
-
-An earlier snapshot, `76fe45e51097`, came from the first 2025 download; the MBTA has since replaced those
-files, so it can't be reproduced. That's the case the hash is built to catch. A frozen copy of the raw files
-(e.g., with DVC and a GCS bucket) is a next step.
 
 ## Model: methodology and experiments
 
@@ -336,10 +339,10 @@ fixed offsets around its prediction. On Oct–Dec:
 **Experiment log.** [`src/model-training/logs/training_log.txt`](src/model-training/logs/training_log.txt) has the settings, the MLP's
 loss and validation R² per epoch, and the results above.
 
-**Experiment tracking (MS3).** Each training run is also logged to Weights & Biases (project `beyond-the-eta`): settings,
+**Experiment tracking.** Each training run is also logged to Weights & Biases (project `beyond-the-eta`): settings,
 MLP loss and validation R² per epoch, the results tables and the saved models. Run it with
 `export WANDB_API_KEY=<key>` then `docker compose run --build --rm --no-deps model-training`; details in
-[`src/model-training/README.md`](src/model-training/README.md).
+[`src/model-training/README.md`](src/model-training/README.md). In the [ML pipeline](#ml-pipeline-vertex-ai) the same notebook is the training step.
 
 **Reading the results.** The models beat every simple baseline, but modestly: the random forest's MAE is 2.5%
 lower than the historical mean's. Most bus delay is not explained by the stop and time alone. The ranges are
@@ -356,14 +359,6 @@ the notebook (`docker compose run --build --rm --no-deps model-training`, kept o
 because training takes a while) and writes models to `data/models/<snapshot>/`; `src/model-deploy` serves
 the copies in its `weights/` folder and has tests (`uv run pytest`).
 
-**Next iteration**
-- Train the MLP longer (it hadn't converged at 30 epochs).
-- Add the median as a baseline, and have model-deploy load the newest models from `data/models/` instead of
-  copies made by hand.
-- Recalibrate ranges on recent months, and report calibration by route and hour.
-- Add features available before a trip: weather, construction near the route, recent reliability.
-- Compare against the MBTA's own live predictions, which needs a logger collecting them from now on.
-
 ## RAG over construction reports
 
 Construction often explains why a route is unreliable, so the app looks up relevant passages in Cambridge's
@@ -378,18 +373,11 @@ Construction often explains why a route is unreliable, so the app looks up relev
 4. **Retrieve** (`query.py`, `serve.py`): embeds the question with the same model and returns the 3 closest
    chunks; `serve.py` offers this as `GET /search?q=...` for the api.
 
-**Example** (full log in `src/rag/MS2_materials/last_run.txt`):
-
-| Query | Top results (of 2,870 chunks) |
-| --- | --- |
-| "Construction on Mount Auburn Street" | 2025, week of May 12, p. 7: ductbank excavation with a sidewalk closure and daily single-lane closure on Mt. Auburn St · 2025, week of July 21, p. 1: full street closure at 221 Mt Auburn St · 2025, week of July 28, p. 1: the same closure, repeated |
-
-It doesn't yet filter by date or map streets to bus routes.
+Deployed as its own Cloud Run service with the index built into the image ([`src/rag/README.md`](src/rag/README.md)).
 
 ## App
 
-The MS1 wireframe of the route comparison page grew into the working app: a single page,
-`src/frontend/index.html`, served by nginx, that talks to the FastAPI backend:
+A single page, `src/frontend/index.html`, served by nginx, talks to the FastAPI backend:
 
 1. The page sends the chat message to `POST /chat`.
 2. Gemini reads the message into structured fields: origin, destination, leave time, route.
@@ -402,15 +390,46 @@ The MS1 wireframe of the route comparison page grew into the working app: a sing
 
 The page shows the reply, the ranked options and a map.
 
-Mock-up: `docs/ms2/wireframe.png` (screen flow, refined from the MS1 mock-up). Working app: `src/frontend/index.html`.
-
 ## Limitations and next steps
 
-- **Rating existing predictions.** The app shows only our own predictions for now. MS3 adds the MBTA’s live predictions and scores how reliable they are against actual arrivals, which is the project’s core goal.
-- **Model.** Modest gains over the historical average; training runs in a notebook rather than the pipeline;
-  ranges slightly under-cover.
+- **Rating existing predictions.** The app shows only our own predictions. Next: log the MBTA's live
+  predictions and score them against actual arrivals, the project's core goal.
+- **Model.** Modest gains over the historical average; ranges slightly under-cover. Next: train the MLP longer,
+  recalibrate ranges on recent months (by route and hour), add pre-trip features (weather, construction near the
+  route, recent reliability), and serve the pipeline's newest models instead of hand-copied weights.
+- **RAG.** No date filtering, and streets aren't mapped to bus routes yet.
 - **Scope.** Four routes and preset trips; real trip options will come from existing planners.
 - **Data freezing.** The manifest detects a changed source, but doesn't keep the old files.
+
+## Milestone 2 (archive)
+
+What MS2 delivered, kept short; the sections above describe the current system. Full MS2 README: branch `milestone2`.
+
+| Deliverable | Where |
+| --- | --- |
+| Containers (Dockerfile, uv `pyproject.toml`, README each) + one-command pipeline | `src/*`; `docker compose up --build` ([Run locally](#run-locally-docker-compose)); `docs/ms2/running_containers.png` |
+| End-to-end evidence: logs + sample input → output | Data: `samples/data/`, `samples/data/run_log.txt`. RAG: `src/rag/MS2_materials/`. Model: `src/model-training/logs/training_log.txt`, `src/model-training/output/`. API: `samples/api/` |
+| Data pipeline + versioning | [Data and preprocessing](#data-and-preprocessing), [Data versioning](#data-versioning) |
+| RAG: chunking, vectorization, vector DB, retrieval example | [RAG](#rag-over-construction-reports); example below |
+| Baseline model + experiment log | [Model](#model-methodology-and-experiments) |
+| Wireframe + minimal working app | `docs/ms2/wireframe.png`; `src/frontend/index.html` |
+
+**What the exploration found** (`scripts/explore_month.py`):
+- Routes 1 and 66 run almost entirely on headways ("a bus every N minutes"), so we judge them by the wait
+  between buses, not the timetable. At Harvard Square on weekdays, the 66's gap is about 9–10 minutes
+  typically but 22+ minutes in the worst 10%.
+- On schedule-based trips, delay peaks at 5–6 PM (worst 10%: about 12 minutes late over the year).
+- About 1.5% of trips have no recorded arrivals at all (about 2% on the 1 and 66).
+
+**Time encoding.** The MBTA re-published the 2025 files on 2026-10-15 with times on a fixed UTC−5 clock (though
+labelled "Z"); cleaning version 2 handles this. The first download's snapshot (`76fe45e51097`) can't be
+reproduced, which is the case the snapshot hash is built to catch.
+
+**RAG retrieval example** (full log in `src/rag/MS2_materials/last_run.txt`):
+
+| Query | Top results (of 2,870 chunks) |
+| --- | --- |
+| "Construction on Mount Auburn Street" | 2025, week of May 12, p. 7: ductbank excavation with a sidewalk closure and daily single-lane closure on Mt. Auburn St · 2025, week of July 21, p. 1: full street closure at 221 Mt Auburn St · 2025, week of July 28, p. 1: the same closure, repeated |
 
 ## References
 
