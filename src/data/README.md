@@ -59,6 +59,9 @@ rerun with an existing ID does nothing; a snapshot counts as existing only when 
 `manifest.json` and `stop_events.parquet` are there. `$DATA_DIR/processed/LATEST` holds the
 newest ID for the model container to read and record.
 
+The raw files and the snapshots are also stored with DVC in `gs://beyond-the-eta-ml/dvc`, so
+any version can be restored with `dvc pull`. See "Stored versions (DVC)" in the root README.
+
 ## Build & run
 From the repo root, build and run this service on its own:
 ```bash

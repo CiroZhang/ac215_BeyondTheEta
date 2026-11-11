@@ -300,8 +300,34 @@ files on disk are used and a warning is logged.
 | `api` | no data of its own; calls `model` and `rag` |
 
 An earlier snapshot, `76fe45e51097`, came from the first 2025 download; the MBTA has since replaced those
-files, so it can't be reproduced. That's the case the hash is built to catch. A frozen copy of the raw files
-(e.g., with DVC and a GCS bucket) is a next step.
+raw files, so it can't be re-made from them. That's the case the hash is built to catch, and why the raw
+files are now stored with DVC.
+
+### Stored versions (DVC)
+The snapshot ID tells data versions apart; [DVC](https://dvc.org) stores them so they can be brought back.
+`data/raw/2025/` (the raw MBTA files) and `data/processed/` (all snapshots) are kept in the bucket
+`gs://beyond-the-eta-ml/dvc`. Git holds only the small pointer files `data/raw/2025.dvc` and
+`data/processed.dvc`, which record the hash of each folder, so every commit names the exact data that goes
+with it.
+
+Setup (once): install DVC with `uv tool install "dvc[gs]"`, then log in with an account that can read the
+bucket: `gcloud auth application-default login`.
+
+Get the data for the commit you have checked out:
+```bash
+dvc pull
+```
+
+After the data container makes a new snapshot (or downloads a re-published year), record and upload it:
+```bash
+dvc add data/raw/2025 data/processed
+git add data/raw/2025.dvc data/processed.dvc
+git commit -m "Data: snapshot <id>"
+dvc push
+```
+
+To go back to an older version, check out its commit and run `dvc checkout` (or `dvc pull` if it isn't in
+your local cache).
 
 ## Model: methodology and experiments
 
