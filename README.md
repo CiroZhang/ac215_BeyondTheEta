@@ -141,7 +141,7 @@ What happens, in order:
 
 | Service | What it does | First run | Later runs |
 | --- | --- | --- | --- |
-| `data` | downloads the 2025 MBTA zip if `data/raw/2025/` is empty, cleans it, writes a snapshot, exits | ~1–2 min | ~3 s (snapshot already exists) |
+| `data` | downloads the 2025 MBTA zip if `data/raw/2025/` is empty, incomplete or re-published, cleans it, writes a snapshot, exits | ~1–2 min | ~3 s (snapshot already exists) |
 | `model` | loads the saved models and serves `POST /predict` on port 8001 | seconds | seconds |
 | `rag` | downloads the construction PDFs, indexes them, then serves `GET /search` | up to ~10 min | quick (unchanged PDFs are skipped) |
 | `api` | serves `POST /chat` on port 8000 | seconds | seconds |
@@ -275,22 +275,59 @@ Each output of the data container is a **snapshot** in `data/processed/<snapshot
 - `manifest.json`: source files with their SHA-256 hashes, the download source, settings, date range, and
   how many rows each cleaning rule removed
 
-The **snapshot ID** is a hash of the raw files' SHA-256 hashes, the settings (routes, year) and
-`CLEANING_VERSION` (in `src/data/src/beyond_eta_data/clean.py`, bumped whenever a rule changes). The same
-inputs always give the same ID, on any machine; any change gives a new ID and a new folder, and a rerun with
-an existing ID does nothing. `data/processed/LATEST` holds the newest ID for downstream containers.
+The **snapshot ID** is a hash of the raw files' SHA-256 hashes, the settings (routes, year),
+`CLEANING_VERSION` and the SHA-256 of the cleaning code itself (`src/data/src/beyond_eta_data/clean.py`).
+The same inputs always give the same ID, on any machine; any change gives a new ID and a new folder, and a
+rerun with an existing ID does nothing. Hashing the code means a rule edited without bumping
+`CLEANING_VERSION` still gives a new snapshot. `data/processed/LATEST` holds the newest ID for downstream
+containers.
+
+The container also makes sure the raw files are the right ones before hashing them. If they were downloaded
+by the container (they have a `SOURCE.json`), it downloads the year again when:
+- the MBTA re-published it since our download (the portal's "modified" time differs from `SOURCE.json`), or
+- a finished year has fewer than 12 monthly CSVs (some were deleted).
+
+A raw file edited on disk changes its hash, so it always gives a new snapshot. A snapshot only counts as
+existing when both `manifest.json` and `stop_events.parquet` are there. If the portal can't be reached, the
+files on disk are used and a warning is logged.
 
 | Container | Data version used |
 | --- | --- |
-| `data` | snapshot `ff5237b7d195`: 2025 files published 2026-10-15, cleaning version 2 |
-| `model` | trained on snapshot `ff5237b7d195` (recorded in `src/model-deploy/weights/ranges.json`) |
+| `data` | snapshot `f3db9ee24e97`: 2025 files published 2026-10-15, cleaning version 2 |
+| `model` | trained on snapshot `ff5237b7d195` (recorded in `src/model-deploy/weights/ranges.json`): the same rows as `f3db9ee24e97`, made before the cleaning code was part of the ID |
 | `rag` | 134 Cambridge construction PDFs (2022–2026) downloaded on 2026-10-15, with a data versioning note in the README |
-| sample | `samples/data/processed/fdeb890e2985/` (67 real rows in, 46 out) |
+| sample | `samples/data/processed/30d6796fdf1c/` (67 real rows in, 46 out) |
 | `api` | no data of its own; calls `model` and `rag` |
 
 An earlier snapshot, `76fe45e51097`, came from the first 2025 download; the MBTA has since replaced those
-files, so it can't be reproduced. That's the case the hash is built to catch. A frozen copy of the raw files
-(e.g., with DVC and a GCS bucket) is a next step.
+raw files, so it can't be re-made from them. That's the case the hash is built to catch, and why the raw
+files are now stored with DVC.
+
+### Stored versions (DVC)
+The snapshot ID tells data versions apart; [DVC](https://dvc.org) stores them so they can be brought back.
+`data/raw/2025/` (the raw MBTA files) and `data/processed/` (all snapshots) are kept in the bucket
+`gs://beyond-the-eta-ml/dvc`. Git holds only the small pointer files `data/raw/2025.dvc` and
+`data/processed.dvc`, which record the hash of each folder, so every commit names the exact data that goes
+with it.
+
+Setup (once): install DVC with `uv tool install "dvc[gs]"`, then log in with an account that can read the
+bucket: `gcloud auth application-default login`.
+
+Get the data for the commit you have checked out:
+```bash
+dvc pull
+```
+
+After the data container makes a new snapshot (or downloads a re-published year), record and upload it:
+```bash
+dvc add data/raw/2025 data/processed
+git add data/raw/2025.dvc data/processed.dvc
+git commit -m "Data: snapshot <id>"
+dvc push
+```
+
+To go back to an older version, check out its commit and run `dvc checkout` (or `dvc pull` if it isn't in
+your local cache).
 
 ## Model: methodology and experiments
 

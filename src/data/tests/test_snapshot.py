@@ -18,19 +18,27 @@ def test_file_sha256_matches_hashlib(tmp_path):
 
 
 def test_same_inputs_give_same_id_in_any_file_order():
-    assert make_snapshot_id(SOURCES, SETTINGS, 1) == make_snapshot_id(SOURCES[::-1], SETTINGS, 1)
+    assert (make_snapshot_id(SOURCES, SETTINGS, 1, "code")
+            == make_snapshot_id(SOURCES[::-1], SETTINGS, 1, "code"))
 
 
 def test_any_changed_input_gives_a_new_id():
-    base = make_snapshot_id(SOURCES, SETTINGS, 1)
+    base = make_snapshot_id(SOURCES, SETTINGS, 1, "code")
     changed_file = [{"file": "a.csv", "sha256": "zzz"}, SOURCES[1]]
-    assert make_snapshot_id(changed_file, SETTINGS, 1) != base
-    assert make_snapshot_id(SOURCES, {"routes": ["1"], "year": "2025"}, 1) != base
-    assert make_snapshot_id(SOURCES, SETTINGS, 2) != base  # cleaning rules changed
+    assert make_snapshot_id(changed_file, SETTINGS, 1, "code") != base
+    assert make_snapshot_id(SOURCES, {"routes": ["1"], "year": "2025"}, 1, "code") != base
+    assert make_snapshot_id(SOURCES, SETTINGS, 2, "code") != base  # cleaning rules changed
+    assert make_snapshot_id(SOURCES, SETTINGS, 1, "edited") != base  # clean.py edited, same version
 
 
 def test_snapshot_without_manifest_counts_as_missing(tmp_path):
     (tmp_path / "abc123").mkdir()  # e.g. a run that crashed before writing the manifest
+    assert not snapshot_exists(tmp_path, "abc123")
+
+
+def test_snapshot_without_data_file_counts_as_missing(tmp_path):
+    out = write_snapshot(pd.DataFrame({"route": ["66"]}), tmp_path, {"snapshot_id": "abc123"})
+    (out / "stop_events.parquet").unlink()  # e.g. deleted by hand
     assert not snapshot_exists(tmp_path, "abc123")
 
 
