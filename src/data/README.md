@@ -20,7 +20,11 @@ and writes a versioned snapshot to `$DATA_DIR/processed/<snapshot-id>/`:
 If `$DATA_DIR/raw/<YEAR>/` has no CSVs, the container first downloads that year's zip
 (public, CC0, ~400 MB for 2025) from the MBTA open data portal and unzips it there, writing a
 `SOURCE.json` with the URL and the portal's last-modified time; the manifest copies it. The
-item IDs per year (2020–2026) are in `ingest.py`. Files already on disk are used as they are.
+item IDs per year (2020–2026) are in `ingest.py`. On later runs it downloads the year again if
+the MBTA has re-published it (the portal's time no longer matches `SOURCE.json`) or if a
+finished year has fewer than 12 monthly CSVs. If the portal can't be reached, it uses the files
+on disk and logs a warning. CSVs added by hand (no `SOURCE.json`, like the sample) are used as
+they are.
 
 The MBTA re-publishes past years: the 2025 zip was replaced on 2026-10-15 with ~1% larger
 monthly files, renumbered trip ids, and a different time encoding (next section). Snapshots
@@ -48,10 +52,12 @@ made from the earlier copy can't be reproduced, because that copy is no longer o
 - Early buses are kept, since an early bus is a missed bus for a rider.
 
 ## Data versioning
-The snapshot ID is a hash of the raw files' SHA-256s, the settings and `CLEANING_VERSION`
-(in `clean.py`, bumped whenever a rule changes). The same inputs give the same ID, and a rerun
-with an existing ID does nothing. `$DATA_DIR/processed/LATEST` holds the newest ID for the
-model container to read and record.
+The snapshot ID is a hash of the raw files' SHA-256s, the settings, `CLEANING_VERSION` (in
+`clean.py`, bumped whenever a rule changes) and the SHA-256 of `clean.py` itself, so a rule
+edited without a version bump still gives a new ID. The same inputs give the same ID, and a
+rerun with an existing ID does nothing; a snapshot counts as existing only when both
+`manifest.json` and `stop_events.parquet` are there. `$DATA_DIR/processed/LATEST` holds the
+newest ID for the model container to read and record.
 
 ## Build & run
 From the repo root, build and run this service on its own:

@@ -2,7 +2,8 @@
 
 Each year is a public, CC0 zip on the MBTA open data portal (an ArcGIS item). We record the
 portal's "modified" time in SOURCE.json because the MBTA re-publishes past years: the 2025 zip
-was replaced on 2026-10-15 with slightly larger monthly files.
+was replaced on 2026-10-15 with slightly larger monthly files. Each run compares it with the
+portal and downloads again if the year was re-published.
 """
 import json
 import logging
@@ -44,11 +45,47 @@ def _download(url: str, dest: Path) -> None:
                 log.info("downloaded %d of %d MB", done >> 20, total >> 20)
 
 
+def _portal_modified(info: dict) -> str:
+    return datetime.fromtimestamp(info["modified"] / 1000, timezone.utc).isoformat(timespec="seconds")
+
+
+def _redownload_reason(raw_dir: Path, year: str, csvs: list[Path]) -> str | None:
+    """Why the CSVs already on disk can't be used as they are, or None if they can.
+
+    Only checked for files we downloaded (they have a SOURCE.json); CSVs added by hand, like
+    the committed sample, are used as they are.
+    """
+    source_path = raw_dir / "SOURCE.json"
+    if not source_path.exists():
+        return None
+    # a finished year has 12 monthly files; fewer means some were deleted
+    if int(year) < datetime.now(timezone.utc).year and len(csvs) < 12:
+        return f"only {len(csvs)} of 12 monthly CSVs on disk"
+    try:
+        info = _fetch_json(ITEM_URL.format(item_id=ITEM_IDS[year]) + "?f=json")
+    except (OSError, ValueError, KeyError) as e:  # offline, or the portal changed its format
+        log.warning("could not check the portal for a newer %s copy (%s); using the files on disk",
+                    year, e)
+        return None
+    recorded = json.loads(source_path.read_text()).get("portal_modified")
+    if _portal_modified(info) != recorded:
+        return f"the MBTA re-published {year} on {_portal_modified(info)} (ours is from {recorded})"
+    return None
+
+
 def ensure_raw(raw_dir: Path, year: str) -> None:
-    """Make sure raw_dir has the year's CSVs, downloading and unzipping them if it has none."""
-    if any(raw_dir.rglob("*.csv")):
-        log.info("raw CSVs already in %s, skipping download", raw_dir)
-        return
+    """Make sure raw_dir has the year's CSVs, downloading and unzipping them if needed.
+
+    Downloads when there are none, and replaces the files on disk when some monthly files are
+    missing or the MBTA has re-published the year since we downloaded it.
+    """
+    csvs = sorted(raw_dir.rglob("*.csv"))
+    if csvs:
+        reason = _redownload_reason(raw_dir, year, csvs)
+        if reason is None:
+            log.info("raw CSVs already in %s, skipping download", raw_dir)
+            return
+        log.warning("downloading %s again: %s", year, reason)
     if year not in ITEM_IDS:
         raise ValueError(f"no download source known for year {year}")
 
@@ -73,16 +110,18 @@ def ensure_raw(raw_dir: Path, year: str) -> None:
         "title": info.get("title"),
         "license": info.get("licenseInfo"),
         # when the MBTA last published this item, so a re-publish can be told apart
-        "portal_modified": datetime.fromtimestamp(info["modified"] / 1000, timezone.utc)
-                                   .isoformat(timespec="seconds"),
+        "portal_modified": _portal_modified(info),
         "downloaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     (partial / "SOURCE.json").write_text(json.dumps(source, indent=2) + "\n")
 
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    for item in partial.iterdir():
-        item.rename(raw_dir / item.name)
-    partial.rmdir()
+    # swap the new copy in only now; an older copy is moved aside first and removed after
+    old = raw_dir.with_name(raw_dir.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)
+    if raw_dir.exists():
+        raw_dir.rename(old)
+    partial.rename(raw_dir)
+    shutil.rmtree(old, ignore_errors=True)
     log.info("unzipped %d CSVs into %s", len(list(raw_dir.rglob("*.csv"))), raw_dir)
 
 
