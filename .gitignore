@@ -13,7 +13,11 @@ wandb/
 secrets/
 
 # data/artifacts
-/data/
+# the data itself is stored in the bucket by DVC; only its small pointer files are committed
+/data/**
+!/data/**/
+!/data/**/*.dvc
+!/data/**/.gitignore
 *.csv
 *.parquet
 *.pkl

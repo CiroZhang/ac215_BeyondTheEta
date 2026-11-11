@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import clean
 from .clean import CLEANING_VERSION, add_times, apply_rules, normalize_route, read_month
 from .ingest import ensure_raw, read_source
 from .snapshot import (file_sha256, make_snapshot_id, mark_latest, snapshot_exists,
@@ -40,7 +41,8 @@ def main() -> None:
     sources = [{"file": str(p.relative_to(raw_dir)), "bytes": p.stat().st_size,
                 "sha256": file_sha256(p)} for p in csvs]
     settings = {"routes": routes, "year": year}
-    snapshot_id = make_snapshot_id(sources, settings, CLEANING_VERSION)
+    code_sha256 = file_sha256(Path(clean.__file__))  # the cleaning rules as they are in the code
+    snapshot_id = make_snapshot_id(sources, settings, CLEANING_VERSION, code_sha256)
 
     if snapshot_exists(processed_dir, snapshot_id):
         log.info("snapshot %s already exists, nothing to do", snapshot_id)
@@ -58,6 +60,7 @@ def main() -> None:
     manifest = {
         "snapshot_id": snapshot_id,
         "cleaning_version": CLEANING_VERSION,
+        "cleaning_code_sha256": code_sha256,
         "settings": settings,
         "source": read_source(raw_dir),
         "sources": sources,

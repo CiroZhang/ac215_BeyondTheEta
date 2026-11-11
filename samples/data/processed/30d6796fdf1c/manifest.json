@@ -1,6 +1,7 @@
 {
-  "snapshot_id": "fdeb890e2985",
+  "snapshot_id": "30d6796fdf1c",
   "cleaning_version": 2,
+  "cleaning_code_sha256": "1f545353d01e6c1d6faded3058314568ac10509a5d5fe06d2bf83e9edda2fd9e",
   "settings": {
     "routes": [
       "1",
@@ -52,7 +53,7 @@
       "trips_with_no_actual": 0
     }
   },
-  "created_at": "2026-10-15T22:11:40+00:00",
+  "created_at": "2026-11-11T04:54:47+00:00",
   "columns": [
     "service_date",
     "direction_id",
