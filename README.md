@@ -254,12 +254,12 @@ gcloud run services logs read rag --region us-east4 --limit 50
 `src/pipeline/pipeline.py` submits a Vertex AI pipeline that runs two of our containers as serverless jobs:
 **data** (download + clean → snapshot), then **model-training** (runs `baseline.ipynb`: trains, evaluates against
 the baselines, saves the models and logs the run to W&B). The steps share files through `gs://beyond-the-eta-ml`.
-One-time setup and details: [`src/pipeline/README.md`](src/pipeline/README.md). From the repo root:
+The W&B key is read from Secret Manager (`wandb-api-key`) at run time, so it never enters the job
+definition. One-time setup and details: [`src/pipeline/README.md`](src/pipeline/README.md). From the repo root:
 ```bash
 gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v1
 gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v1
 gcloud auth application-default login   # once
-export WANDB_API_KEY=<key>              # optional; without it the run isn't tracked
 uv run src/pipeline/pipeline.py         # prints a link to the run
 ```
 Results: the run graph and step logs in Vertex AI → Pipelines (`docs/ms3/vertexpipeline.png`); the snapshot,

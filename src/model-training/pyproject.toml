@@ -7,6 +7,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "google-cloud-secret-manager>=2.20",  # reads the W&B key on Vertex AI
     "ipykernel>=7.4.0",
     "nbconvert>=7.16",
     "pandas>=3.0.6",

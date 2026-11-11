@@ -13,7 +13,14 @@ There is no pipeline container: `pipeline.py` runs on your laptop and submits th
 ```bash
 gcloud services enable aiplatform.googleapis.com
 gcloud storage buckets create gs://beyond-the-eta-ml --location=us-central1
+# W&B key in Secret Manager, readable by the account pipeline runs use (the project's default compute account)
+gcloud services enable secretmanager.googleapis.com
+printf '%s' "<W&B key>" | gcloud secrets create wandb-api-key --data-file=-
+gcloud secrets add-iam-policy-binding wandb-api-key --role=roles/secretmanager.secretAccessor \
+  --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
 ```
+The pipeline passes only the secret's name; the training notebook reads the key at run time, so the key never
+appears in the job definition on Vertex AI. To replace the key: `printf '%s' "<new key>" | gcloud secrets versions add wandb-api-key --data-file=-`.
 
 ## Run (from the repo root)
 Rebuild an image whenever its code changes:
@@ -24,7 +31,6 @@ gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.
 Then submit:
 ```bash
 gcloud auth application-default login   # once
-export WANDB_API_KEY=<key>              # optional; without it the run isn't tracked
 uv run src/pipeline/pipeline.py         # prints a link to the run
 ```
 
