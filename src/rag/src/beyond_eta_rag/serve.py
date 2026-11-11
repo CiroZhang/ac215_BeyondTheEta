@@ -27,3 +27,8 @@ def main():
 
     print("RAG search running on port 8001", flush=True)
     HTTPServer(("0.0.0.0", 8001), Handler).serve_forever()
+
+
+# Cloud Run starts only the search server: uv run python -m beyond_eta_rag.serve
+if __name__ == "__main__":
+    main()
