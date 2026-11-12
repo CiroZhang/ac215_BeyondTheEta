@@ -11,6 +11,7 @@ dependencies = [
     "nbconvert>=7.16",
     "pandas>=3.0.6",
     "pyarrow>=26.0.0",
+    "quantile-forest>=1.5.0",
     "scikit-learn==1.9.1",  # keep in step with model-deploy, which loads the saved weights
 ]
 

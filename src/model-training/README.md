@@ -7,6 +7,11 @@ The trained models are served by [`../model-deploy`](../model-deploy/README.md).
 | File | What it is |
 |---|---|
 | `baseline.ipynb` | Training and validation: data split, baselines, MLP and random forest, point and range results, saving the models |
+| `improvements.ipynb` | Next iteration: checks the random-by-day split for leakage, then adds hourly weather (Open-Meteo) and live features (this bus's progress, the previous bus, the route's last hour). Writes `logs/improvements_log.txt` and `data/models/<snapshot>/improvements/metrics.json`; the served model is unchanged |
+| `intervals.ipynb` | Adaptive 80% range: quantile regression forest with conformal calibration, compared with the MLP and other ways of making a range, plus the checks behind each design choice. Writes `logs/intervals_log.txt` and `data/models/<snapshot>/intervals/metrics.json`; nothing is served |
+| `features.py` | Weather and live features shared by `improvements.ipynb` and `intervals.ipynb` |
+| `logs/improvements_log.txt` | Results of `improvements.ipynb` |
+| `logs/intervals_log.txt` | Results of `intervals.ipynb` |
 | `logs/training_log.txt` | Log of the run behind the served models: settings, MLP loss and validation R² per epoch, test results |
 | `Dockerfile` | Container that runs the notebook top to bottom |
 
