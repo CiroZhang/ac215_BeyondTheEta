@@ -391,6 +391,50 @@ close to their target but slightly narrow (77% vs. 80%), possibly because fall d
 summer months used to set the offsets. The MLP's validation R² (0.171) is higher than its test R² (0.121)
 because its validation rows are a random sample of Jan–Sep, not later months.
 
+### Next iteration: weather, live data, adaptive range (not served yet)
+
+Two more notebooks, sharing their features through `src/model-training/features.py`. Both use the split the TA
+suggested: 91 random days held out whole for testing (seed 0), so a test bus's own day is never in training.
+Results: [`logs/improvements_log.txt`](src/model-training/logs/improvements_log.txt) and
+[`logs/intervals_log.txt`](src/model-training/logs/intervals_log.txt).
+
+**Split check** (random forest, 4 folds): holding out random days, weeks or months gives the same MAE (4.01, 4.02,
+4.06), so random days don't leak through neighbouring days. Holding out Oct–Dec is worse (4.32) because fall runs
+later than the rest of the year, not because of leakage.
+
+**Weather and live data** ([`improvements.ipynb`](src/model-training/improvements.ipynb)), predicting 15 minutes
+before the bus is due:
+
+| Random forest features | MAE (min) | R² |
+| --- | --- | --- |
+| Base (as served) | 4.058 | 0.164 |
+| + hourly weather (Open-Meteo) | 4.075 | 0.169 |
+| + live data | 2.854 | 0.537 |
+| + weather + live data | 2.856 | 0.537 |
+
+Live data is what a rider's phone would know 15 minutes ahead: how late this bus was at the last stop it passed,
+the previous bus at this stop, and the route over the last hour. Every value comes from arrivals before that
+moment (checked in code). It cuts the error by 30%; weather adds nothing, because only heavy snow (0.2% of
+arrivals) clearly makes buses later, and the temperature pattern is the season. The gain fades with the
+horizon: MAE 2.18 at 5 minutes ahead, 3.59 at 30, 3.98 at 60, when few trips have started yet.
+
+**Adaptive 80% range** ([`intervals.ipynb`](src/model-training/intervals.ipynb)). The served range adds the same
+offsets to every prediction, so it covers 85% of buses whose trip has started and 74% of those whose trip
+hasn't. A quantile regression forest (100 trees, leaf ≥ 10, 20% of rows per tree; base + live features) reads
+the 10th, 50th and 90th percentile of the real delays in each bus's leaves, then a conformal shift set on 54
+separate calibration days makes the 80% hold. On the test days:
+
+| | MAE (min) | Covered | Width (min) | Started / not started covered |
+| --- | --- | --- | --- | --- |
+| Random forest + fixed offsets (served now) | 2.876 | 80.1% | 8.5 | 84.9% / 74.1% |
+| MLP + error model | 2.796 | 79.4% | 8.2 | 77.8% / 81.3% |
+| **Quantile forest** | **2.725** | **79.7%** | **8.6** | **80.3% / 78.8%** |
+
+Every group stays within 78.8–80.7% (trip status, time of day, weekday/weekend, route), and narrow ranges really
+are closer (narrowest fifth: 1.7 min error; widest: 4.6). Each design choice (leaf size, rows per tree, trees,
+range level, features, horizon) is checked against the alternatives in the notebook. To serve it, the
+model container needs `quantile-forest` and a live MBTA feed for the live features.
+
 **Model version served.** `src/model-deploy/weights/random_forest.joblib` (default) and `mlp.joblib`, trained on
 snapshot `ff5237b7d195`. The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled
 time, and gets predicted departure and arrival times with 80% ranges. See [`src/model-deploy/README.md`](src/model-deploy/README.md).
@@ -435,9 +479,11 @@ The page shows the reply, the ranked options and a map.
 
 - **Rating existing predictions.** The app shows only our own predictions. Next: log the MBTA's live
   predictions and score them against actual arrivals, the project's core goal.
-- **Model.** Modest gains over the historical average; ranges slightly under-cover. Next: train the MLP longer,
-  recalibrate ranges on recent months (by route and hour), add pre-trip features (weather, construction near the
-  route, recent reliability), and serve the pipeline's newest models instead of hand-copied weights.
+- **Model.** The served model only uses the stop and time, so its gains over the historical average are modest,
+  and its fixed range under-covers buses whose trip hasn't started. Live data and the adaptive range fix both
+  ([Next iteration](#next-iteration-weather-live-data-adaptive-range-not-served-yet)), but serving them needs a
+  live MBTA feed in the api. Also next: construction near the route as a feature, and serving the pipeline's
+  newest models instead of hand-copied weights.
 - **RAG.** No date filtering, and streets aren't mapped to bus routes yet.
 - **Scope.** Four routes and preset trips; real trip options will come from existing planners.
 - **Data freezing.** The manifest detects a changed source, but doesn't keep the old files.
