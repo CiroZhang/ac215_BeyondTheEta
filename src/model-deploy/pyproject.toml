@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.143.3",
     "pandas>=3.0.6",
+    "quantile-forest>=1.5.0",
     "scikit-learn==1.9.1",  # must match the version the weights were saved with
     "uvicorn[standard]>=0.54.0",
 ]

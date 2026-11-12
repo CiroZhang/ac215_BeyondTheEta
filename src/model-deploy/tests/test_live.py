@@ -1,0 +1,95 @@
+import pandas as pd
+import pytest
+
+from beyond_eta_model import live, predict as predict_module
+from beyond_eta_model.predict import predict
+
+TZ = "America/New_York"
+NOW = pd.Timestamp("2026-11-12T08:00", tz=TZ)
+# a trip with three stops; A and C are timepoints 1 and 2
+STOPS = [{"seq": 1, "stop_id": "A", "time": NOW - pd.Timedelta(minutes=10)},
+         {"seq": 2, "stop_id": "B", "time": NOW - pd.Timedelta(minutes=4)},
+         {"seq": 3, "stop_id": "C", "time": NOW + pd.Timedelta(minutes=10)}]
+ORDER = {"A": 1, "C": 2}
+
+
+def bus(seq, status, minutes_ago=0.5):
+    return {"current_stop_sequence": seq, "current_status": status,
+            "updated_at": (NOW - pd.Timedelta(minutes=minutes_ago)).isoformat()}
+
+
+def test_bus_at_a_stop_reads_its_delay_there():
+    # at B since 30 s ago, 4 min after B's scheduled time minus 30 s -> 3.5 min late
+    f = live.trip_features(STOPS, bus(2, "STOPPED_AT"), "C", ORDER, NOW)
+    assert f == {"live_trip_delay": pytest.approx(3.5), "live_trip_age_min": pytest.approx(0.5), "live_trip_stops_ago": 1}
+
+
+def test_bus_between_stops_uses_the_middle_of_the_two_scheduled_times():
+    # between B (-4 min) and C (+10 min): expected at +3 min, seen at -0.5 min -> 3.5 min early
+    f = live.trip_features(STOPS, bus(3, "IN_TRANSIT_TO"), "C", ORDER, NOW)
+    assert f["live_trip_delay"] == pytest.approx(-3.5)
+
+
+@pytest.mark.parametrize("vehicle", [None, bus(1, "STOPPED_AT"), bus(3, "STOPPED_AT")])
+def test_no_live_reading_when_not_out_waiting_at_the_start_or_already_past(vehicle):
+    assert live.trip_features(STOPS, vehicle, "C", ORDER, NOW) is None
+
+
+def test_weather_failure_gives_none(monkeypatch):
+    monkeypatch.setattr(live, "get_json", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
+    assert live.weather_at(NOW) is None
+
+
+TRIP = {"route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-12T08:10"}
+
+
+def test_mbta_down_still_predicts_without_live_data(monkeypatch):
+    monkeypatch.setattr(live, "find_trip", lambda *a: (_ for _ in ()).throw(OSError("MBTA down")))
+    monkeypatch.setattr(live, "weather_at", lambda when: None)
+    [out] = predict([TRIP], now=NOW)
+    assert out["model"] == "live_forest" and out["departure"]["live"] is None
+    assert out["departure"]["minutes_ahead"] == 10
+    assert out["departure"]["forest"] == "no live data"  # a failed reading must not look like "trip not started"
+
+
+def test_live_reading_changes_the_prediction(monkeypatch):
+    monkeypatch.setattr(live, "weather_at", lambda when: None)
+    monkeypatch.setattr(live, "find_trip", lambda *a: "trip-1")
+    monkeypatch.setattr(live, "trip_state", lambda *a: ("stops", "bus"))
+    preds = {}
+    for late in (0.0, 15.0):
+        monkeypatch.setattr(live, "trip_features", lambda *a, late=late: {
+            "live_trip_delay": late, "live_trip_age_min": 1.0, "live_trip_stops_ago": 2})
+        [out] = predict([TRIP], now=NOW)
+        assert out["departure"]["live"]["bus_delay_min"] == late
+        preds[late] = out["departure"]["delay_min"]
+    assert preds[15.0] > preds[0.0] + 5  # a bus 15 min late now is predicted much later
+
+
+def test_confirmed_not_started_uses_the_live_forest(monkeypatch):
+    monkeypatch.setattr(live, "weather_at", lambda when: None)
+    monkeypatch.setattr(live, "find_trip", lambda *a: "trip-1")
+    monkeypatch.setattr(live, "trip_state", lambda *a: ([{"seq": 1, "stop_id": "X", "time": NOW + pd.Timedelta(minutes=3)}], None))
+    [out] = predict([TRIP], now=NOW)
+    assert out["departure"]["live_status"] == "not started" and out["departure"]["forest"] == "15 min ahead"
+
+
+def test_not_started_rules():
+    assert live.not_started(STOPS, bus(1, "STOPPED_AT"), NOW)
+    assert not live.not_started(STOPS, bus(2, "STOPPED_AT"), NOW)
+    assert not live.not_started(STOPS, None, NOW)  # first stop was due 10 min ago, but no bus: unknown, not "not started"
+
+
+def test_far_ahead_uses_no_live_data(monkeypatch):
+    monkeypatch.setattr(live, "find_trip", lambda *a: pytest.fail("should not call MBTA days ahead"))
+    monkeypatch.setattr(live, "weather_at", lambda when: None)
+    [out] = predict([{**TRIP, "scheduled": "2026-11-16T08:10"}], now=NOW)
+    assert out["departure"]["live"] is None
+    assert out["departure"]["forest"] == "no live data"
+
+
+@pytest.mark.parametrize("minutes, forest", [(1, "5"), (5, "5"), (6, "15"), (15, "15"), (16, "30"), (30, "30"),
+                                             (31, "none"), (5000, "none")])
+def test_nearest_forest(minutes, forest):
+    meta = predict_module.load_live()[0]
+    assert predict_module.pick_forest(minutes, meta) == forest

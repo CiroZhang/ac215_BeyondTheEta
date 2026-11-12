@@ -1,37 +1,88 @@
 # Model Deploy
 
-Serves the trained models: how late a bus will be, with an 80% range, for MBTA routes 1, 66, 70 and 86. The models
-are trained in [`../model-training`](../model-training/README.md).
+Serves the bus-delay models: when a bus will reach a stop, with an 80% range, for MBTA routes 1, 66, 70 and 86. By default
+it uses **live data**: how late the bus is right now (MBTA V3 API), with one quantile forest per horizon. It also returns the
+weather forecast for that hour (Open-Meteo). The models are trained in [`../model-training`](../model-training/README.md)
+(`live_model.ipynb`).
 
 ## Where everything is
 | File | What it is |
 |---|---|
-| `src/beyond_eta_model/predict.py` | Prediction logic: turns a trip into model inputs and returns times and ranges |
 | `src/beyond_eta_model/serve.py` | The API (FastAPI): `POST /predict`, `GET /health` |
-| `weights/` | Saved models (`random_forest.joblib`, `mlp.joblib`), range offsets (`ranges.json`) and lookup tables built from the 2025 data (`stop_lookup.json`, `ride_times.json`) |
-| `tests/` | Prediction and API tests |
+| `src/beyond_eta_model/predict.py` | Turns a trip into model inputs, picks the forest, returns times and ranges |
+| `src/beyond_eta_model/live.py` | Live inputs: finds today's MBTA trip and where its bus is now; weather forecast |
+| `weights/live_forest_{5,15,30,none}.joblib` | The four served forests, about 90 MB each. **Not in git** (see [Weights](#weights)) |
+| `weights/live_forest.json` | Their settings: feature order, conformal shift per forest, the horizon rule |
+| `weights/random_forest.joblib`, `mlp.joblib`, `ranges.json` | The Milestone 2 models (no live data, one fixed range), still available with `?model=` |
+| `weights/stop_lookup.json`, `ride_times.json` | Stop details and usual ride times, built from the 2025 data |
+| `tests/` | Prediction, API and live-data tests (no internet needed: MBTA and weather are faked) |
+| `.gcloudignore` | Makes Cloud Build upload `weights/` even though git ignores the forests |
 | `Dockerfile` | Container that runs the API on port 8001 |
 
-## Update the weights
-Run [`../model-training/baseline.ipynb`](../model-training/README.md); it writes the models to `data/models/<snapshot>/`.
-Copy them into `weights/` to serve them. The saved models need the same scikit-learn version as training (pinned
-to 1.9.1 in both services).
+## How a prediction is made
+For each stop of a trip (where you get on, where you get off):
+
+1. **Minutes ahead** = the bus's scheduled time at that stop minus now.
+2. **Live reading** (only up to 30 min ahead, and only today): the service finds the MBTA trip scheduled at your stop at that
+   time, finds its bus, and works out three inputs, as in training:
+   - `live_trip_delay`: how late the bus is now (its last update minus the scheduled time where it is);
+   - `live_trip_age_min`: how old that reading is;
+   - `live_trip_stops_ago`: how many timepoints the bus still has to pass before your stop.
+3. **Which forest:** the next horizon up: ≤ 5 min → 5-min forest, ≤ 15 → 15, ≤ 30 → 30. Beyond 30 min, or when no reading
+   could be made, the forest without live data. A live forest is also used when MBTA confirms the trip has not started yet
+   (no bus on it and its first stop still ahead); a failed reading is never treated as "not started".
+4. **Prediction and range:** the forest's 100 trees each give one real past delay of a similar bus; the median is the
+   prediction and the 10th to 90th percentile, shifted by the calibrated amount in `live_forest.json`, the 80% range.
+
+Why these choices (test-day scores, the 60-min forest that is trained but not served, why the next horizon up):
+`../model-training/live_model.ipynb` and `logs/live_model_log.txt`.
+
+| Forest | Used when | MAE (min) | Inside 80% range | Width (min) |
+|---|---|---|---|---|
+| 5 min | ≤ 5 min ahead | 2.07 | 79.6% | 6.5 |
+| 15 min | 6–15 min | 2.72 | 79.0% | 8.5 |
+| 30 min | 16–30 min | 3.46 | 78.6% | 10.8 |
+| No live data | > 30 min, another day, or no reading | 3.88 | 78.8% | 12.2 |
+
+The Milestone 2 random forest scores 4.06 on the same 91 test days. If MBTA or the weather service is slow or down, the
+prediction still comes back (without live data, or with `"weather": null`) and the problem is logged.
+
+## Weights
+The four forests are too big for GitHub, so git ignores them. Get them one of two ways, into `weights/`:
+
+- **From the project bucket** (once Ciro has uploaded them):
+  ```bash
+  gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
+  ```
+  To upload them (Ciro, from the repo root): `gcloud storage cp src/model-deploy/weights/live_forest_*.joblib gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/`
+- **Train them again** (about 15 minutes, needs the data: `dvc pull`): run `../model-training/live_model.ipynb`, then copy
+  `data/models/ff5237b7d195/live_model/live_forest_{5,15,30,none}.joblib` and `live_forest.json` into `weights/`.
+
+`live_forest.json` is in git and must come from the same run as the `.joblib` files. The saved models need the same
+scikit-learn version as training (pinned to 1.9.1 in both services) and `quantile-forest` 1.5.
+
+## Settings
+| Variable | Default | What it does |
+|---|---|---|
+| `MBTA_API_KEY` | none | MBTA V3 key. Without one MBTA allows 20 requests a minute, which a few riders use up; with one, 1,000. Free at https://api-v3.mbta.com |
+| `WEIGHTS_DIR` | `weights/` | Where the models are |
 
 ## Run locally / tests
 From this folder:
 ```bash
 uv sync
 uv run beyond-eta-model   # API on localhost:8001
-uv run pytest
+uv run pytest             # 28 tests
 ```
 
 ## Start the container
 From the repo root:
 ```bash
 docker build -t beyond-eta-model src/model-deploy
-docker run -d --name beyond-eta-model -p 8001:8001 beyond-eta-model   # stop: docker rm -f beyond-eta-model
+docker run -d --name beyond-eta-model -p 8001:8001 -e MBTA_API_KEY=<key> beyond-eta-model   # stop: docker rm -f beyond-eta-model
 ```
-Or with the whole pipeline: `docker compose up --build model`.
+Or with the whole pipeline: `docker compose up --build model`. The image is about 1.5 GB and the service uses about 1.5 GB of
+memory once the forests are loaded (it loads them at startup, about 3 s).
 
 ## Send a request
 ```bash
@@ -40,18 +91,32 @@ curl -X POST localhost:8001/predict -H "Content-Type: application/json" \
 ```
 - `route`: "1", "66", "70" or "86"
 - `start_id`: MBTA stop where you get on; `stop_id`: where you get off (timepoint stops only; each direction has its own stop IDs)
-- `scheduled`: the bus's timetable time at `start_id` (Boston time if no offset)
-- Several trips at once: send a list `[{...}, {...}]`. MLP instead of random forest: `/predict?model=mlp`.
+- `scheduled`: the bus's timetable time at `start_id` (Boston time if no offset). Live data is used only when this is today
+  and within 30 minutes.
+- Several trips at once: send a list `[{...}, {...}]`. Milestone 2 models: `/predict?model=random_forest` or `?model=mlp`.
 - Interactive docs: http://localhost:8001/docs
 
-Response (one entry per trip):
+Response (one entry per trip). This is a real answer from today, for a route 1 bus that MBTA showed 3.9 min late, 9 min
+before it was due at stop 102:
 ```json
-[{"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-10-20T08:15",
-  "direction_id": "Inbound", "model": "random_forest",
-  "departure": {"stop_id": "110", "scheduled": "2026-10-20T08:15-04:00", "predicted": "2026-10-20T08:16-04:00",
-                "range": ["2026-10-20T08:10-04:00", "2026-10-20T08:23-04:00"], "delay_min": 1.2},
-  "arrival":   {"stop_id": "187", "scheduled": "2026-10-20T08:37-04:00", "predicted": "2026-10-20T08:41-04:00",
-                "range": ["2026-10-20T08:35-04:00", "2026-10-20T08:48-04:00"], "delay_min": 4.1}}]
+[{"route": "1", "start_id": "102", "stop_id": "108", "scheduled": "2026-11-12T17:59",
+  "direction_id": "Outbound", "model": "live_forest",
+  "departure": {"stop_id": "102", "scheduled": "2026-11-12T17:59-05:00", "predicted": "2026-11-12T18:02-05:00",
+                "range": ["2026-11-12T17:57-05:00", "2026-11-12T18:05-05:00"], "delay_min": 3.3,
+                "minutes_ahead": 9, "forest": "15 min ahead", "live_status": "reading",
+                "live": {"bus_delay_min": 3.9, "reading_age_min": 0.1, "timepoints_away": 2}},
+  "arrival":   {"stop_id": "108", "scheduled": "2026-11-12T18:05-05:00", "predicted": "2026-11-12T18:07-05:00",
+                "range": ["2026-11-12T18:00-05:00", "2026-11-12T18:15-05:00"], "delay_min": 2.1,
+                "minutes_ahead": 15, "forest": "30 min ahead", "live_status": "reading",
+                "live": {"bus_delay_min": 3.9, "reading_age_min": 0.1, "timepoints_away": 3}},
+  "weather": {"hour": "2026-11-12T17:00", "temperature_c": 9.2, "precipitation_mm": 0.0, "snowfall_cm": 0.0,
+              "heavy_snow": false}}]
 ```
 `departure` is when the bus reaches your stop, `arrival` when it reaches your destination; `range` covers 80% of buses.
-A bad stop or a route that does not go between the two stops returns HTTP 400 with the valid stops.
+`minutes_ahead` is rounded for display; the forest is picked from the exact value (the arrival above was just over 15 min
+ahead, so the 30-min forest answered).
+`live_status` is `reading` (live data used), `not started` (MBTA confirms the trip has not begun) or `unknown` (no reading:
+too far ahead, another day, or MBTA unavailable; the forest without live data answers). `heavy_snow` is true above 0.5 cm/h,
+when buses ran about twice as late in 2025; the model does not use weather. A bad stop or a route that does not go between
+the two stops returns HTTP 400 with the valid stops. The fields the api reads (`predicted`, `range`) are unchanged from
+Milestone 2.

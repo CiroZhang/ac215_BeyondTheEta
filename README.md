@@ -55,6 +55,10 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 - **API:** Gemini through Vertex AI (no API key); model and rag addresses come from settings (`MODEL_URL`,
   `RAG_URL`); late-night trips handled; tests for `/chat`, route building, scoring, Gemini and rag calls.
 - **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
+- **Model (built and tested, not deployed yet):** live data and an adaptive 80% range. Four quantile forests (5, 15
+  and 30 min ahead, and one without live data) use how late the bus is right now (MBTA live API) and return the
+  weather forecast. Average error 2.07–3.46 min vs 4.06 for the deployed model. Training: `src/model-training/live_model.ipynb`;
+  serving and tests: `src/model-deploy`; how to deploy: [Deploying the live model](#deploying-the-live-model).
 
 ## Architecture
 
@@ -229,6 +233,38 @@ Our Harvard project does not allow `--no-invoker-iam-check`, so services are mad
 RAG=$(gcloud run services describe rag --region us-east4 --format='value(status.url)')
 gcloud run services update api --region us-east4 --update-env-vars RAG_URL=$RAG
 ```
+
+### Deploying the live model
+The `model` service above (`model:v1`) is the Milestone 2 random forest. The live model is ready in `src/model-deploy`
+(details: [`src/model-deploy/README.md`](src/model-deploy/README.md)); to deploy it, from the repo root:
+
+1. **Get the forests** into `src/model-deploy/weights/` (about 90 MB each, so not in git):
+   ```bash
+   gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
+   ```
+   (Ciro uploads them there; or run `src/model-training/live_model.ipynb` and copy them from `data/models/ff5237b7d195/live_model/`.)
+2. **MBTA API key** (once; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests a minute). Keep it
+   in Secret Manager and let the services' account read it:
+   ```bash
+   printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
+   gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
+     --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
+   ```
+3. **Build and deploy** with more memory (the forests use about 1.5 GB):
+   ```bash
+   gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2
+   gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated --set-secrets MBTA_API_KEY=mbta-api-key:latest
+   ```
+   `src/model-deploy/.gcloudignore` makes Cloud Build upload the forests even though git ignores them.
+4. **Check** that the answer says `"model": "live_forest"`:
+   ```bash
+   curl -X POST https://model-229039346162.us-east4.run.app/predict -H "Content-Type: application/json" -d '{"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-11-16T08:15"}'
+   ```
+   To go back: `gcloud run deploy model --image .../model:v1 --memory 1Gi` (the rest as above, without `--set-secrets`).
+
+The api needs no change: it reads the same fields (`predicted`, `range`) from the same address, and gets the new
+ranges at once. It does not get live data yet, though: live data is used only for a bus due today within 30 minutes,
+and the api asks about next Monday's schedule (`next_monday()` in `src/api/src/beyond_eta_api/reliability.py`).
 
 **Use the API directly:**
 ```bash
@@ -435,9 +471,34 @@ are closer (narrowest fifth: 1.7 min error; widest: 4.6). Each design choice (le
 range level, features, horizon) is checked against the alternatives in the notebook. To serve it, the
 model container needs `quantile-forest` and a live MBTA feed for the live features.
 
-**Model version served.** `src/model-deploy/weights/random_forest.joblib` (default) and `mlp.joblib`, trained on
-snapshot `ff5237b7d195`. The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled
-time, and gets predicted departure and arrival times with 80% ranges. See [`src/model-deploy/README.md`](src/model-deploy/README.md).
+### Live model for serving
+[`live_model.ipynb`](src/model-training/live_model.ipynb) builds what `src/model-deploy` serves. A rider can ask at
+any time, so there is one quantile forest per horizon, each with the base features plus this trip's live data (how late
+the bus is now, how old that reading is, how many timepoints it still has to pass). The previous-bus and route features
+are left out because the service keeps no log of the day's arrivals; that costs nothing (MAE 2.722 vs 2.725 at 15 min).
+Results on the same 91 test days ([`logs/live_model_log.txt`](src/model-training/logs/live_model_log.txt)):
+
+| Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
+| --- | --- | --- | --- | --- |
+| 5 min ahead | ≤ 5 min | 2.07 | 79.6% | 6.5 |
+| 15 min ahead | 6–15 min | 2.72 | 79.0% | 8.5 |
+| 30 min ahead | 16–30 min | 3.46 | 78.6% | 10.8 |
+| 60 min ahead | not served | 3.88 | 78.8% | 12.1 |
+| No live data | > 30 min, another day, no reading | 3.88 | 78.8% | 12.2 |
+| Deployed now (Milestone 2 random forest) | | 4.06 | | |
+
+- **Not served: the 60-min forest.** An hour ahead 1.8% of trips have started, so it is no better than no live data.
+- **Not chosen: one forest with "minutes ahead" as an input.** Trained on random horizons, it was worse at every horizon
+  (2.42 vs 2.07 at 5 min, 2.98 vs 2.72 at 15).
+- **Times in between use the next forest up.** Each forest learned what a reading's age means at its own horizon; the
+  forest below breaks coverage (5-min forest at 10 min ahead: 55% inside), the one above holds it (15-min forest: 79%).
+- **Weather is returned to riders, not used by the model**, with a heavy-snow flag (above 0.5 cm/h buses ran twice as late).
+
+**Model version served.** Deployed now: `src/model-deploy/weights/random_forest.joblib` and `mlp.joblib`
+(Milestone 2), trained on snapshot `ff5237b7d195`. In the repo, not deployed yet: the live forests
+(`live_forest_{5,15,30,none}.joblib`, same snapshot), the default once deployed ([Deploying the live model](#deploying-the-live-model)).
+The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled time, and gets predicted departure and
+arrival times with 80% ranges. See [`src/model-deploy/README.md`](src/model-deploy/README.md).
 
 **Training and serving are separate containers**, following the course template: `src/model-training` runs
 the notebook (`docker compose run --build --rm --no-deps model-training`, kept out of `docker compose up`
@@ -479,11 +540,10 @@ The page shows the reply, the ranked options and a map.
 
 - **Rating existing predictions.** The app shows only our own predictions. Next: log the MBTA's live
   predictions and score them against actual arrivals, the project's core goal.
-- **Model.** The served model only uses the stop and time, so its gains over the historical average are modest,
-  and its fixed range under-covers buses whose trip hasn't started. Live data and the adaptive range fix both
-  ([Next iteration](#next-iteration-weather-live-data-adaptive-range-not-served-yet)), but serving them needs a
-  live MBTA feed in the api. Also next: construction near the route as a feature, and serving the pipeline's
-  newest models instead of hand-copied weights.
+- **Model.** The live model is built and tested but not deployed yet (steps in [Deploying the live model](#deploying-the-live-model)).
+  It uses live data only for a bus due today within 30 minutes, and the api asks about next Monday's schedule, so the app
+  gets the new ranges but not live data until the api uses today's date. Next: log the day's arrivals to add the
+  previous-bus and route features, and serve the pipeline's newest models instead of hand-copied weights.
 - **RAG.** No date filtering, and streets aren't mapped to bus routes yet.
 - **Scope.** Four routes and preset trips; real trip options will come from existing planners.
 - **Data freezing.** The manifest detects a changed source, but doesn't keep the old files.

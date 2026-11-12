@@ -4,12 +4,13 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from .predict import load, load_model, predict
+from .predict import load, load_live, load_model, predict
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load weights once at startup so the first request is fast."""
+    load_live()
     for name in ("random_forest", "mlp"):
         load_model(name)
     for name in ("ranges.json", "stop_lookup.json", "ride_times.json"):
@@ -33,7 +34,7 @@ def health() -> dict:
 
 
 @app.post("/predict")
-def predict_trips(trips: Trip | list[Trip], model: Literal["random_forest", "mlp"] = "random_forest") -> list[dict]:
+def predict_trips(trips: Trip | list[Trip], model: Literal["live_forest", "random_forest", "mlp"] = "live_forest") -> list[dict]:
     batch = trips if isinstance(trips, list) else [trips]
     try:
         return predict([t.model_dump() for t in batch], model)

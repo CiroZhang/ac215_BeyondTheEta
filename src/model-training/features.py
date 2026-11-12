@@ -52,10 +52,12 @@ def add_weather(df: pd.DataFrame, data_dir: Path) -> pd.DataFrame:
     return df
 
 
-def live_features(df: pd.DataFrame, horizon_min: int) -> pd.DataFrame:
+def live_features(df: pd.DataFrame, horizon_min) -> pd.DataFrame:
     """Live features known horizon_min minutes before each bus is due at its stop (t_pred = scheduled - horizon).
-    Every value comes only from arrivals strictly before t_pred; the asserts at the end check it."""
-    t_pred = df["scheduled"] - pd.Timedelta(minutes=horizon_min)
+    horizon_min is one number for every bus, or one per row. Every value comes only from arrivals strictly before
+    t_pred; the asserts at the end check it."""
+    ahead = np.broadcast_to(np.asarray(horizon_min, dtype=float), len(df))
+    t_pred = df["scheduled"] - pd.to_timedelta(ahead, unit="min")
     a_ns = df["actual"].dt.as_unit("ns").astype("int64").to_numpy()
     t_ns = t_pred.dt.as_unit("ns").astype("int64").to_numpy()
     d = df["delay_min"].to_numpy()
