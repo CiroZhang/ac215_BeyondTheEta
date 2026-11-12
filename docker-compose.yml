@@ -11,6 +11,8 @@ services:
   model-training:
     build: ./src/model-training
     profiles: ["training"]
+    environment:
+      - WANDB_API_KEY  # from your shell; logs the run to W&B
     volumes:
       - ./data:/data
     depends_on:

@@ -368,6 +368,11 @@ fixed offsets around its prediction. On Oct–Dec:
 **Experiment log.** [`src/model-training/logs/training_log.txt`](src/model-training/logs/training_log.txt) has the settings, the MLP's
 loss and validation R² per epoch, and the results above.
 
+**Experiment tracking (MS3).** Each training run is also logged to Weights & Biases (project `beyond-the-eta`): settings,
+MLP loss and validation R² per epoch, the results tables and the saved models. Run it with
+`export WANDB_API_KEY=<key>` then `docker compose run --build --rm --no-deps model-training`; details in
+[`src/model-training/README.md`](src/model-training/README.md).
+
 **Reading the results.** The models beat every simple baseline, but modestly: the random forest's MAE is 2.5%
 lower than the historical mean's. Most bus delay is not explained by the stop and time alone. The ranges are
 close to their target but slightly narrow (77% vs. 80%), possibly because fall delays run higher than the
