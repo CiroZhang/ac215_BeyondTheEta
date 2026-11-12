@@ -12,6 +12,7 @@ from kfp import compiler, dsl
 
 IMAGES = "us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta"
 DATA_DIR = "/gcs/beyond-the-eta-ml/data"  # the bucket, which Vertex AI mounts like a local folder
+WANDB_SECRET = "projects/beyond-the-eta/secrets/wandb-api-key/versions/latest"  # W&B key in Secret Manager
 
 
 # 1. MBTA CSVs -> cleaned snapshot in the bucket (skipped if it already exists)
@@ -33,12 +34,12 @@ def pipeline():
     snapshot = data().set_env_variable("DATA_DIR", DATA_DIR)
     (train().after(snapshot)
      .set_env_variable("DATA_DIR", DATA_DIR)
-     .set_env_variable("WANDB_API_KEY", os.environ.get("WANDB_API_KEY", ""))  # from your shell
+     .set_env_variable("WANDB_SECRET", WANDB_SECRET)  # only the secret's name: the job definition never holds the key
      .set_cpu_limit("8").set_memory_limit("32G"))
 
 
 if __name__ == "__main__":
-    spec = os.path.join(tempfile.gettempdir(), "beyond-eta-pipeline.json")  # outside the repo: it holds the W&B key
+    spec = os.path.join(tempfile.gettempdir(), "beyond-eta-pipeline.json")  # compiled job definition (no secrets in it)
     compiler.Compiler().compile(pipeline, spec)
     aiplatform.init(project="beyond-the-eta", location="us-central1")
     aiplatform.PipelineJob(display_name="beyond-eta-training", template_path=spec,
