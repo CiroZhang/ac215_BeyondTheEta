@@ -86,7 +86,8 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 ```
 
 - **Start order:** `data` must finish successfully before `model` and `rag` start. `api` waits until `model`
-  passes its health check; if `rag` fails, `api` starts anyway and replies without construction notices.
+  and `rag` pass their health checks (on a first run `rag` takes up to ~10 min to index the reports); if `rag`
+  fails, `api` starts anyway and replies without construction notices.
 - **How containers talk:** Compose puts every service on one network, and they call each other by service
   name (for example, `api` calls `http://model:8001/predict` and `http://rag:8001/search`).
 - **How the page calls the API:** nginx serves `/app` (and `/`) and forwards `/chat` and `/health`
@@ -146,7 +147,12 @@ service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
-From the repo root:
+From the repo root, first get the model's four live forests (about 90 MB each, so not in git). This needs access
+to the `beyond-the-eta` Google Cloud project; without it, train them again ([`src/model-deploy/README.md`](src/model-deploy/README.md#weights)):
+```bash
+gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
+```
+Without them the `model` container stops at startup, so the `api` never starts. Then:
 ```bash
 docker compose up --build
 ```
@@ -188,7 +194,7 @@ A service only needs the address of what it calls, so they are deployed in this 
 
 | Service | Address | Calls | Settings |
 | --- | --- | --- | --- |
-| `model` | https://model-229039346162.us-east4.run.app | nothing | port 8001 |
+| `model` | https://model-229039346162.us-east4.run.app | MBTA (only for a bus due within 30 min), Open-Meteo weather | port 8001; 2 GiB memory for the live forests |
 | `rag` | https://rag-229039346162.us-east4.run.app | nothing | port 8001; search index built into the image |
 | `api` | https://api-229039346162.us-east4.run.app | model, MBTA, Gemini (Vertex AI), rag | port 8000, `GOOGLE_CLOUD_PROJECT`, `MODEL_URL`, `RAG_URL` |
 | `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat` and `/health`) | `API_UPSTREAM` |
@@ -211,7 +217,7 @@ gcloud artifacts repositories create beyond-the-eta --repository-format=docker -
 **Build** each image in Cloud Build, from the repo root. Building in the cloud gives the x86 images Cloud Run
 needs (Apple Silicon Macs build ARM images by default).
 ```bash
-gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1
+gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2  # get the forests first (see Deploying the live model)
 gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1  # downloads + indexes the reports
 gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1
 gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1
@@ -219,7 +225,7 @@ gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.de
 
 **Deploy**, in order:
 ```bash
-gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v1 --region us-east4 --port 8001 --memory 1Gi --max-instances 2 --allow-unauthenticated
+gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
 gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
 gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
 gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
@@ -235,16 +241,16 @@ gcloud run services update api --region us-east4 --update-env-vars RAG_URL=$RAG
 ```
 
 ### Deploying the live model
-The `model` service above (`model:v1`) is the Milestone 2 random forest. The live model is ready in `src/model-deploy`
-(details: [`src/model-deploy/README.md`](src/model-deploy/README.md)); to deploy it, from the repo root:
+Since Nov 12 the `model` service runs the live model (`model:v2`; details: [`src/model-deploy/README.md`](src/model-deploy/README.md)).
+To build and deploy it again, from the repo root:
 
 1. **Get the forests** into `src/model-deploy/weights/` (about 90 MB each, so not in git):
    ```bash
    gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
    ```
    (Ciro uploads them there; or run `src/model-training/live_model.ipynb` and copy them from `data/models/ff5237b7d195/live_model/`.)
-2. **MBTA API key** (once; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests a minute). Keep it
-   in Secret Manager and let the services' account read it:
+2. **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests a
+   minute). Keep it in Secret Manager and let the services' account read it:
    ```bash
    printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
    gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
@@ -253,18 +259,20 @@ The `model` service above (`model:v1`) is the Milestone 2 random forest. The liv
 3. **Build and deploy** with more memory (the forests use about 1.5 GB):
    ```bash
    gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2
-   gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated --set-secrets MBTA_API_KEY=mbta-api-key:latest
+   gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
    ```
+   Once the `mbta-api-key` secret exists, add `--set-secrets MBTA_API_KEY=mbta-api-key:latest` to the deploy line.
    `src/model-deploy/.gcloudignore` makes Cloud Build upload the forests even though git ignores them.
 4. **Check** that the answer says `"model": "live_forest"`:
    ```bash
    curl -X POST https://model-229039346162.us-east4.run.app/predict -H "Content-Type: application/json" -d '{"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-11-16T08:15"}'
    ```
-   To go back: `gcloud run deploy model --image .../model:v1 --memory 1Gi` (the rest as above, without `--set-secrets`).
+   To go back to the Milestone 2 model without rebuilding:
+   `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
 
 The api needs no change: it reads the same fields (`predicted`, `range`) from the same address, and gets the new
 ranges at once. It does not get live data yet, though: live data is used only for a bus due today within 30 minutes,
-and the api asks about next Monday's schedule (`next_monday()` in `src/api/src/beyond_eta_api/reliability.py`).
+and the api asks about next Monday's schedule (`monday()` in `src/api/src/beyond_eta_api/reliability.py`).
 
 **Use the API directly:**
 ```bash

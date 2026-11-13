@@ -20,7 +20,7 @@ Sample run: `samples/api/` has a request, the api's response, and the model, rag
 The route numbers sent to the page always come from step 2, never from Gemini's text. If Gemini can't be reached (no Google Cloud login, or an outage), the chat says so. Only SEC <-> Widener has routes so far. The api waits for the model and rag containers to be healthy.
 
 Known limits:
-- The model's 80% range is one fixed width for every route and hour, so every bus currently scores Medium.
+- On Cloud Run the services scale to zero when idle. The model takes about 30 s to start again (it loads the four forests), but the api waits only 10 s for it, so the first chat after idle can fail; sending it again works once the model is up. The api waits 5 s for rag, so a slow rag start leaves that reply without construction notices.
 - The last SEC-side Bus 66 (about 1:30 AM) ends at Harvard Sq @ Garden St, not the Upper Busway, but is still shown as going to the Upper Busway.
 - A failed MBTA/model request or a malformed clock time returned by Gemini still causes an API error. These cases do not produce substitute travel times.
 
@@ -44,8 +44,9 @@ That saves a login file at `~/.config/gcloud/application_default_credentials.jso
 | `RAG_URL` | `http://rag:8001` | Leo's rag; set to its Cloud Run address there |
 
 ## Build & run
-From the repo root, run the api with the containers it needs:
+From the repo root, get the model's forests first (not in git; without them the model container stops and the api never starts), then run the api with the containers it needs:
 ```bash
+gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
 docker compose up --build --no-deps model rag api
 ```
 Locally it reaches the model and rag containers by name, unless `MODEL_URL` / `RAG_URL` are set.
