@@ -33,7 +33,7 @@ Submitted on branch `milestone3`.
 | 4 | Production monitoring: what is monitored and how to reach logs and dashboards | [Monitoring](#monitoring): Cloud Logging per service, Cloud Run metrics (requests, latency, errors), uptime check on `/health` with an email alert | No screenshot required. Live logs: `gcloud run services logs read api --region us-east4 --limit 50`; dashboards: Cloud Run → service → Metrics / Logs; uptime check `frontend health` in Cloud Monitoring |
 | 5a | API exposing the model's predictions | api `POST /chat`, model `POST /predict`, rag `GET /search`: [Use the API directly](#use-the-api-directly) | [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png) |
 | 5b | API documentation: endpoints, input/output, example requests | [`src/api/README.md`](src/api/README.md), [`src/model-deploy/README.md`](src/model-deploy/README.md), [Use the API directly](#use-the-api-directly); interactive docs at https://api-229039346162.us-east4.run.app/docs | Live interactive docs (FastAPI, generated from `schemas.py`) at the `/docs` link |
-| 5c | API tests (unit / integration) | `src/api/tests/` (58 tests: `/chat`, routes, scoring, Gemini and rag calls, with fake outside services), plus `src/model-deploy/tests/` and `src/data/tests/`. Run `uv run pytest` in each folder; model-deploy needs the live forests in `weights/` first ([Run locally](#run-locally-docker-compose)) | `uv run pytest`: api 58 passed, data 25 passed; model-deploy passes once the forests are in `weights/` |
+| 5c | API tests (unit / integration) | `src/api/tests/` (63 tests: `/chat`, routes, scoring, Gemini and rag calls, the chat rate limit, with fake outside services), plus `src/model-deploy/tests/` and `src/data/tests/`. Run `uv run pytest` in each folder; model-deploy needs the live forests in `weights/` first ([Run locally](#run-locally-docker-compose)) | `uv run pytest`: api 63 passed, data 25 passed; model-deploy passes once the forests are in `weights/` |
 
 ### Deliverables and submission
 
@@ -65,6 +65,8 @@ Submitted on branch `milestone3`.
 - **API:** Gemini through Vertex AI (no API key); model and rag addresses come from settings (`MODEL_URL`,
   `RAG_URL`); late-night trips handled; tests for `/chat`, route building, scoring, Gemini and rag calls.
 - **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
+- **Cost controls (from the Nov 12 meeting):** `/chat` is rate-limited (20 a minute and 500 a day per api copy,
+  then `429` before any Gemini call), on top of `--max-instances 2` ([Cost controls](#cost-controls)).
 - **Model (deployed on Cloud Run since Nov 12, `model:v2`):** random held-out test days (checked for leakage), weather and live features, and an adaptive 80% range.
   The live model is four quantile forests (5, 15 and 30 min ahead, and one without live data) that use how late the
   bus is right now (MBTA live API) and return the weather forecast. Average error 2.07–3.88 min vs 4.06 for the
@@ -255,16 +257,16 @@ needs (Apple Silicon Macs build ARM images by default).
 ```bash
 gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2  # get the forests first (see Deploying the live model)
 gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1  # downloads + indexes the reports
-gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1
-gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1
+gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2
+gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2
 ```
 
 **Deploy**, in order:
 ```bash
 gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
 gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
-gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
-gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
+gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
+gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
 ```
 Our Harvard project does not allow `--no-invoker-iam-check`, so services are made public with
 `--allow-unauthenticated`.
@@ -330,6 +332,21 @@ service → Metrics, and its logs under Logs, or:
 gcloud run services logs read api --region us-east4 --limit 50
 gcloud run services logs read rag --region us-east4 --limit 50
 ```
+
+### Cost controls
+
+The services are public, so three limits keep an exposed endpoint from running up a large bill:
+- **Chat rate limit** (`src/api/src/beyond_eta_api/ratelimit.py`): each api copy answers at most 20 chats a minute
+  and 500 a day (Boston time), counting all callers together. Past that, `/chat` answers `429 Too Many Requests`
+  before calling Gemini, the MBTA or the model, and the page shows "try again in a minute". `/health` is not
+  limited, so the uptime check keeps working. Change the limits without rebuilding:
+  `gcloud run services update api --region us-east4 --update-env-vars CHAT_LIMIT_PER_MINUTE=10,CHAT_LIMIT_PER_DAY=300`.
+- **At most 2 copies** of each service (`--max-instances 2`), so the worst case is 40 chats a minute and 1,000 a day.
+- **Budget alert** on the project's billing account (Billing → Budgets & alerts), set by whoever has billing access.
+
+The limit is shared by all visitors because nginx forwards every visitor's chat from the same address. A limit per
+visitor would need nginx to pass the visitor's IP (`X-Forwarded-For`) and a shared counter across copies (e.g.
+Redis); that's a next step.
 
 ## ML pipeline (Vertex AI)
 

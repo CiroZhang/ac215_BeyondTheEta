@@ -189,6 +189,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text, history }),
       });
+      // 429: the api's chat limit is reached; show its message instead of the "can't reach" one.
+      if (res.status === 429) return say((await res.json()).detail, "bot");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       say(data.reply, "bot");
