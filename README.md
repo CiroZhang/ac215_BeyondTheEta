@@ -86,7 +86,8 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 ```
 
 - **Start order:** `data` must finish successfully before `model` and `rag` start. `api` waits until `model`
-  passes its health check; if `rag` fails, `api` starts anyway and replies without construction notices.
+  and `rag` pass their health checks (on a first run `rag` takes up to ~10 min to index the reports); if `rag`
+  fails, `api` starts anyway and replies without construction notices.
 - **How containers talk:** Compose puts every service on one network, and they call each other by service
   name (for example, `api` calls `http://model:8001/predict` and `http://rag:8001/search`).
 - **How the page calls the API:** nginx serves `/app` (and `/`) and forwards `/chat` and `/health`
@@ -146,7 +147,12 @@ service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
-From the repo root:
+From the repo root, first get the model's four live forests (about 90 MB each, so not in git). This needs access
+to the `beyond-the-eta` Google Cloud project; without it, train them again ([`src/model-deploy/README.md`](src/model-deploy/README.md#weights)):
+```bash
+gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
+```
+Without them the `model` container stops at startup, so the `api` never starts. Then:
 ```bash
 docker compose up --build
 ```
