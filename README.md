@@ -38,8 +38,7 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 | --- | --- |
 | Experiment tracking (W&B) + screenshot | [Model](#model-methodology-and-experiments) → Experiment tracking; `docs/ms3/wandb_run.png` |
 | Serverless training on Vertex AI | the training step of the [ML pipeline](#ml-pipeline-vertex-ai) runs as a serverless Vertex AI job (8 vCPU, 32 GB; no GPU needed) |
-| Automated ML pipeline (preprocessing → training + evaluation) | [ML pipeline](#ml-pipeline-vertex-ai), `src/pipeline/`; screenshot `docs/ms3/vertexpipeline.png` |
-| Serverless deployment + how to redeploy | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run): model, rag, api and frontend on Cloud Run |
+| Automated ML pipeline (preprocessing → training + evaluation) | [ML pipeline](#ml-pipeline-vertex-ai), `src/pipeline/`; screenshot `docs/ms3/vertexpipeline.png` || Serverless deployment + how to redeploy | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run): model, rag, api and frontend on Cloud Run |
 | Production monitoring | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) → Monitoring (logs, metrics, uptime check, alerts) |
 | Working API: endpoints, input/output, example calls | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) → Use the API directly; [`src/api/README.md`](src/api/README.md) |
 | Tests | `uv run pytest` in `src/api`, `src/model-deploy` and `src/data` |
@@ -52,12 +51,16 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 - **Monitoring:** an uptime check on `/health` with email alerts; per-service metrics and logs in Cloud Run.
 - **Experiment tracking:** every training run logs to W&B (project `beyond-the-eta`).
 - **Vertex AI pipeline:** `src/pipeline/` runs the data and model-training containers as serverless jobs, in order.
+- **Data versioning (from the Milestone 2 feedback):** a changed raw file, an MBTA re-publish, a missing month or a change to the cleaning code
+  always gives a new snapshot (the ID now also hashes `clean.py`). The raw MBTA files and all snapshots are
+  stored with DVC in `gs://beyond-the-eta-ml/dvc`, so `dvc pull` restores the exact data for any commit. The
+  data image was rebuilt with these changes for the pipeline.
 - **API:** Gemini through Vertex AI (no API key); model and rag addresses come from settings (`MODEL_URL`,
   `RAG_URL`); late-night trips handled; tests for `/chat`, route building, scoring, Gemini and rag calls.
 - **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
-- **Model (built and tested, not deployed yet):** live data and an adaptive 80% range. Four quantile forests (5, 15
-  and 30 min ahead, and one without live data) use how late the bus is right now (MBTA live API) and return the
-  weather forecast. Average error 2.07–3.46 min vs 4.06 for the deployed model. Training: `src/model-training/live_model.ipynb`;
+- **Model (deployed on Cloud Run since Nov 12, `model:v2`):** live data and an adaptive 80% range. Four quantile
+  forests (5, 15 and 30 min ahead, and one without live data) use how late the bus is right now (MBTA live API) and
+  return the weather forecast. Average error 2.07–3.46 min vs 4.06 for the Milestone 2 model. Training: `src/model-training/live_model.ipynb`;
   serving and tests: `src/model-deploy`; how to deploy: [Deploying the live model](#deploying-the-live-model).
 
 ## Architecture
@@ -493,7 +496,7 @@ Results on the same 91 test days ([`logs/live_model_log.txt`](src/model-training
 | 30 min ahead | 16–30 min | 3.46 | 78.6% | 10.8 |
 | 60 min ahead | not served | 3.88 | 78.8% | 12.1 |
 | No live data | > 30 min, another day, no reading | 3.88 | 78.8% | 12.2 |
-| Deployed now (Milestone 2 random forest) | | 4.06 | | |
+| Milestone 2 random forest (served until Nov 12) | | 4.06 | | |
 
 - **Not served: the 60-min forest.** An hour ahead 1.8% of trips have started, so it is no better than no live data.
 - **Not chosen: one forest with "minutes ahead" as an input.** Trained on random horizons, it was worse at every horizon
@@ -502,9 +505,9 @@ Results on the same 91 test days ([`logs/live_model_log.txt`](src/model-training
   forest below breaks coverage (5-min forest at 10 min ahead: 55% inside), the one above holds it (15-min forest: 79%).
 - **Weather is returned to riders, not used by the model**, with a heavy-snow flag (above 0.5 cm/h buses ran twice as late).
 
-**Model version served.** Deployed now: `src/model-deploy/weights/random_forest.joblib` and `mlp.joblib`
-(Milestone 2), trained on snapshot `ff5237b7d195`. In the repo, not deployed yet: the live forests
-(`live_forest_{5,15,30,none}.joblib`, same snapshot), the default once deployed ([Deploying the live model](#deploying-the-live-model)).
+**Model version served.** Deployed since Nov 12 (`model:v2`): the live forests (`live_forest_{5,15,30,none}.joblib`),
+trained on snapshot `ff5237b7d195`, the default model. The Milestone 2 `random_forest.joblib` and `mlp.joblib` (same
+snapshot) are still served with `?model=random_forest` or `?model=mlp` ([Deploying the live model](#deploying-the-live-model)).
 The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled time, and gets predicted departure and
 arrival times with 80% ranges. See [`src/model-deploy/README.md`](src/model-deploy/README.md).
 
@@ -548,7 +551,7 @@ The page shows the reply, the ranked options and a map.
 
 - **Rating existing predictions.** The app shows only our own predictions. Next: log the MBTA's live
   predictions and score them against actual arrivals, the project's core goal.
-- **Model.** The live model is built and tested but not deployed yet (steps in [Deploying the live model](#deploying-the-live-model)).
+- **Model.** The live model is deployed (since Nov 12; [Deploying the live model](#deploying-the-live-model)).
   It uses live data only for a bus due today within 30 minutes, and the api asks about next Monday's schedule, so the app
   gets the new ranges but not live data until the api uses today's date. Next: log the day's arrivals to add the
   previous-bus and route features, and serve the pipeline's newest models instead of hand-copied weights.
