@@ -19,22 +19,30 @@ TZ = "America/New_York"
 log = logging.getLogger(__name__)
 
 
+# Reads a JSON file from weights/ (stop details, ride times, ranges, live-forest settings) and keeps it in memory.
+# Every prediction uses these; serve.py loads them once at startup so requests don't read the disk.
 @cache
 def load(name: str) -> dict:
     return json.loads((WEIGHTS / name).read_text())
 
 
+# Loads one saved model (.joblib) from weights/, which is built into the Docker image, and keeps it in memory.
+# Used for the 4 live forests and the Milestone 2 models; the forests are ~90 MB each, hence 2 GiB on Cloud Run.
 @cache
 def load_model(name: str):
     return joblib.load(WEIGHTS / f"{name}.joblib")
 
 
+# Loads live_forest.json and the 4 forests it names (5, 15, 30 min and "none").
+# The default model: serve.py calls it at startup, and predict() / live_forest_predict() use it for every request.
 def load_live() -> tuple[dict, dict]:
     """The live forests (live_model.ipynb): settings, and one forest per horizon plus 'none' (no live data)."""
     meta = load("live_forest.json")
     return meta, {name: load_model(f"live_forest_{name}") for name in meta["shift"]}
 
 
+# Chooses which forest answers from how far ahead the bus is: round up to 5/15/30, and past 30 min use "none".
+# This is the horizon rule tested in live_model.ipynb section 3; called by live_forest_predict() for each stop.
 def pick_forest(minutes_ahead: float, meta: dict) -> str:
     """The forest for the next horizon up (its live data is then fresher than it expects, never staler), and the one
     without live data beyond no_live_after_min. Rounding down or to the nearest broke coverage (live_model.ipynb, 3)."""
@@ -43,6 +51,8 @@ def pick_forest(minutes_ahead: float, meta: dict) -> str:
     return str(min(h for h in meta["horizons"] if h >= minutes_ahead))
 
 
+# Builds the 10 basic model inputs (route, stop, direction, stop type, day, time of day...) for each stop.
+# Shared by every model (live forests and Milestone 2); must match training exactly or predictions go wrong.
 def features(rows: pd.DataFrame) -> pd.DataFrame:
     """Same features as model-training/baseline.ipynb, from the scheduled time in Boston local time."""
     local = pd.to_datetime(rows["scheduled"], utc=True).dt.tz_convert(TZ)
@@ -58,6 +68,8 @@ def features(rows: pd.DataFrame) -> pd.DataFrame:
     return out[CATEGORICAL + NUMERIC]
 
 
+# Describes one bus at one stop (route, direction, stop, scheduled time, stop details from stop_lookup.json).
+# plan() makes two of these per trip (get on, get off); they become the rows features() turns into model inputs.
 def stop_event(route: str, direction: str, stop: str, scheduled: pd.Timestamp, lookup: dict) -> dict:
     """One bus at one timepoint stop, with the stop details the model needs."""
     info = lookup[f"{route}|{direction}|{stop}"]
@@ -72,6 +84,8 @@ def stop_event(route: str, direction: str, stop: str, scheduled: pd.Timestamp, l
     }
 
 
+# Works out the direction and the scheduled time at the destination (usual ride time from ride_times.json).
+# First step of every prediction; a stop the route doesn't reach raises ValueError, which serve.py returns as HTTP 400.
 def plan(trip: dict, lookup: dict, rides: dict) -> tuple[dict, dict]:
     """Pick the direction in which the route passes start_id before stop_id; schedule both stops."""
     route, start, stop = str(trip["route"]), str(trip["start_id"]), str(trip["stop_id"])
@@ -93,6 +107,8 @@ def plan(trip: dict, lookup: dict, rides: dict) -> tuple[dict, dict]:
     )
 
 
+# For both stops: minutes until the bus is due, its live reading (via live.py) and a status: reading / not started / unknown.
+# Connects predict.py to live.py; only calls MBTA for a bus due within 30 min, and an MBTA failure just means "unknown".
 def live_inputs(trip: dict, legs: tuple[dict, dict], lookup: dict, now: pd.Timestamp, max_ahead: float) -> list[dict]:
     """For both stops of a trip: minutes until the bus is due, and this bus's live position if it is out today."""
     out = []
@@ -119,6 +135,8 @@ def live_inputs(trip: dict, legs: tuple[dict, dict], lookup: dict, now: pd.Times
     return out
 
 
+# Runs the chosen forest for each stop: 10th / 50th / 90th percentile delay, widened or narrowed by its calibrated shift.
+# The core of the live model: the median becomes "predicted" and the shifted percentiles the 80% "range".
 def live_forest_predict(events: list[dict], inputs: list[dict]) -> np.ndarray:
     """Median and calibrated 80% range from the forest picked for each stop: columns low, median, high (minutes late)."""
     meta, forests = load_live()
@@ -140,6 +158,8 @@ def live_forest_predict(events: list[dict], inputs: list[dict]) -> np.ndarray:
     return out
 
 
+# Main entry point: checks the request, plans each trip, runs the live forests (or a Milestone 2 model), builds the answer.
+# Called by serve.py's POST /predict; the api reads "predicted" and "range" from what this returns.
 def predict(trips: list[dict], model_name: str = "live_forest", now: pd.Timestamp | None = None) -> list[dict]:
     missing = sorted({col for t in trips for col in REQUIRED if col not in t})
     if missing:
@@ -159,9 +179,13 @@ def predict(trips: list[dict], model_name: str = "live_forest", now: pd.Timestam
         low_mid_high = np.column_stack([mid + offsets["low_offset"], mid, mid + offsets["high_offset"]])
         inputs = [{} for _ in events]
 
+    # Turns one stop's result into the JSON answer: clock times for predicted and range, plus live details if any.
+    # Builds the "departure" and "arrival" parts of each trip in the /predict response.
     def at(event: dict, lmh: np.ndarray, extra: dict) -> dict:
         t = event["scheduled"]
 
+        # Converts "minutes late" into a clock time, e.g. 3.3 min after 17:59 -> "18:02".
+        # Riders see times, not delays; used for "predicted" and both ends of "range".
         def fmt(minutes: float) -> str:
             return (t + pd.Timedelta(minutes=float(minutes))).isoformat(timespec="minutes")
 

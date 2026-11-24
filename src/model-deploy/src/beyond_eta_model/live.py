@@ -19,6 +19,8 @@ TIMEOUT_S = 4
 _cache: dict[str, tuple[float, object]] = {}
 
 
+# Downloads a JSON page (MBTA or Open-Meteo) and remembers it for ttl_s seconds, adding the MBTA key if one is set.
+# Every outside call in this service goes through here; the cache keeps us under MBTA's 20 requests a minute.
 def get_json(url: str, ttl_s: float):
     """GET a JSON document, cached for ttl_s seconds."""
     hit = _cache.get(url)
@@ -31,11 +33,15 @@ def get_json(url: str, ttl_s: float):
     return data
 
 
+# Asks the MBTA V3 API for one kind of record (schedules or vehicles) with filters, e.g. route=1, and returns the rows.
+# Used by find_trip() and trip_state(): the two lookups that turn a rider's trip into a live reading.
 def mbta(path: str, ttl_s: float, **filters) -> list[dict]:
     query = urllib.parse.urlencode({f"filter[{k}]": v for k, v in filters.items()})
     return get_json(f"{MBTA}/{path}?{query}", ttl_s)["data"]
 
 
+# Live step 1: finds MBTA's trip ID for the bus the rider means (route, their stop, the timetable time).
+# Called by predict.live_inputs(); without a trip ID there is no live reading and the forest without live data answers.
 def find_trip(route: str, stop: str, scheduled: pd.Timestamp) -> str | None:
     """Today's MBTA trip on this route that is scheduled to leave `stop` within a minute of `scheduled`."""
     lo, hi = scheduled - pd.Timedelta(minutes=1), scheduled + pd.Timedelta(minutes=1)
@@ -48,6 +54,8 @@ def find_trip(route: str, stop: str, scheduled: pd.Timestamp) -> str | None:
     return None
 
 
+# Live step 2: gets that trip's stop-by-stop timetable and the bus now running it (position, status, last update).
+# Its output goes to trip_features() and not_started(); vehicles are cached 15 s, timetables 1 h.
 def trip_state(route: str, trip_id: str) -> tuple[list[dict], dict | None]:
     """The trip's scheduled stops (in order) and its bus right now, if the bus is out."""
     stops = [{"seq": r["attributes"]["stop_sequence"], "stop_id": r["relationships"]["stop"]["data"]["id"],
@@ -58,6 +66,8 @@ def trip_state(route: str, trip_id: str) -> tuple[list[dict], dict | None]:
     return sorted(stops, key=lambda s: s["seq"]), (vehicles[0]["attributes"] if vehicles else None)
 
 
+# Live step 3: turns the bus's position into the 3 live model inputs (how late, how old the reading, timepoints away).
+# These are the inputs that make the 5/15/30-min forests better than the no-live one; built to match features.py.
 def trip_features(stops: list[dict], bus: dict | None, target_stop: str, timepoint_order: dict[str, int],
                   now: pd.Timestamp) -> dict | None:
     """The model's three 'this trip' inputs: how late the bus is, how old that reading is, and how many timepoints it
@@ -88,6 +98,8 @@ def trip_features(stops: list[dict], bus: dict | None, target_stop: str, timepoi
             "live_trip_stops_ago": timepoint_order[target_stop] - timepoint_order[passed[-1]["stop_id"]]}
 
 
+# Checks whether MBTA confirms the trip hasn't begun yet (no bus on it, or its bus still waiting at the first stop).
+# Lets a live forest answer with empty live inputs, as in training; any other missing reading uses the no-live forest.
 def not_started(stops: list[dict], bus: dict | None, now: pd.Timestamp) -> bool:
     """True when MBTA shows the trip has not begun: no bus on it and its first stop is still ahead, or its bus is
     waiting at the first stop. Only then do 'no live reading' and the training data's 'trip not started' mean the same."""
@@ -98,6 +110,8 @@ def not_started(stops: list[dict], bus: dict | None, now: pd.Timestamp) -> bool:
     return bus["current_status"] == "STOPPED_AT" and bus["current_stop_sequence"] == stops[0]["seq"]
 
 
+# Gets the Open-Meteo forecast for the hour the bus is due, with a heavy-snow flag (0.5 cm/h or more).
+# Added to the /predict answer as "weather" for the rider only; not a model input, and the api doesn't use it yet.
 def weather_at(when: pd.Timestamp) -> dict | None:
     """Forecast for the hour the bus is due (Open-Meteo, Cambridge). Information for the rider; the model does not
     use it, because weather did not lower the error in testing."""
