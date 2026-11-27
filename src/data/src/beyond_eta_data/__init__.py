@@ -9,8 +9,7 @@ import pandas as pd
 from . import clean
 from .clean import CLEANING_VERSION, add_times, apply_rules, normalize_route, read_month
 from .ingest import ensure_raw, read_source
-from .snapshot import (file_sha256, make_snapshot_id, mark_latest, snapshot_exists,
-                       write_snapshot)
+from .snapshot import file_sha256, make_snapshot_id, mark_latest, snapshot_exists, write_snapshot
 
 log = logging.getLogger("beyond_eta_data")
 

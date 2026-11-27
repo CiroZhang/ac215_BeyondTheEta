@@ -4,6 +4,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 .coverage
+coverage.xml
+junit.xml
 .ipynb_checkpoints/
 wandb/
 
@@ -36,3 +38,6 @@ secrets/
 
 # live forests are ~90 MB each: kept in gs://beyond-the-eta-ml/models/, not in git (src/model-deploy/README.md)
 /src/model-deploy/weights/live_forest_*.joblib
+
+# frontend lint tools
+node_modules/

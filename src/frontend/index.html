@@ -113,7 +113,7 @@
     if (who === "user") div.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  let map, layer, routes = [], leave = 0, trip = null, history = [], shownNotices = "";
+  let map, layer, routes = [], leave = 0, trip = null, chatHistory = [], shownNotices = "";
   function draw(route) {
     if (!map) {
       map = L.map("map", { zoomControl: false });
@@ -187,19 +187,19 @@
       const res = await fetch("/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, history }),
+        body: JSON.stringify({ message: text, history: chatHistory }),
       });
       // 429: the api's chat limit is reached; show its message instead of the "can't reach" one.
       if (res.status === 429) return say((await res.json()).detail, "bot");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       say(data.reply, "bot");
-      history.push({ role: "user", text }, { role: "app", text: data.reply });
+      chatHistory.push({ role: "user", text }, { role: "app", text: data.reply });
       const notices = data.notices.map((n) => `• ${n.report}, p. ${n.page}: ${n.text}`).join("\n");
       if (notices && notices !== shownNotices) say("From past Cambridge construction reports (may not apply):\n" + notices, "bot");
       shownNotices = notices || shownNotices;
       if (data.routes.length) showRoutes(data);
-    } catch (err) {
+    } catch {
       // A local HTML file has no website server to receive /chat; open the served page instead.
       say(location.protocol === "file:"
         ? "Open the app through its website address rather than opening the HTML file."

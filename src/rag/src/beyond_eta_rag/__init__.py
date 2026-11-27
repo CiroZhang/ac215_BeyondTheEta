@@ -1,9 +1,9 @@
 """Run construction download, ingestion, and a sample retrieval."""
 
 import argparse
-from datetime import datetime, timezone
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 from .config import DATA
 

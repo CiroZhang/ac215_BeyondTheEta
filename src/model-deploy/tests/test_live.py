@@ -1,7 +1,8 @@
 import pandas as pd
 import pytest
 
-from beyond_eta_model import live, predict as predict_module
+from beyond_eta_model import live
+from beyond_eta_model import predict as predict_module
 from beyond_eta_model.predict import predict
 
 TZ = "America/New_York"
