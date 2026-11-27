@@ -87,6 +87,7 @@ Submitted on branch `milestone3`.
 - [Repository structure](#repository-structure)
 - [Setup](#setup)
 - [Run locally (Docker Compose)](#run-locally-docker-compose)
+- [Continuous integration](#continuous-integration)
 - [Deploy to Google Cloud (Cloud Run)](#deploy-to-google-cloud-cloud-run)
 - [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai)
 - [Data and preprocessing](#data-and-preprocessing)
@@ -155,6 +156,8 @@ samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
 docs/                  # screenshots + slides: ms2/, ms3/
+.github/               # CI: workflows/ci.yml, documented in ci.md
+ruff.toml              # Python lint settings, used by CI
 docker-compose.yml     # runs the full pipeline with one command
 ```
 
@@ -220,7 +223,43 @@ docker compose down                       # stop and remove the containers
 cd src/<service>
 uv sync
 uv run beyond-eta-<service>
-uv run pytest            # data, model-deploy and api have test suites
+uv run pytest            # api, data, model-deploy and rag have test suites
+```
+
+## Continuous integration
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request, on
+GitHub's servers. Each commit and pull request shows 11 checks; any red check means something to fix. Full details,
+including how to fix common failures: [`.github/ci.md`](.github/ci.md).
+
+| Job | Checks | What it runs |
+| --- | --- | --- |
+| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint on the page's JavaScript (`src/frontend`), `docker compose config` |
+| Test | 4: api, data, model-deploy, rag | pytest with coverage; fails if a test fails or coverage is under 50% |
+| Build | 6: one per service | `docker build` for each image, nothing pushed (rag with `BUILD_INDEX=0`: no report download) |
+
+**Test suites** (unit and integration; all run offline, with outside services replaced by fakes):
+
+| Service | Tests | What they cover |
+| --- | --- | --- |
+| api | 63 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, rate limit |
+| data | 25 | cleaning rules, download and re-download logic, snapshot IDs, the full pipeline on sample data |
+| model-deploy | 28 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
+| rag | 18 | PDF chunking and re-indexing, retrieval order, `GET /search` answer shape, report download, the entry point |
+
+The model-deploy tests build small stand-in live forests when the real ones aren't in `weights/` (as in CI), and
+the rag tests use a small offline embedding in place of Chroma's ~80 MB model, so no test needs Google Cloud or
+the internet.
+
+**Results:** the Actions tab on GitHub, and the checks next to each commit or pull request. Each test check's
+summary page shows the test count and a coverage table; `junit.xml` and `coverage.xml` are attached as artifacts.
+
+**Run the same checks locally:**
+```bash
+uvx ruff check .                                   # from the repo root; add --fix for import order
+cd src/frontend && npm ci && npm run lint
+cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=50
+# <package>: beyond_eta_api, beyond_eta_data, beyond_eta_model (model-deploy) or beyond_eta_rag
 ```
 
 ## Deploy to Google Cloud (Cloud Run)
