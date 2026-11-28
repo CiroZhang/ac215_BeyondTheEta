@@ -1,12 +1,7 @@
 # Checks retrieval: the closest passage comes first, both from the command line (query.py) and from GET /search,
 # the endpoint the api calls, which must answer in the shape the api reads: text, report, page, url.
-import json
-import threading
-import urllib.error
-import urllib.request
-from http.server import HTTPServer
-
 import pytest
+from fastapi.testclient import TestClient
 
 from beyond_eta_rag import ingest, query, serve
 
@@ -20,23 +15,10 @@ def indexed(add_report):
 
 
 @pytest.fixture
-def search_url(indexed, monkeypatch):
-    """Runs serve.py's request handler on a free local port; returns its address."""
-    handler = {}
-
-    class Capture:
-        def __init__(self, address, handler_class):
-            handler["class"] = handler_class
-
-        def serve_forever(self):
-            pass
-
-    monkeypatch.setattr(serve, "HTTPServer", Capture)
-    serve.main()
-    server = HTTPServer(("127.0.0.1", 0), handler["class"])
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_port}/search"
-    server.shutdown()
+def client(indexed):
+    """serve.py's app, started the way uvicorn starts it (the index is opened at startup)."""
+    with TestClient(serve.app) as client:
+        yield client
 
 
 def test_query_prints_the_closest_passage_first(indexed, monkeypatch, capsys):
@@ -53,17 +35,31 @@ def test_query_before_ingest_exits(data_dir, monkeypatch):
         query.main()
 
 
-def test_search_answers_in_the_shape_the_api_reads(search_url):
-    with urllib.request.urlopen(f"{search_url}?q=Mount+Auburn+lane+closure") as response:
-        assert response.headers["Content-Type"] == "application/json"
-        passages = json.load(response)
+def test_search_answers_in_the_shape_the_api_reads(client):
+    response = client.get("/search", params={"q": "Mount Auburn lane closure"})
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "application/json"
+    passages = response.json()
     assert 1 <= len(passages) <= 3
     assert set(passages[0]) == {"text", "report", "page", "url"}
     assert "Mount Auburn" in passages[0]["text"]
     assert passages[0]["report"] == "2025 Week of May 12" and passages[0]["page"] == 1
 
 
-def test_search_without_a_question_is_400(search_url):
-    with pytest.raises(urllib.error.HTTPError) as error:
-        urllib.request.urlopen(search_url)
-    assert error.value.code == 400
+@pytest.mark.parametrize("params", [{}, {"q": ""}])
+def test_search_without_a_question_is_422(client, params):
+    assert client.get("/search", params=params).status_code == 422
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_interactive_docs_list_search(client):
+    assert client.get("/docs").status_code == 200
+    assert "/search" in client.get("/openapi.json").json()["paths"]
+
+
+def test_server_does_not_start_without_an_index(data_dir):
+    with pytest.raises(Exception, match="does not exist"), TestClient(serve.app):
+        pass
