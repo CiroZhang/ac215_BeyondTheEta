@@ -9,8 +9,9 @@ Run from the repo root:
     uv run --with pandas --with matplotlib python scripts/explore_month.py <month.csv>
 """
 import sys
-import pandas as pd
+
 import matplotlib.pyplot as plt
+import pandas as pd
 
 path = sys.argv[1]  # one monthly CSV
 cols = ["service_date", "route_id", "direction_id", "stop_id", "point_type",

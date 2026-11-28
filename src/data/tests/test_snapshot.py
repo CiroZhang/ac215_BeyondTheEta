@@ -4,8 +4,7 @@ import json
 
 import pandas as pd
 
-from beyond_eta_data.snapshot import (file_sha256, make_snapshot_id, mark_latest, snapshot_exists,
-                                      write_snapshot)
+from beyond_eta_data.snapshot import file_sha256, make_snapshot_id, mark_latest, snapshot_exists, write_snapshot
 
 SOURCES = [{"file": "a.csv", "sha256": "aaa"}, {"file": "b.csv", "sha256": "bbb"}]
 SETTINGS = {"routes": ["1", "66"], "year": "2025"}

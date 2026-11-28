@@ -100,3 +100,12 @@ def gemini(monkeypatch):
     fake = Gemini()
     monkeypatch.setattr(chat, "ask_gemini", fake.ask_gemini)
     return fake
+
+
+# Starts every test with the chat limit's counts at zero (ratelimit.py), so tests don't use up each other's limit.
+# The api's limit object lives in app.py and would otherwise keep counting across tests.
+@pytest.fixture(autouse=True)
+def chat_limit():
+    from beyond_eta_api.app import limit
+    limit.reset()
+    return limit

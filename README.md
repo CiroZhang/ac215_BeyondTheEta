@@ -12,13 +12,82 @@ is the data: a year of MBTA scheduled vs. actual bus times and Cambridge constru
 
 **Team:** Ciro Zhang, Leo Zhang, Mark Hu, Yanyu Lei
 
+**Slides (MS3):** [`docs/ms3/AC215_MS3_slides.pdf`](docs/ms3/AC215_MS3_slides.pdf)
+
+## Milestone 3 deliverables
+
+Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io/2026-AC215/milestone3/) lives.
+Submitted on branch `milestone3`.
+
+### Objectives
+
+| # | Requirement | Where | Evidence |
+| --- | --- | --- | --- |
+| 1a | Experiment tracking (W&B) | [Model](#model-methodology-and-experiments) → Experiment tracking; last cell of `src/model-training/baseline.ipynb`; setup in [`src/model-training/README.md`](src/model-training/README.md#run) | [`docs/ms3/wandb_run.png`](docs/ms3/wandb_run.png) |
+| 1b | Serverless training on Vertex AI, one logged and reproducible run | The `train` step of the [ML pipeline](#ml-pipeline-vertex-ai) is a serverless Vertex AI job (8 vCPU, 32 GB) that logs to W&B; the W&B key comes from Secret Manager | Run `beyond-eta-training-20261109200722`: [`docs/ms3/vertexpipeline.png`](docs/ms3/vertexpipeline.png) |
+| 1c | Multi-GPU / distributed training (if applicable) | Not applicable: random forests and a small MLP on tabular data train on CPU | n/a |
+| 2a | Serverless deployment (Cloud Run) | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run): model (`model:v2`, the live model), rag, api and frontend, each a Cloud Run service | Live app: https://frontend-229039346162.us-east4.run.app/app |
+| 2b | Publicly accessible | All four services are public (`--allow-unauthenticated`); addresses in [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) | [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png) |
+| 2c | Deployment configuration and how to redeploy | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run): settings table, build, deploy and redeploy commands; [Deploying the live model](#deploying-the-live-model) | These are the commands behind the live services; the model runs `model:v2`, with the rollback to the MS2 revision documented |
+| 3 | Automated ML pipeline (preprocessing → training + evaluation) | [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai), [`src/pipeline/`](src/pipeline/README.md): `data` → `train` (trains, evaluates against the baselines, saves models and `metrics.json`) | [`docs/ms3/vertexpipeline.png`](docs/ms3/vertexpipeline.png) (2/2 steps) |
+| 4 | Production monitoring: what is monitored and how to reach logs and dashboards | [Monitoring](#monitoring): Cloud Logging per service, Cloud Run metrics (requests, latency, errors), uptime check on `/health` with an email alert | No screenshot required. Live logs: `gcloud run services logs read api --region us-east4 --limit 50`; dashboards: Cloud Run → service → Metrics / Logs; uptime check `frontend health` in Cloud Monitoring |
+| 5a | API exposing the model's predictions | api `POST /chat`, model `POST /predict`, rag `GET /search`: [Use the API directly](#use-the-api-directly) | [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png) |
+| 5b | API documentation: endpoints, input/output, example requests | [`src/api/README.md`](src/api/README.md), [`src/model-deploy/README.md`](src/model-deploy/README.md), [Use the API directly](#use-the-api-directly); interactive docs at https://api-229039346162.us-east4.run.app/docs | Live interactive docs (FastAPI, generated from `schemas.py`) at the `/docs` link |
+| 5c | API tests (unit / integration) | `src/api/tests/` (63 tests: `/chat`, routes, scoring, Gemini and rag calls, the chat rate limit, with fake outside services), plus `src/model-deploy/tests/` and `src/data/tests/`. Run `uv run pytest` in each folder; model-deploy needs the live forests in `weights/` first ([Run locally](#run-locally-docker-compose)) | `uv run pytest`: api 63 passed, data 25 passed; model-deploy passes once the forests are in `weights/` |
+
+### Deliverables and submission
+
+| Requirement | Where |
+| --- | --- |
+| Code for all components, organized and documented | `src/*`, one README per service ([Repository structure](#repository-structure)) |
+| Changes since Milestone 2 highlighted | [Changes since Milestone 2](#changes-since-milestone-2) |
+| README: reproduce training runs (experiment tracking + Vertex AI job configuration) | [Model](#model-methodology-and-experiments) → Experiment tracking; [ML pipeline](#ml-pipeline-vertex-ai); [`src/pipeline/README.md`](src/pipeline/README.md) |
+| README: deploy the service (Cloud Run configuration + commands) | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) |
+| README: run the ML pipeline | [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai) |
+| README: access the API (endpoints + example calls) | [Use the API directly](#use-the-api-directly) |
+| Screenshot: training run tracked in W&B | [`docs/ms3/wandb_run.png`](docs/ms3/wandb_run.png) |
+| Screenshot: deployed service answering a request (`curl`) | [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png) |
+| Slides for the TF presentation | [`docs/ms3/AC215_MS3_slides.pdf`](docs/ms3/AC215_MS3_slides.pdf) |
+| Submission | branch `milestone3`; full commit hash on Canvas |
+
+## Changes since Milestone 2
+
+- **Cloud Run:** model, rag, api and frontend each run as a public Cloud Run service, with build, deploy and
+  redeploy commands. rag's image builds its search index at build time.
+- **Monitoring:** an uptime check on `/health` with email alerts; per-service metrics and logs in Cloud Run.
+- **Experiment tracking:** every training run logs to W&B (project `beyond-the-eta`).
+- **Vertex AI pipeline:** `src/pipeline/` runs the data and model-training containers as serverless jobs, in order.
+  The W&B key is read from Secret Manager at run time, so it never appears in the job definition.
+- **Data versioning (from the Milestone 2 feedback):** a changed raw file, an MBTA re-publish, a missing month or a
+  change to the cleaning code always gives a new snapshot (the ID now also hashes `clean.py`). The raw MBTA files and
+  all snapshots are stored with DVC in `gs://beyond-the-eta-ml/dvc`, so `dvc pull` restores the exact data for any
+  commit. The data image was rebuilt with these changes for the pipeline ([Data versioning](#data-versioning)).
+- **API:** Gemini through Vertex AI (no API key); model and rag addresses come from settings (`MODEL_URL`,
+  `RAG_URL`); late-night trips handled; tests for `/chat`, route building, scoring, Gemini and rag calls.
+- **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
+- **Cost controls (from the Nov 12 meeting):** `/chat` is rate-limited (20 a minute and 500 a day per api copy,
+  then `429` before any Gemini call), on top of `--max-instances 2` ([Cost controls](#cost-controls)).
+- **Model (deployed on Cloud Run since Nov 12, `model:v2`):** random held-out test days (checked for leakage), weather and live features, and an adaptive 80% range.
+  The live model is four quantile forests (5, 15 and 30 min ahead, and one without live data) that use how late the
+  bus is right now (MBTA live API) and return the weather forecast. Average error 2.07–3.88 min vs 4.06 for the
+  Milestone 2 model. Training: `src/model-training/live_model.ipynb`; serving and tests: `src/model-deploy`; how to
+  deploy: [Deploying the live model](#deploying-the-live-model).
+
+<br>
+
+---
+---
+
+# Project documentation
+
+*Everything below documents the full system (Milestones 1–3). The Milestone 3 summary is above.*
+
 ## Contents
-- [Milestone 3 deliverables](#milestone-3-deliverables)
-- [Changes since Milestone 2](#changes-since-milestone-2)
 - [Architecture](#architecture)
 - [Repository structure](#repository-structure)
 - [Setup](#setup)
 - [Run locally (Docker Compose)](#run-locally-docker-compose)
+- [Continuous integration](#continuous-integration)
 - [Deploy to Google Cloud (Cloud Run)](#deploy-to-google-cloud-cloud-run)
 - [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai)
 - [Data and preprocessing](#data-and-preprocessing)
@@ -29,39 +98,6 @@ is the data: a year of MBTA scheduled vs. actual bus times and Cambridge constru
 - [Limitations and next steps](#limitations-and-next-steps)
 - [Milestone 2 (archive)](#milestone-2-archive)
 - [References](#references)
-
-## Milestone 3 deliverables
-
-Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io/2026-AC215/milestone3/) lives.
-
-| Deliverable | Where |
-| --- | --- |
-| Experiment tracking (W&B) + screenshot | [Model](#model-methodology-and-experiments) → Experiment tracking; `docs/ms3/wandb_run.png` |
-| Serverless training on Vertex AI | the training step of the [ML pipeline](#ml-pipeline-vertex-ai) runs as a serverless Vertex AI job (8 vCPU, 32 GB; no GPU needed) |
-| Automated ML pipeline (preprocessing → training + evaluation) | [ML pipeline](#ml-pipeline-vertex-ai), `src/pipeline/`; screenshot `docs/ms3/vertexpipeline.png` || Serverless deployment + how to redeploy | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run): model, rag, api and frontend on Cloud Run |
-| Production monitoring | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) → Monitoring (logs, metrics, uptime check, alerts) |
-| Working API: endpoints, input/output, example calls | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) → Use the API directly; [`src/api/README.md`](src/api/README.md) |
-| Tests | `uv run pytest` in `src/api`, `src/model-deploy` and `src/data` |
-| Screenshot: deployed service answering a request | `docs/ms3/api_curl.png` |
-
-## Changes since Milestone 2
-
-- **Cloud Run:** model, rag, api and frontend each run as a public Cloud Run service, with build, deploy and
-  redeploy commands. rag's image builds its search index at build time.
-- **Monitoring:** an uptime check on `/health` with email alerts; per-service metrics and logs in Cloud Run.
-- **Experiment tracking:** every training run logs to W&B (project `beyond-the-eta`).
-- **Vertex AI pipeline:** `src/pipeline/` runs the data and model-training containers as serverless jobs, in order.
-- **Data versioning (from the Milestone 2 feedback):** a changed raw file, an MBTA re-publish, a missing month or a change to the cleaning code
-  always gives a new snapshot (the ID now also hashes `clean.py`). The raw MBTA files and all snapshots are
-  stored with DVC in `gs://beyond-the-eta-ml/dvc`, so `dvc pull` restores the exact data for any commit. The
-  data image was rebuilt with these changes for the pipeline.
-- **API:** Gemini through Vertex AI (no API key); model and rag addresses come from settings (`MODEL_URL`,
-  `RAG_URL`); late-night trips handled; tests for `/chat`, route building, scoring, Gemini and rag calls.
-- **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
-- **Model (deployed on Cloud Run since Nov 12, `model:v2`):** live data and an adaptive 80% range. Four quantile
-  forests (5, 15 and 30 min ahead, and one without live data) use how late the bus is right now (MBTA live API) and
-  return the weather forecast. Average error 2.07–3.46 min vs 4.06 for the Milestone 2 model. Training: `src/model-training/live_model.ipynb`;
-  serving and tests: `src/model-deploy`; how to deploy: [Deploying the live model](#deploying-the-live-model).
 
 ## Architecture
 
@@ -108,7 +144,7 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 ```
 src/
 ├── data/      # ingestion + preprocessing: MBTA CSVs → versioned snapshots (Mark)
-├── model-training/  # baseline training notebook + training log (Ciro)
+├── model-training/  # training notebooks (baseline, improvements, intervals, live model), features.py, logs (Ciro)
 ├── model-deploy/    # model API on :8001, serving the saved weights (Ciro)
 ├── rag/       # construction-report retrieval: download, chunk, embed, search (Leo)
 ├── api/       # backend (FastAPI): /health, /chat (Yanyu) (Leo - RAG Integration)
@@ -119,7 +155,9 @@ scripts/
 samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
-docs/                  # screenshots: ms2/, ms3/
+docs/                  # screenshots + slides: ms2/, ms3/
+.github/               # CI: workflows/ci.yml, documented in ci.md
+ruff.toml              # Python lint settings, used by CI
 docker-compose.yml     # runs the full pipeline with one command
 ```
 
@@ -185,7 +223,43 @@ docker compose down                       # stop and remove the containers
 cd src/<service>
 uv sync
 uv run beyond-eta-<service>
-uv run pytest            # data, model-deploy and api have test suites
+uv run pytest            # api, data, model-deploy and rag have test suites
+```
+
+## Continuous integration
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request, on
+GitHub's servers. Each commit and pull request shows 11 checks; any red check means something to fix. Full details,
+including how to fix common failures: [`.github/ci.md`](.github/ci.md).
+
+| Job | Checks | What it runs |
+| --- | --- | --- |
+| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint on the page's JavaScript (`src/frontend`), `docker compose config` |
+| Test | 4: api, data, model-deploy, rag | pytest with coverage; fails if a test fails or coverage is under 50% |
+| Build | 6: one per service | `docker build` for each image, nothing pushed (rag with `BUILD_INDEX=0`: no report download) |
+
+**Test suites** (unit and integration; all run offline, with outside services replaced by fakes):
+
+| Service | Tests | What they cover |
+| --- | --- | --- |
+| api | 63 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, rate limit |
+| data | 25 | cleaning rules, download and re-download logic, snapshot IDs, the full pipeline on sample data |
+| model-deploy | 28 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
+| rag | 18 | PDF chunking and re-indexing, retrieval order, `GET /search` answer shape, report download, the entry point |
+
+The model-deploy tests build small stand-in live forests when the real ones aren't in `weights/` (as in CI), and
+the rag tests use a small offline embedding in place of Chroma's ~80 MB model, so no test needs Google Cloud or
+the internet.
+
+**Results:** the Actions tab on GitHub, and the checks next to each commit or pull request. Each test check's
+summary page shows the test count and a coverage table; `junit.xml` and `coverage.xml` are attached as artifacts.
+
+**Run the same checks locally:**
+```bash
+uvx ruff check .                                   # from the repo root; add --fix for import order
+cd src/frontend && npm ci && npm run lint
+cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=50
+# <package>: beyond_eta_api, beyond_eta_data, beyond_eta_model (model-deploy) or beyond_eta_rag
 ```
 
 ## Deploy to Google Cloud (Cloud Run)
@@ -222,16 +296,16 @@ needs (Apple Silicon Macs build ARM images by default).
 ```bash
 gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2  # get the forests first (see Deploying the live model)
 gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1  # downloads + indexes the reports
-gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1
-gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1
+gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2
+gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2
 ```
 
 **Deploy**, in order:
 ```bash
 gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
 gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
-gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
-gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
+gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
+gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
 ```
 Our Harvard project does not allow `--no-invoker-iam-check`, so services are made public with
 `--allow-unauthenticated`.
@@ -277,7 +351,7 @@ The api needs no change: it reads the same fields (`predicted`, `range`) from th
 ranges at once. It does not get live data yet, though: live data is used only for a bus due today within 30 minutes,
 and the api asks about next Monday's schedule (`monday()` in `src/api/src/beyond_eta_api/reliability.py`).
 
-**Use the API directly:**
+### Use the API directly
 ```bash
 curl https://api-229039346162.us-east4.run.app/health
 curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: application/json" -d '{"message": "I am leaving SEC for Widener at 8am"}'
@@ -287,7 +361,9 @@ Interactive docs: https://api-229039346162.us-east4.run.app/docs
 
 The deployed api answering a chat request: [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png).
 
-**Monitoring:** a Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
+### Monitoring
+
+A Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
 15 minutes from several regions (30 s timeout). nginx forwards it to the api, so it covers both. If it fails, an
 alert policy sends an email (currently to Yanyu). Each service's requests, response times and errors are under Cloud Run →
 service → Metrics, and its logs under Logs, or:
@@ -295,6 +371,21 @@ service → Metrics, and its logs under Logs, or:
 gcloud run services logs read api --region us-east4 --limit 50
 gcloud run services logs read rag --region us-east4 --limit 50
 ```
+
+### Cost controls
+
+The services are public, so three limits keep an exposed endpoint from running up a large bill:
+- **Chat rate limit** (`src/api/src/beyond_eta_api/ratelimit.py`): each api copy answers at most 20 chats a minute
+  and 500 a day (Boston time), counting all callers together. Past that, `/chat` answers `429 Too Many Requests`
+  before calling Gemini, the MBTA or the model, and the page shows "try again in a minute". `/health` is not
+  limited, so the uptime check keeps working. Change the limits without rebuilding:
+  `gcloud run services update api --region us-east4 --update-env-vars CHAT_LIMIT_PER_MINUTE=10,CHAT_LIMIT_PER_DAY=300`.
+- **At most 2 copies** of each service (`--max-instances 2`), so the worst case is 40 chats a minute and 1,000 a day.
+- **Budget alert** on the project's billing account (Billing → Budgets & alerts), set by whoever has billing access.
+
+The limit is shared by all visitors because nginx forwards every visitor's chat from the same address. A limit per
+visitor would need nginx to pass the visitor's IP (`X-Forwarded-For`) and a shared counter across copies (e.g.
+Redis); that's a next step.
 
 ## ML pipeline (Vertex AI)
 
@@ -571,6 +662,7 @@ What MS2 delivered, kept short; the sections above describe the current system. 
 | RAG: chunking, vectorization, vector DB, retrieval example | [RAG](#rag-over-construction-reports); example below |
 | Baseline model + experiment log | [Model](#model-methodology-and-experiments) |
 | Wireframe + minimal working app | `docs/ms2/wireframe.png`; `src/frontend/index.html` |
+| Slides | `docs/AC215_MS2_slides.pdf` on branch `milestone2` |
 
 **What the exploration found** (`scripts/explore_month.py`):
 - Routes 1 and 66 run almost entirely on headways ("a bus every N minutes"), so we judge them by the wait

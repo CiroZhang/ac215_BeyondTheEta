@@ -1,0 +1,107 @@
+# Lint, test (with coverage) and build every service on each push and pull request.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash  # with pipefail, so a failing command in a pipe fails the step
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Python (ruff, settings in ruff.toml)
+        run: uvx ruff@0.17.6 check --output-format=github .
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - name: Frontend (ESLint)
+        working-directory: src/frontend
+        run: |
+          npm ci
+          npm run lint
+      - name: docker-compose.yml is valid
+        run: docker compose config --quiet
+
+  test:
+    name: Test (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: api
+            package: beyond_eta_api
+          - service: data
+            package: beyond_eta_data
+          - service: model-deploy  # builds small stand-in live forests (tests/conftest.py)
+            package: beyond_eta_model
+          - service: rag  # offline stand-in embedding and tiny generated PDFs (tests/conftest.py)
+            package: beyond_eta_rag
+    defaults:
+      run:
+        working-directory: src/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/${{ matrix.service }}/uv.lock
+      - name: Install
+        run: uv sync --locked
+      - name: Unit and integration tests, coverage at least 50%
+        run: |
+          uv run --locked pytest -rf \
+            --cov=${{ matrix.package }} --cov-report=term-missing --cov-report=xml \
+            --cov-fail-under=50 --junitxml=junit.xml | tee pytest.log
+      - name: Report results
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### ${{ matrix.service }}"
+            echo
+            echo "**Tests:** $(grep -E '[0-9]+ (passed|failed|error)' pytest.log | tail -1 | tr -d '=' | xargs)"
+            echo
+            uv run --locked coverage report --format=markdown
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-${{ matrix.service }}
+          path: |
+            src/${{ matrix.service }}/junit.xml
+            src/${{ matrix.service }}/coverage.xml
+
+  build:
+    name: Build (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [data, model-training, model-deploy, rag, api, frontend]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/${{ matrix.service }}
+          push: false
+          build-args: BUILD_INDEX=0  # rag only: skip downloading and indexing the reports
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
