@@ -2,8 +2,9 @@
 import math
 
 import pandas as pd
+import pytest
 
-from beyond_eta_data.clean import add_times, apply_rules, normalize_route, read_month
+from beyond_eta_data.clean import add_times, apply_rules, check_clock, normalize_route, raw_clock, read_month
 
 
 def raw_rows(service_date, scheduled, actual, headway=None):
@@ -41,19 +42,53 @@ def test_read_month_keeps_only_our_routes(tmp_path):
 def test_add_times_rolls_past_midnight_to_next_day():
     # a late bus on the Oct 1 service date: 00:30 on the raw clock is stored on 1900-01-02
     df = add_times(raw_rows("2025-10-01", ["1900-01-02T00:30:00Z"], ["1900-01-02T00:35:00Z"]))
-    assert df["actual"][0] == pd.Timestamp("2025-10-02 05:35", tz="UTC")  # raw clock + 5 h
+    assert df["actual"][0] == pd.Timestamp("2025-10-02 04:35", tz="UTC")  # 00:35 EDT = 04:35 UTC
     assert df["delay_min"][0] == 5
-    assert df["hour"][0] == 1  # 05:30 UTC on Oct 2 = 1:30 AM Boston time (EDT)
+    assert df["hour"][0] == 0  # 12:30 AM Boston time
     assert df["day_of_week"][0] == 3  # Thursday, though its service_date is Wednesday
 
 
-def test_add_times_raw_clock_ignores_daylight_saving():
-    # The raw clock is UTC-5 all year: it equals Boston time in winter (EST) and is one hour
-    # behind it in summer (EDT). 12:00 raw = 17:00 UTC = 12 PM in January, 1 PM in October.
+def test_add_times_raw_clock_is_boston_time_with_daylight_saving():
+    # The raw clock is Boston wall-clock time: 12:00 raw is noon in January (EST) and in October (EDT).
+    # Route 1's first bus is 04:37 on the raw clock all year, and MBTA's timetables say 04:37 local in
+    # both seasons; a fixed UTC-5 clock would make it 05:37 in summer.
     october = add_times(raw_rows("2025-10-15", ["1900-01-01T12:00:00Z"], ["1900-01-01T12:00:00Z"]))
     january = add_times(raw_rows("2025-01-15", ["1900-01-01T12:00:00Z"], ["1900-01-01T12:00:00Z"]))
-    assert october["hour"][0] == 13
-    assert january["hour"][0] == 12
+    assert october["hour"][0] == 12 and october["scheduled"][0] == pd.Timestamp("2025-10-15 16:00", tz="UTC")
+    assert january["hour"][0] == 12 and january["scheduled"][0] == pd.Timestamp("2025-01-15 17:00", tz="UTC")
+
+
+def test_add_times_utc_months():
+    # January 2026 is published in true UTC: 09:37 raw is the 04:37 AM bus
+    df = add_times(raw_rows("2026-01-15", ["1900-01-01T09:37:00Z"], ["1900-01-01T09:40:00Z"]), clock="utc")
+    assert df["hour"][0] == 4 and df["delay_min"][0] == 3
+    assert raw_clock("2026-01") == "utc" and raw_clock("2025-07") == "local"
+
+
+def test_add_times_daylight_saving_hour_that_happens_twice_is_dropped():
+    # Nov 2, 2025: 01:30 happens twice in Boston, so that bus can't be placed; apply_rules drops it
+    df = add_times(raw_rows("2025-11-02", ["1900-01-01T01:30:00Z", "1900-01-01T05:00:00Z"],
+                            ["1900-01-01T01:31:00Z", "1900-01-01T05:01:00Z"]))
+    assert df["scheduled"].isna().tolist() == [True, False]
+
+
+def weekday_firsts(first_clock: str, clock: str = "local") -> pd.DataFrame:
+    """Two buses on each of 6 weekdays in Oct 2025, the first at first_clock (raw clock)."""
+    days = ["2025-10-13", "2025-10-14", "2025-10-15", "2025-10-16", "2025-10-17", "2025-10-20"]
+    frames = [add_times(raw_rows(d, [f"1900-01-01T{first_clock}:00Z", "1900-01-01T12:00:00Z"],
+                                 [f"1900-01-01T{first_clock}:00Z", "1900-01-01T12:00:00Z"]), clock) for d in days]
+    return pd.concat(frames, ignore_index=True)
+
+
+def test_check_clock_passes_a_month_on_the_right_clock():
+    check_clock(weekday_firsts("04:37"), "2025-10")
+
+
+def test_check_clock_stops_a_month_on_the_wrong_clock():
+    # a UTC month read as Boston time: the 04:37 bus comes out at 09:37
+    with pytest.raises(ValueError, match="09:37"):
+        check_clock(weekday_firsts("09:37"), "2026-01")
+    check_clock(weekday_firsts("09:37", clock="utc"), "2026-01")  # read on the right clock: fine
 
 
 def test_add_times_converts_headway_to_minutes_and_keeps_early_buses_negative():
@@ -84,15 +119,19 @@ def cleaned_rows():
     df = pd.DataFrame(rows, columns=["route", "half_trip_id", "time_point_order", "actual",
                                      "headway_min", "standard_type"])
     df["service_date"] = pd.Timestamp("2025-10-15")
+    df["scheduled"] = t
+    # trip E: scheduled in the hour that happens twice when daylight saving ends (add_times gives NaT)
+    unclear = df.iloc[[0]].assign(route="86", half_trip_id="E", scheduled=pd.NaT)
     # trip A's first row repeated exactly
-    return pd.concat([df, df.iloc[[0]]], ignore_index=True)
+    return pd.concat([df, df.iloc[[0]], unclear], ignore_index=True)
 
 
 def test_apply_rules_counts_every_rule():
     df, counts, trips_by_route = apply_rules(cleaned_rows())
     assert counts == {
-        "rows_in": 9,
+        "rows_in": 10,
         "dropped_duplicates": 1,
+        "dropped_unclear_dst_time": 1,  # trip E
         "dropped_missing_trip_id": 1,
         "dropped_trips_with_no_actual": 2,
         "dropped_missing_actual": 1,

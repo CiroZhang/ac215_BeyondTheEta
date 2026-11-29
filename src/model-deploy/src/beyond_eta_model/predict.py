@@ -8,10 +8,15 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from . import live
+from . import live, predlog
 
-# weights/ sits at the service root (src/model-deploy/weights, /app/weights in the container)
+# weights/ sits at the service root (src/model-deploy/weights, /app/weights in the container): stop details, ride
+# times and the Milestone 2 models, all small and in git.
 WEIGHTS = Path(os.environ.get("WEIGHTS_DIR", Path(__file__).resolve().parents[2] / "weights"))
+# The live model is NOT in the image: LIVE_MODEL_DIR is one model folder (live_forest.json + 4 forests). On Cloud Run
+# it is in the bucket, mounted read-only at /models; the pipeline switches models by changing this one setting.
+# Locally it defaults to weights/, where you download a model folder by hand.
+LIVE_DIR = Path(os.environ.get("LIVE_MODEL_DIR", WEIGHTS))
 CATEGORICAL = ["route", "direction_id", "stop_id", "standard_type", "point_type", "day_of_week"]
 NUMERIC = ["time_point_order", "hour_sin", "hour_cos", "sched_min"]
 REQUIRED = ["route", "start_id", "stop_id", "scheduled"]
@@ -26,19 +31,27 @@ def load(name: str) -> dict:
     return json.loads((WEIGHTS / name).read_text())
 
 
-# Loads one saved model (.joblib) from weights/, which is built into the Docker image, and keeps it in memory.
-# Used for the 4 live forests and the Milestone 2 models; the forests are ~90 MB each, hence 2 GiB on Cloud Run.
+# Loads one saved Milestone 2 model (.joblib) from weights/, which is in the image, and keeps it in memory.
+# Used for ?model=random_forest and ?model=mlp; the live forests are loaded by load_live() instead.
 @cache
 def load_model(name: str):
     return joblib.load(WEIGHTS / f"{name}.joblib")
 
 
-# Loads live_forest.json and the 4 forests it names (5, 15, 30 min and "none").
-# The default model: serve.py calls it at startup, and predict() / live_forest_predict() use it for every request.
+# Loads live_forest.json and the 4 forests it names (5, 15, 30 min and "none") from LIVE_MODEL_DIR, once.
+# The default model: serve.py calls it at startup (~1.5 GB, hence 2 GiB on Cloud Run), predict() uses it every request.
+@cache
 def load_live() -> tuple[dict, dict]:
-    """The live forests (live_model.ipynb): settings, and one forest per horizon plus 'none' (no live data)."""
-    meta = load("live_forest.json")
-    return meta, {name: load_model(f"live_forest_{name}") for name in meta["shift"]}
+    """The live forests (live_model.ipynb / train_live.py): settings, and one forest per horizon plus 'none'."""
+    meta = json.loads((LIVE_DIR / "live_forest.json").read_text())
+    return meta, {name: joblib.load(LIVE_DIR / f"live_forest_{name}.joblib") for name in meta["shift"]}
+
+
+# The live model's version, shown in every answer and in the prediction log: the pipeline run that trained it, or for
+# the first live model (trained in live_model.ipynb, no run ID) its data snapshot.
+def model_version() -> str:
+    meta = load_live()[0]
+    return meta.get("run_id") or meta["snapshot_id"]
 
 
 # Chooses which forest answers from how far ahead the bus is: round up to 5/15/30, and past 30 min use "none".
@@ -113,7 +126,7 @@ def live_inputs(trip: dict, legs: tuple[dict, dict], lookup: dict, now: pd.Times
     """For both stops of a trip: minutes until the bus is due, and this bus's live position if it is out today."""
     out = []
     ahead = [(e["scheduled"] - now).total_seconds() / 60 for e in legs]
-    trip_live = None
+    trip_live, trip_id = None, None
     if 0 < ahead[0] <= max_ahead or 0 < ahead[1] <= max_ahead:
         try:
             trip_id = live.find_trip(str(trip["route"]), legs[0]["stop_id"], legs[0]["scheduled"])
@@ -131,7 +144,7 @@ def live_inputs(trip: dict, legs: tuple[dict, dict], lookup: dict, now: pd.Times
                 status = "reading"
             elif live.not_started(*trip_live, now):
                 status = "not started"
-        out.append({"minutes_ahead": max(mins, 0.0), "live": feats, "status": status})
+        out.append({"minutes_ahead": max(mins, 0.0), "live": feats, "status": status, "trip_id": trip_id})
     return out
 
 
@@ -217,6 +230,10 @@ def predict(trips: list[dict], model_name: str = "live_forest", now: pd.Timestam
             "arrival": at(events[2 * i + 1], low_mid_high[2 * i + 1], inputs[2 * i + 1]),
         }
         if model_name == "live_forest":
+            out["model_version"] = model_version()
             out["weather"] = live.weather_at(events[2 * i]["scheduled"])
         results.append(out)
+    # every stop predicted, saved so the pipeline can grade it once MBTA publishes the actual arrivals
+    version = model_version() if model_name == "live_forest" else model_name
+    predlog.write(predlog.records(trips, events, low_mid_high, inputs, model_name, version, now))
     return results

@@ -93,3 +93,58 @@ def test_far_ahead_uses_no_live_data(monkeypatch):
 def test_nearest_forest(minutes, forest):
     meta = predict_module.load_live()[0]
     assert predict_module.pick_forest(minutes, meta) == forest
+
+
+@pytest.fixture
+def fresh_status(monkeypatch):
+    """Each test starts with no cache and both outside APIs unknown."""
+    monkeypatch.setattr(live, "_cache", {})
+    for s in live._status.values():
+        s.update(ok=None, last_ok=None, last_error=None, last_error_at=None, failures_in_a_row=0, paused_until=None,
+                 latency_ms=None)
+
+
+def test_a_failing_source_is_paused_then_tried_again(monkeypatch, fresh_status):
+    calls = []
+
+    def down(*a, **k):
+        calls.append(1)
+        raise OSError("connection refused")
+    monkeypatch.setattr(live.urllib.request, "urlopen", down)
+    for i in range(live.FAILS_BEFORE_PAUSE):
+        with pytest.raises(OSError):
+            live.get_json(f"{live.MBTA}/vehicles?x={i}", 15)
+    with pytest.raises(live.SourceDown):  # paused: no 4 s timeout for this rider
+        live.get_json(f"{live.MBTA}/vehicles?x=next", 15)
+    assert len(calls) == live.FAILS_BEFORE_PAUSE
+    assert live.status()["mbta"]["paused"] and live.status()["mbta"]["ok"] is False
+    assert live.status()["weather"]["ok"] is None  # the other source is not affected
+
+    clock = live.time.time() + live.PAUSE_S + 1  # after the pause, the next call goes out again
+    monkeypatch.setattr(live.time, "time", lambda: clock)
+    with pytest.raises(OSError):
+        live.get_json(f"{live.MBTA}/vehicles?x=later", 15)
+    assert len(calls) == live.FAILS_BEFORE_PAUSE + 1
+
+
+def test_success_resets_the_failure_count(monkeypatch, fresh_status):
+    class Ok:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b'{"data": []}'
+    live._status["mbta"]["failures_in_a_row"] = 2
+    monkeypatch.setattr(live.urllib.request, "urlopen", lambda *a, **k: Ok())
+    assert live.mbta("vehicles", 15, route="1") == []
+    assert live.status()["mbta"]["ok"] is True and live.status()["mbta"]["failures_in_a_row"] == 0
+
+
+def test_mbta_paused_still_predicts_without_live_data(monkeypatch, fresh_status):
+    monkeypatch.setattr(live, "weather_at", lambda when: None)
+    live._status["mbta"].update(paused_until=live.time.time() + 60, failures_in_a_row=3, ok=False)
+    [out] = predict([TRIP], now=NOW)
+    assert out["departure"]["live_status"] == "unknown" and out["departure"]["forest"] == "no live data"

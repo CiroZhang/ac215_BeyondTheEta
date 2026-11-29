@@ -16,21 +16,82 @@ WEATHER_URL = ("https://api.open-meteo.com/v1/forecast?latitude=42.37&longitude=
                "&hourly=temperature_2m,precipitation,snowfall&timezone=America%2FNew_York")
 HEAVY_SNOW_CM_H = 0.5  # above this, buses ran about twice as late in 2025 (improvements.ipynb)
 TIMEOUT_S = 4
+FAILS_BEFORE_PAUSE = 3  # after this many failures in a row, stop calling that service for PAUSE_S
+PAUSE_S = 60
 _cache: dict[str, tuple[float, object]] = {}
 
 
+class SourceDown(Exception):
+    """Raised instead of calling a service that failed FAILS_BEFORE_PAUSE times in a row, until PAUSE_S has passed."""
+
+
+# What the service knows about each outside API, from the real calls it made (no extra requests). GET /health shows it.
+# The pause means a down MBTA costs one 4 s timeout per minute instead of 4 s on every rider's request.
+_status: dict[str, dict] = {name: {"ok": None, "last_ok": None, "last_error": None, "last_error_at": None,
+                                   "failures_in_a_row": 0, "paused_until": None, "latency_ms": None}
+                            for name in ("mbta", "weather")}
+
+
+def source_of(url: str) -> str:
+    return "mbta" if url.startswith(MBTA) else "weather"
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+# Snapshot of _status for /health: per source, whether its last call worked, when, and whether it is paused.
+def status() -> dict:
+    out = {}
+    for name, s in _status.items():
+        paused = s["paused_until"] is not None and time.time() < s["paused_until"]
+        out[name] = {k: v for k, v in s.items() if k != "paused_until"} | {"paused": paused}
+    return out
+
+
 # Downloads a JSON page (MBTA or Open-Meteo) and remembers it for ttl_s seconds, adding the MBTA key if one is set.
-# Every outside call in this service goes through here; the cache keeps us under MBTA's 20 requests a minute.
+# Every outside call in this service goes through here; the cache keeps us under MBTA's 20 requests a minute, and
+# each call updates that source's status (and pauses a source that keeps failing).
 def get_json(url: str, ttl_s: float):
     """GET a JSON document, cached for ttl_s seconds."""
     hit = _cache.get(url)
     if hit and time.time() - hit[0] < ttl_s:
         return hit[1]
+    s = _status[source_of(url)]
+    if s["paused_until"] is not None and time.time() < s["paused_until"]:
+        raise SourceDown(f"{source_of(url)} paused after {s['failures_in_a_row']} failures in a row: {s['last_error']}")
     headers = {"x-api-key": MBTA_KEY} if MBTA_KEY and url.startswith(MBTA) else {}
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT_S) as response:
-        data = json.loads(response.read())
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT_S) as response:
+            data = json.loads(response.read())
+    except Exception as e:
+        s.update(ok=False, last_error=f"{type(e).__name__}: {e}"[:300], last_error_at=_now_iso(),
+                 failures_in_a_row=s["failures_in_a_row"] + 1, latency_ms=round(1000 * (time.time() - t0)))
+        if s["failures_in_a_row"] >= FAILS_BEFORE_PAUSE:
+            s["paused_until"] = time.time() + PAUSE_S
+            log.error("%s failed %d times in a row; pausing calls for %d s", source_of(url), s["failures_in_a_row"], PAUSE_S)
+        raise
+    s.update(ok=True, last_ok=_now_iso(), failures_in_a_row=0, paused_until=None,
+             latency_ms=round(1000 * (time.time() - t0)))
     _cache[url] = (time.time(), data)
     return data
+
+
+# Calls each outside API once, now, with a tiny request (no cache, ignores a pause): GET /health/dependencies.
+# For checking by hand or from an uptime check; the model still answers when either is down, just without that input.
+def probe() -> dict:
+    checks = {"mbta": f"{MBTA}/routes/1", "weather": WEATHER_URL}
+    out = {}
+    for name, url in checks.items():
+        _cache.pop(url, None)
+        _status[name]["paused_until"] = None
+        try:
+            get_json(url, 0)
+            out[name] = {"ok": True, "latency_ms": _status[name]["latency_ms"]}
+        except Exception as e:  # noqa: BLE001 - reported, not raised
+            out[name] = {"ok": False, "error": f"{type(e).__name__}: {e}"[:300], "latency_ms": _status[name]["latency_ms"]}
+    return out
 
 
 # Asks the MBTA V3 API for one kind of record (schedules or vehicles) with filters, e.g. route=1, and returns the rows.

@@ -36,3 +36,4 @@ secrets/
 
 # live forests are ~90 MB each: kept in gs://beyond-the-eta-ml/models/, not in git (src/model-deploy/README.md)
 /src/model-deploy/weights/live_forest_*.joblib
+/src/model-deploy/weights/live_forest.json

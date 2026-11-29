@@ -150,10 +150,11 @@ service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
-From the repo root, first get the model's four live forests (about 90 MB each, so not in git). This needs access
-to the `beyond-the-eta` Google Cloud project; without it, train them again ([`src/model-deploy/README.md`](src/model-deploy/README.md#weights)):
+From the repo root, first get a live model folder: the four forests (about 90 MB each) and their `live_forest.json`,
+which are not in git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
+access to the `beyond-the-eta` Google Cloud project; without it, train one ([`src/model-deploy/README.md`](src/model-deploy/README.md#the-live-model)):
 ```bash
-gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
+gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
 ```
 Without them the `model` container stops at startup, so the `api` never starts. Then:
 ```bash
@@ -244,34 +245,27 @@ gcloud run services update api --region us-east4 --update-env-vars RAG_URL=$RAG
 ```
 
 ### Deploying the live model
-Since Nov 12 the `model` service runs the live model (`model:v2`; details: [`src/model-deploy/README.md`](src/model-deploy/README.md)).
-To build and deploy it again, from the repo root:
+The `model` service loads the live model from the bucket, not from its image: `gs://beyond-the-eta-ml/models/` is
+mounted read-only at `/models`, and `LIVE_MODEL_DIR` names the folder to load (e.g. `/models/ff5237b7d195/live_model`).
+It also writes every prediction to the bucket's `prediction-logs/` (mounted at `/prediction-logs`), which the monthly
+pipeline grades against the real arrivals. The monthly [pipeline](#ml-pipeline-vertex-ai) switches models by changing
+`LIVE_MODEL_DIR` (a new revision, no rebuild). The one-time deploy with both mounts is in
+[`src/pipeline/README.md`](src/pipeline/README.md#the-model-service-reads-the-model-from-the-bucket); the image only
+needs rebuilding when the service's code changes.
 
-1. **Get the forests** into `src/model-deploy/weights/` (about 90 MB each, so not in git):
-   ```bash
-   gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
-   ```
-   (Ciro uploads them there; or run `src/model-training/live_model.ipynb` and copy them from `data/models/ff5237b7d195/live_model/`.)
-2. **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests a
-   minute). Keep it in Secret Manager and let the services' account read it:
-   ```bash
-   printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
-   gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
-     --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
-   ```
-3. **Build and deploy** with more memory (the forests use about 1.5 GB):
-   ```bash
-   gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2
-   gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
-   ```
-   Once the `mbta-api-key` secret exists, add `--set-secrets MBTA_API_KEY=mbta-api-key:latest` to the deploy line.
-   `src/model-deploy/.gcloudignore` makes Cloud Build upload the forests even though git ignores them.
-4. **Check** that the answer says `"model": "live_forest"`:
-   ```bash
-   curl -X POST https://model-229039346162.us-east4.run.app/predict -H "Content-Type: application/json" -d '{"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-11-16T08:15"}'
-   ```
-   To go back to the Milestone 2 model without rebuilding:
-   `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
+- **Switch models by hand:** `gcloud run services update model --region us-east4 --update-env-vars LIVE_MODEL_DIR=/models/<snapshot>/live_model/<run>`
+  (each switch the pipeline makes is in `gs://beyond-the-eta-ml/models/serving-history.jsonl`).
+- **Check** which model answers: `curl https://model-229039346162.us-east4.run.app/health` gives `model_version`.
+- **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests
+  a minute): keep it in Secret Manager, let the services' account read it, and add
+  `--set-secrets MBTA_API_KEY=mbta-api-key:latest` to the deploy:
+  ```bash
+  printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
+  gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
+    --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
+  ```
+- To go back to the Milestone 2 model without rebuilding:
+  `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
 
 The api needs no change: it reads the same fields (`predicted`, `range`) from the same address, and gets the new
 ranges at once. It does not get live data yet, though: live data is used only for a bus due today within 30 minutes,
@@ -298,19 +292,29 @@ gcloud run services logs read rag --region us-east4 --limit 50
 
 ## ML pipeline (Vertex AI)
 
-`src/pipeline/pipeline.py` submits a Vertex AI pipeline that runs two of our containers as serverless jobs:
-**data** (download + clean → snapshot), then **model-training** (runs `baseline.ipynb`: trains, evaluates against
-the baselines, saves the models and logs the run to W&B). The steps share files through `gs://beyond-the-eta-ml`.
-The W&B key is read from Secret Manager (`wandb-api-key`) at run time, so it never enters the job
-definition. One-time setup and details: [`src/pipeline/README.md`](src/pipeline/README.md). From the repo root:
+`src/pipeline/pipeline.py` runs a Vertex AI pipeline **monthly** (8th, 6 AM Boston time, once MBTA has published the
+previous month) that keeps the live model current without anyone touching it:
+1. **data**: the latest 12 months of MBTA arrivals (e.g. Nov 2025 - Oct 2026) → a cleaned snapshot.
+2. **train_live**: trains the four forests on it and scores them and the live model on the same test days. The new model
+   may go live only if every forest's 80% range holds 77-83% of test buses and none is more than 0.05 min worse (MAE).
+3. **evaluate_live**: grades the live model's logged predictions against the actual arrivals now published (MAE and
+   coverage on real buses, per forest).
+4. **promote**: if allowed, points the `model` service at the new model folder, checks `/health` and `/predict` answer
+   with the new version, and puts the old folder back if not.
+
+Every run's decision, evaluation and outcome are saved in `gs://beyond-the-eta-ml/pipeline-runs/<run>/` and logged to
+W&B (key read from Secret Manager at run time). Setup, schedule and costs: [`src/pipeline/README.md`](src/pipeline/README.md).
+From the repo root:
 ```bash
-gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v1
-gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v1
-gcloud auth application-default login   # once
-uv run src/pipeline/pipeline.py         # prints a link to the run
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v2
+gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v2
+gcloud auth application-default login       # once
+uv run src/pipeline/pipeline.py             # one run now
+uv run src/pipeline/pipeline.py --schedule  # the monthly schedule
 ```
-Results: the run graph and step logs in Vertex AI → Pipelines (`docs/ms3/vertexpipeline.png`); the snapshot,
-models, `metrics.json` and executed notebook in `gs://beyond-the-eta-ml/data/`; the run in W&B (`docs/ms3/wandb_run.png`).
+First run of the training step locally (Nov 2025 - Oct 2026 data): the model live since Nov 12 has drifted on 2026
+buses (MAE 4.59 without live data, and its 80% range holds only 74%), while the retrained one scores 3.98 and 79%
+([`src/model-training/README.md`](src/model-training/README.md#the-pipelines-scripts-locally)).
 
 ## Data and preprocessing
 
@@ -340,6 +344,16 @@ The same inputs always give the same ID, on any machine; any change gives a new 
 rerun with an existing ID does nothing. Hashing the code means a rule edited without bumping
 `CLEANING_VERSION` still gives a new snapshot. `data/processed/LATEST` holds the newest ID for downstream
 containers.
+
+**Rolling window (for the monthly pipeline):** with `WINDOW_MONTHS=12` the data container reads the latest 12 months
+MBTA has published across years (e.g. Nov 2025 - Oct 2026: snapshot `a0064dacec00`, 1.93 million rows), so each new
+month gives a new snapshot ID.
+
+**Clock fix (cleaning version 3):** the raw times are Boston wall-clock time with daylight saving, not the fixed
+UTC−5 clock version 2 assumed, which had put every bus from March to early November an hour late in the hour-of-day
+features (delays were unaffected). Checked against MBTA's archived timetable for July 2025 (route 1's first bus: 04:37
+local, as on the raw clock). January 2026 is published in true UTC and is read as such; every month now has to pass a
+first-bus check before it can enter a snapshot. Details: [`src/data/README.md`](src/data/README.md#cleaning-rules).
 
 The container also makes sure the raw files are the right ones before hashing them. If they were downloaded
 by the container (they have a `SOURCE.json`), it downloads the year again when:
