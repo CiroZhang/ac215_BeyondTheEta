@@ -245,7 +245,7 @@ including how to fix common failures: [`.github/ci.md`](.github/ci.md).
 | api | 63 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, rate limit |
 | data | 25 | cleaning rules, download and re-download logic, snapshot IDs, the full pipeline on sample data |
 | model-deploy | 28 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
-| rag | 18 | PDF chunking and re-indexing, retrieval order, `GET /search` answer shape, report download, the entry point |
+| rag | 22 | PDF chunking and re-indexing, retrieval order, `GET /search` answer shape, `/health` and `/docs`, report download, the entry point |
 
 The model-deploy tests build small stand-in live forests when the real ones aren't in `weights/` (as in CI), and
 the rag tests use a small offline embedding in place of Chroma's ~80 MB model, so no test needs Google Cloud or
@@ -295,7 +295,7 @@ gcloud artifacts repositories create beyond-the-eta --repository-format=docker -
 needs (Apple Silicon Macs build ARM images by default).
 ```bash
 gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2  # get the forests first (see Deploying the live model)
-gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1  # downloads + indexes the reports
+gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v2  # downloads + indexes the reports
 gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2
 gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2
 ```
@@ -303,7 +303,7 @@ gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.de
 **Deploy**, in order:
 ```bash
 gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
-gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
+gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
 gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
 gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
 ```

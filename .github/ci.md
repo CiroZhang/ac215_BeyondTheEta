@@ -27,7 +27,7 @@ All tests run offline: outside services are replaced by fakes, so CI needs no Go
 | api | `beyond_eta_api` | 63 | Gemini, MBTA, the model and rag (`tests/conftest.py`) |
 | data | `beyond_eta_data` | 25 | the MBTA download, using small sample CSVs |
 | model-deploy | `beyond_eta_model` | 28 | MBTA live data and weather; small stand-in live forests when the real ones (~90 MB each, in Cloud Storage) aren't in `weights/` |
-| rag | `beyond_eta_rag` | 18 | the city website; a small offline embedding in place of Chroma's ~80 MB model; PDFs generated in the test |
+| rag | `beyond_eta_rag` | 22 | the city website; a small offline embedding in place of Chroma's ~80 MB model; PDFs generated in the test |
 
 Tools: [pytest](https://docs.pytest.org/) and [pytest-cov](https://pytest-cov.readthedocs.io/) (dev dependencies in
 each service's `pyproject.toml`), [ruff](https://docs.astral.sh/ruff/), [ESLint](https://eslint.org/).
