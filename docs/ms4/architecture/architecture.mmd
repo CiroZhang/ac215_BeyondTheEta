@@ -1,0 +1,45 @@
+%% High-level architecture of Beyond the ETA (Milestone 4).
+%% Render: mmdc -i architecture.mmd -o architecture.png -s 2 -b white
+flowchart LR
+    user(["Student<br/>(browser)"])
+
+    subgraph app["App: docker compose up / Cloud Run"]
+        fe["<b>Frontend</b><br/>nginx + index.html<br/>:8080"]
+        api["<b>API</b><br/>FastAPI · POST /chat<br/>:8000"]
+        model["<b>Model service</b><br/>FastAPI · POST /predict<br/>:8001"]
+        rag["<b>RAG service</b><br/>ChromaDB · GET /search<br/>:8001"]
+    end
+
+    subgraph ext["External services"]
+        gemini["Gemini<br/>(Vertex AI)"]
+        mbta["MBTA V3 API<br/>(schedules, live buses)"]
+    end
+
+    subgraph offline["Offline: data and training"]
+        raw[("MBTA arrival CSVs<br/>(DVC / GCS)")]
+        data["<b>Data</b><br/>clean → snapshot"]
+        train["<b>Model training</b><br/>Vertex AI pipeline + W&B"]
+        reports[("Cambridge construction<br/>report PDFs")]
+    end
+
+    user -->|"chat message"| fe
+    fe -->|"/chat (proxy)"| api
+    api -->|"read message,<br/>write reply"| gemini
+    api -->|"next buses"| mbta
+    api -->|"ETA + range"| model
+    api -->|"construction notes"| rag
+    model -.->|"live delay"| mbta
+
+    raw --> data --> train
+    train ==>|"weights"| model
+    reports ==>|"indexed at build"| rag
+
+    classDef svc fill:#fff5f5,stroke:#a51c30,stroke-width:1.5px,color:#1a1a1a;
+    classDef extc fill:#f3f4f6,stroke:#6b7280,color:#1a1a1a;
+    classDef off fill:#eef4ff,stroke:#3b5bab,color:#1a1a1a;
+    class fe,api,model,rag svc;
+    class gemini,mbta extc;
+    class raw,data,train,reports off;
+    style app fill:#fffdf8,stroke:#a51c30,stroke-dasharray:4 3;
+    style ext fill:#fafafa,stroke:#9ca3af,stroke-dasharray:4 3;
+    style offline fill:#f8faff,stroke:#3b5bab,stroke-dasharray:4 3;

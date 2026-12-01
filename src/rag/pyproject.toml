@@ -5,7 +5,9 @@ description = "Construction-notice RAG pipeline skeleton"
 requires-python = ">=3.12"
 dependencies = [
     "chromadb>=1.5.9",
+    "fastapi>=0.143",
     "pymupdf>=1.28.2",
+    "uvicorn>=0.54",
 ]
 
 [project.scripts]
@@ -17,6 +19,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
 ]

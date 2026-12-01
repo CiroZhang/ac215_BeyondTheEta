@@ -71,6 +71,8 @@ docker compose run --build --rm --no-deps rag
 ```
 
 - In the full pipeline rag keeps running afterwards and serves `/search?q=...` to the api.
+  The search server is a FastAPI app: `GET /search?q=...`, `GET /health`, and interactive docs at `/docs`
+  (http://localhost:8002/docs under Docker Compose). Full reference: [`docs/ms4/api/API.md`](../../docs/ms4/api/API.md#6-rag-construction-report-search).
 - Embedding cache: persistent `rag-model-cache` volume.
 - First run needs internet and may take several minutes.
 - Expected RAG log: download → ingest → query → three passages with sources.

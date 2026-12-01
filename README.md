@@ -249,7 +249,7 @@ including how to fix common failures: [`.github/ci.md`](.github/ci.md).
 | api | 63 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, rate limit |
 | data | 25 | cleaning rules, download and re-download logic, snapshot IDs, the full pipeline on sample data |
 | model-deploy | 28 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
-| rag | 18 | PDF chunking and re-indexing, retrieval order, `GET /search` answer shape, report download, the entry point |
+| rag | 22 | PDF chunking and re-indexing, retrieval order, `GET /search` answer shape, `/health` and `/docs`, report download, the entry point |
 
 The model-deploy tests build small stand-in live forests when the real ones aren't in `weights/` (as in CI), and
 the rag tests use a small offline embedding in place of Chroma's ~80 MB model, so no test needs Google Cloud or

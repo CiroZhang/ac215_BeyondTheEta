@@ -43,8 +43,11 @@ services:
   rag:
     build: ./src/rag
     command: ["uv", "run", "--locked", "beyond-eta-rag", "--serve"]
-    healthcheck:  # healthy once /search is up
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8001))"]
+    # search API: GET localhost:8002/search?q=..., docs at localhost:8002/docs
+    ports:
+      - "8002:8001"
+    healthcheck:  # healthy once the index is open and /health answers
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 10s
       start_period: 10m  # first run downloads + ingests everything, takes a while
     volumes:
