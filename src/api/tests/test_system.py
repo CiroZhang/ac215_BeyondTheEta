@@ -1,0 +1,197 @@
+# System tests: a real Chrome opens the real page (src/frontend/index.html) and chats with the real api, the way a user
+# would. Only the outside services are fake (conftest.py), so they run offline apart from the map tiles and Leaflet.
+# The page and the api are served from one address, like nginx does, by a small server started for each test.
+import io
+import socket
+import threading
+import time
+from pathlib import Path
+
+import pytest
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+
+from beyond_eta_api import app as app_module
+from beyond_eta_api import chat
+from beyond_eta_api.app import app
+from beyond_eta_api.stops_table import PLACES
+
+sync_api = pytest.importorskip("playwright.sync_api")
+PAGE = Path(__file__).resolve().parents[2] / "frontend" / "index.html"
+
+
+# Serves the page at /app and everything else (/chat, /warm, /health) from the api, on a free local port.
+# Gives back the page's address; the server stops when the test ends.
+@pytest.fixture
+def site(monkeypatch):
+    monkeypatch.setattr(app_module, "urlopen", lambda url, timeout: io.BytesIO())  # /warm wakes nothing
+    both = FastAPI()
+    both.add_api_route("/app", lambda: FileResponse(PAGE))
+    both.mount("/", app)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(both, port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}/app"
+    server.should_exit = True
+
+
+# Opens Chrome (the installed Google Chrome, so no browser download is needed) with a fresh page.
+@pytest.fixture
+def page():
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        yield browser.new_page()
+        browser.close()
+
+
+# While the api works, a thinking bubble shows and Send is disabled; then the reply, its sources, the routes under it,
+# and a map that opens and closes.
+def test_a_question_shows_the_reply_routes_sources_and_map(site, page, gemini, monkeypatch):
+    gemini_wait = threading.Event()
+
+    def ask_gemini(*args, **kwargs):  # holds each Gemini call until the test has seen the thinking bubble
+        gemini_wait.wait(5)
+        return gemini.ask_gemini(*args, **kwargs)
+
+    monkeypatch.setattr(chat, "ask_gemini", ask_gemini)
+    page.goto(site)
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    sync_api.expect(page.locator(".thinking")).to_be_visible()
+    sync_api.expect(page.locator("#send")).to_be_disabled()
+    gemini_wait.set()
+
+    sync_api.expect(page.locator(".msg.bot").last).to_have_text("Take Bus 66.")
+    sync_api.expect(page.locator("#send")).to_be_enabled()
+    sync_api.expect(page.locator(".sources a")).to_have_count(1)  # the one recent report naming Harvard Square
+    assert page.locator(".sources a").first.get_attribute("href") == "https://example.org/nov9.pdf"
+    sync_api.expect(page.locator(".results")).to_have_count(1)
+    sync_api.expect(page.locator(".tl-row")).to_have_count(3)  # Bus 66, Walk, Bus 86
+    sync_api.expect(page.locator(".tl-row.selected")).to_contain_text("Bus 66")
+    sync_api.expect(page.locator(".results .trip")).to_have_text(
+        "Harvard Science and Engineering Complex → Widener Library, leaving 8:00 AM")
+
+    sync_api.expect(page.locator(".results .map")).to_be_hidden()
+    page.get_by_role("button", name="Show map").click()
+    sync_api.expect(page.locator(".results .map.leaflet-container")).to_be_visible()
+    sync_api.expect(page.locator(".leaflet-overlay-pane path")).to_have_count(4)  # walk line, bus line, start, end
+    page.get_by_role("button", name="Hide map").click()
+    sync_api.expect(page.locator(".results .map")).to_be_hidden()
+
+
+# Clicking a route selects it, and Details shows its steps; Back returns to the chat.
+def test_route_details(site, page):
+    page.goto(site)
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    page.locator(".tl-row", has_text="Walk").click()
+    sync_api.expect(page.locator(".pick")).to_contain_text("Walking time is steady")
+    page.locator(".pick button").click()
+    sync_api.expect(page.locator("#dName")).to_have_text("Walk")
+    sync_api.expect(page.locator("#dLegs")).to_contain_text("Walk to Widener Library")
+    page.get_by_role("button", name="Back to chat").click()
+    sync_api.expect(page.locator("#chat")).to_be_visible()
+
+
+# A reply without routes (one place missing) adds no results; earlier results stay; New chat clears everything.
+def test_reply_without_routes_adds_no_results_and_new_chat_clears(site, page, gemini):
+    page.goto(site)
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    sync_api.expect(page.locator(".results")).to_have_count(1)
+
+    gemini.trip = gemini.trip.model_copy(update={"origin": None})
+    gemini.reply = "Where are you starting from?"
+    page.locator("#msg").fill("how do I get to Widener?")
+    page.locator("#msg").press("Enter")
+    sync_api.expect(page.locator(".msg.bot").last).to_have_text("Where are you starting from?")
+    sync_api.expect(page.locator(".results")).to_have_count(1)
+
+    page.get_by_role("button", name="New chat").click()
+    sync_api.expect(page.locator(".msg")).to_have_count(0)
+    sync_api.expect(page.locator("#examples")).to_be_visible()
+
+
+# A server error and the chat limit each get their own message, and Send works again afterwards.
+@pytest.mark.parametrize("status, detail, expected", [
+    (500, "boom", "Something went wrong on our side. Please try again in a moment."),
+    (429, "Too many requests right now. Please try again in a minute.",
+     "Too many requests right now. Please try again in a minute."),
+])
+def test_errors_get_their_own_message(site, page, monkeypatch, status, detail, expected):
+    from fastapi import HTTPException
+
+    def failing(message, history):
+        raise HTTPException(status_code=status, detail=detail)
+
+    monkeypatch.setattr(app_module, "chat_reply", failing)
+    page.goto(site)
+    page.locator("#msg").fill("SEC to Widener")
+    page.locator("#msg").press("Enter")
+    sync_api.expect(page.locator(".msg.bot").last).to_have_text(expected)
+    sync_api.expect(page.locator("#send")).to_be_enabled()
+
+
+# A trip with a stop shows one results block per leg, each labeled and with its own map.
+def test_a_trip_with_a_stop_shows_one_block_per_leg(site, page, gemini):
+    gemini.trip = gemini.trip.model_copy(update={"stops": ["Widener Library"],
+                                                 "destination": "Harvard Science and Engineering Complex"})
+    page.goto(site)
+    page.locator("#msg").fill("SEC to Widener and back")
+    page.locator("#msg").press("Enter")
+    sync_api.expect(page.locator(".results")).to_have_count(2)
+    sync_api.expect(page.locator(".results .trip").first).to_contain_text("Leg 1 of 2: Harvard Science")
+    sync_api.expect(page.locator(".results .trip").last).to_contain_text("Leg 2 of 2: Widener Library →")
+    page.locator(".results").last.get_by_role("button", name="Show map").click()
+    sync_api.expect(page.locator(".results").last.locator(".map.leaflet-container")).to_be_visible()
+    sync_api.expect(page.locator(".results").first.locator(".map")).to_be_hidden()
+
+
+# A two-bus trip draws both bus parts on its map: the walking line, two bus lines, and the start and end circles.
+def test_a_connection_shows_both_buses_on_the_map(site, page, gemini, services):
+    services.schedule.update({"70": ["2026-11-02T08:50:00-05:00"], "1": ["2026-11-02T08:55:00-05:00"]})
+    services.arrival.update({"70": ("2026-11-02T09:01-05:00", "2026-11-02T09:12-05:00"),
+                             "1": ("2026-11-02T09:30-05:00", "2026-11-02T09:40-05:00")})
+    gemini.trip = gemini.trip.model_copy(update={"origin": "Longwood Medical Area", "destination": "Central Square"})
+    page.goto(site)
+    page.locator("#msg").fill("Longwood to Central Square")
+    page.locator("#msg").press("Enter")
+    page.locator(".tl-row", has_text="Bus 66 → Bus 70").click()
+    page.get_by_role("button", name="Show map").click()
+    sync_api.expect(page.locator(".leaflet-overlay-pane path")).to_have_count(5)
+    # Walking and the two-bus trips arrive far apart, so the time axis spaces its labels out instead of one every 5 min.
+    assert 2 <= page.locator(".tl-axis span").count() <= 7
+
+
+# New chat works while a question is still being answered: it clears at once, and the late answer never appears.
+def test_new_chat_while_waiting_cancels_the_question(site, page, gemini, monkeypatch):
+    gemini_wait = threading.Event()
+
+    def ask_gemini(*args, **kwargs):  # holds Gemini until New chat has been pressed
+        gemini_wait.wait(5)
+        return gemini.ask_gemini(*args, **kwargs)
+
+    monkeypatch.setattr(chat, "ask_gemini", ask_gemini)
+    page.goto(site)
+    page.locator("#msg").fill("SEC to Widener")
+    page.locator("#msg").press("Enter")
+    sync_api.expect(page.locator(".thinking")).to_be_visible()
+    page.get_by_role("button", name="New chat").click()
+    sync_api.expect(page.locator(".msg")).to_have_count(0)
+    sync_api.expect(page.locator("#send")).to_be_enabled()
+    gemini_wait.set()
+    page.wait_for_timeout(1500)  # long enough for the cancelled answer to have come back
+    sync_api.expect(page.locator(".msg")).to_have_count(0)
+    sync_api.expect(page.locator(".results")).to_have_count(0)
+
+
+# The Places button opens the list of every place the api knows, each once; Back returns to the chat.
+def test_places_lists_every_place_the_api_knows(site, page):
+    page.goto(site)
+    page.get_by_role("button", name="Places", exact=True).click()
+    assert sorted(page.locator("#places li").all_text_contents()) == sorted(PLACES)
+    sync_api.expect(page.locator("#placeCount")).to_have_text(str(len(PLACES)))
+    page.get_by_role("button", name="Back to chat").click()
+    sync_api.expect(page.locator("#chat")).to_be_visible()

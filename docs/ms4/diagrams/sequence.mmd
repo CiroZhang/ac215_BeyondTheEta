@@ -1,0 +1,50 @@
+---
+config:
+  fontSize: 52
+  sequence:
+    width: 170
+    actorMargin: 20
+    height: 130
+    noteMargin: 30
+---
+sequenceDiagram
+    autonumber
+    actor rider as Rider
+    box rgb(219,234,254) Frontend
+    participant page as Page and<br>nginx
+    end
+    box rgb(220,252,231) API
+    participant api as API
+    end
+    box rgb(254,243,199) Model and data
+    participant model as Model
+    participant rag as RAG
+    end
+    box rgb(243,244,246) Outside services
+    participant gemini as Gemini
+    participant mbta as MBTA
+    participant walker as Walking<br>router
+    end
+
+    page->>api: POST /warm
+    api--)model: GET /health
+    api--)rag: GET /search
+    rider->>page: types a question
+    page->>api: POST /chat
+    Note over api: checks the message<br>and the limit
+    api->>gemini: read the message
+    gemini-->>api: places, time, route
+    Note over api: finds bus options
+    api->>mbta: next departures
+    mbta-->>api: times, trip IDs
+    api->>model: POST /predict
+    model-->>api: usual and latest arrival
+    Note over api,mbta: 8 to 11 run at once for each bus option,<br>and again for each leg of a trip with stops.<br>Each call is tried twice. Model down: MBTA timetable.
+    api->>walker: walk the whole way
+    walker-->>api: minutes and path
+    api->>rag: GET /search
+    rag-->>api: passages
+    api->>gemini: write the reply from the facts
+    gemini-->>api: reply text
+    api-->>page: reply, trips, notices
+    page->>rider: reply, timeline, map

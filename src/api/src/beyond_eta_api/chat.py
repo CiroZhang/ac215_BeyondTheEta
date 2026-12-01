@@ -1,36 +1,51 @@
 # Runs the conversation: Gemini reads each message, the code builds the routes, and Gemini writes the reply.
 # app.py's /chat calls chat_reply(), which uses reliability.py for the routes and rag.py for construction notices.
 import json
-import logging
 import os
-from datetime import datetime
+from datetime import date, datetime
+from itertools import pairwise
+from time import perf_counter
+from typing import NamedTuple
 
 from google import genai
 from google.genai import types
 
+from .places import BusOption, Transfer, bus_options, find_place, transfer_options
 from .rag import construction_notices
-from .reliability import BOSTON, BUSES, PATH, PLACES, ranked_routes, to_minute
-from .schemas import ChatResponse, Notice, Route, Trip, TripRequest, Turn
+from .reliability import BOSTON, hhmm, log_event, ranked_routes, service_day, to_minute
+from .schemas import ChatResponse, Notice, Place, Route, Trip, TripPlan, TripRequest, Turn
+from .stops_table import NICKNAMES, PLACES
 
-log = logging.getLogger(__name__)
 MODEL = "gemini-3.5-flash-lite"
 
-READ = """You read one message sent to a campus transit app and fill in the trip fields.
-Known places: "SEC" (Science and Engineering Complex, in Allston) and "Widener" (Widener Library, in Harvard Yard). Any other place is "other".
-- origin, destination: the places named in the new message. If only one is named, the other is the other known place. If none are named, use the trip from the conversation. If there is no trip at all, null.
+READ = """You read one message sent to a Boston-area transit app and fill in the trip fields.
+- origin, destination: the start and the final destination, each exactly as named in the list of places below. Match what the user wrote to the closest place in the list, including nicknames and a place right next to a listed one. A place the list doesn't cover is "other". Take them from the new message; a place it doesn't name comes from the trip in the conversation. If there is none, or the user's place could mean several places in the list (like "the hospital"), use null.
+- stops: places the user wants to go through on the way, in order, named the same way (for "A to B to C", B), else an empty list.
 - leave_at: the leave time as 24-hour "HH:MM" from the new message, else from the trip in the conversation, else null.
-- route: "Bus 66", "Bus 86" or "Walk" if the message asks about one of them, else null."""
+- route: "Bus 1", "Bus 66", "Bus 70", "Bus 86" or "Walk" if the message asks about one of them, else null.
 
-WRITE = """You write the reply for Beyond the ETA, an app that compares how reliable the bus and walking routes between the SEC and Widener Library are, in either direction.
+Places: """ + "; ".join(PLACES) + """
+Nicknames: """ + "; ".join(f"{nickname} = {name}" for nickname, name in NICKNAMES.items())
+
+WRITE = """You write the reply for Beyond the ETA, an app that compares how reliable bus and walking routes are for trips around Cambridge, Allston and Boston, using MBTA buses 1, 66, 70 and 86.
 Use only the facts in the JSON you're given. Never invent times, routes or delays.
 Answer the new message using the conversation. Don't repeat the last answer. If the message isn't about the trip, reply briefly and kindly, then offer to help with the trip.
-If routes is empty, there is no trip to show. Say in a friendly way what the app can do.
+If missing is given, ask for those places (the start, the destination). If the message named a place that could mean several, ask which one.
+If not_covered is given, say the app doesn't cover that place (the start, a stop, the destination) yet. It covers places near buses 1, 66, 70 and 86: Harvard Square and the Harvard campus, Allston, Brighton, Brookline, Longwood, Mission Hill, Roxbury, Back Bay, Central Square, MIT, Watertown and Waltham.
+If trips is empty and none of these apply, there is no trip to show. Say in a friendly way what the app can do.
+The Places button at the top of the page lists every place the app covers. Point to it when a place isn't covered or the user asks which places are covered, and if the user says a place is nearby, suggest they name a place from that list instead.
+trips lists the legs of the trip in order: one leg for a simple trip, more when the user stops on the way. Each later leg starts when you'd usually arrive by the recommended route of the leg before.
+For each leg:
+- routes lists every option, sorted by latest arrival, earliest first. A route's role, when given, says how to describe it: "recommended" is the surest to get there in time; "usually faster but riskier" is usually quicker but can take longer. If the user asked about one route, answer about that route. Otherwise start with the recommended route, by name, and mention a "usually faster but riskier" route after it. Describe any other route only by its times. Never call a route faster, slower, safer or riskier unless its role says so.
+- A route named like "Bus 66 → Bus 1" takes two buses with one change; its steps say where to change. If a wait step says a late bus can miss the next one, mention that the connection is tight.
+- If no_bus_nearby is given, say no single bus of ours connects that leg's two places directly (offer any two-bus routes instead). If its routes is empty, say there is no route for that leg, so the rest of the trip wasn't planned.
+- If no_more_buses is given, say those buses have no more trips scheduled that night. If unavailable is given, say the bus times for those buses can't be reached right now.
+- A route whose reliability is "timetable only" has no prediction: say its times come from the MBTA timetable and may be off.
 "usual" is the typical trip time and "latest" is the time 9 in 10 trips beat.
-routes lists every option for the trip, sorted by latest arrival, earliest first. If the user asked about one route, answer about that route. Otherwise recommend the first route. If faster_alternative is given, say that route is usually faster but can take longer. Otherwise don't call any route faster.
 Use the clock times given, including next_bus (the scheduled bus to catch). Don't calculate new ones.
-If no_more_buses is given, tell the user those buses have no more trips scheduled that night.
-construction_passages are past reports found by text search and may not apply. Mention one only if it names a street on the route, with its report date.
-Two or three short sentences, plain text, no markdown."""
+leave_at is when the rider leaves, not a time to arrive by. leave_day is "today" or "tomorrow". If it is "tomorrow", say the times are for tomorrow.
+construction_passages are Cambridge construction reports from the last four weeks that name a street the bus uses. If there are any, mention the most relevant one in a short clause, with its report week.
+Two or three short sentences for one leg, about two per leg for more, plain text, no markdown."""
 
 UNAVAILABLE = "I can't reach Gemini right now. Please try again in a minute."
 
@@ -53,7 +68,7 @@ def ask_gemini(instructions: str, contents: str, schema: type | None = None):
         )
         return client.models.generate_content(model=MODEL, contents=contents, config=config)
     except Exception as err:  # noqa: BLE001
-        log.warning("Gemini call failed: %s", err)
+        log_event("ERROR", "gemini_failed", error=err)
         return None
 
 
@@ -68,14 +83,12 @@ def format_clock_time(total_minutes: int) -> str:
 # Describes one route for Gemini: its usual and latest minutes and arrival times, its reliability, its next bus and its steps.
 # build_reply_facts() calls it for each route, counting from the trip's leave time.
 def route_reply_facts(route: Route, leave_minutes: int) -> dict:
-    next_bus = None
-    if route.departures:
-        next_bus = format_clock_time(to_minute(route.departures[0]))
+    next_bus = format_clock_time(to_minute(route.departures[0])) if route.departures else None
     return {
         "name": route.name,
         "usual_min": route.med,
         "latest_min": route.p90,
-        "reliability": route.level,
+        "reliability": route.level or "timetable only",
         "arrive_usual": format_clock_time(leave_minutes + route.med),
         "arrive_latest": format_clock_time(leave_minutes + route.p90),
         "next_bus": next_bus,
@@ -83,69 +96,145 @@ def route_reply_facts(route: Route, leave_minutes: int) -> dict:
     }
 
 
-# Collects everything Gemini needs to write the reply: the conversation, the routes with their clock times, and the notices.
+# The result of planning one leg: its trip, ranked routes, the buses whose times couldn't be reached, the buses with no
+# more trips that night, whether no bus connects its two places, when it starts, and its bus options (with their stops).
+# plan_leg() builds it; plan_trip() collects them.
+class PlannedLeg(NamedTuple):
+    trip: Trip
+    routes: list[Route]
+    unavailable: list[str]
+    finished: list[str]
+    no_bus_nearby: bool
+    leave_minutes: int
+    options: list[BusOption | Transfer] = []
+
+
+# Describes one leg for Gemini: its places, its routes with their clock times and roles, and what is missing or unavailable.
+# build_reply_facts() calls it for each leg.
+def leg_reply_facts(leg: PlannedLeg) -> dict:
+    facts = {
+        "trip": f"{leg.trip.origin} to {leg.trip.destination}",
+        "leave_at": format_clock_time(leg.leave_minutes),
+        "routes": [route_reply_facts(route, leg.leave_minutes) for route in leg.routes],
+    }
+    if leg.routes:
+        # Each route's role is decided here, so Gemini never has to compare routes: the first is recommended, and
+        # the route with the shortest usual trip, when it isn't the first (routes are ranked by latest arrival), is
+        # usually faster but riskier.
+        facts["routes"][0]["role"] = "recommended"
+        fastest = min(range(len(leg.routes)), key=lambda i: leg.routes[i].med)
+        if fastest != 0:
+            facts["routes"][fastest]["role"] = "usually faster but riskier"
+    if leg.no_bus_nearby:
+        facts["no_bus_nearby"] = True
+    if leg.finished:
+        facts["no_more_buses"] = leg.finished
+    if leg.unavailable:
+        facts["unavailable"] = leg.unavailable
+    return facts
+
+
+# Collects everything Gemini needs to write the reply: the conversation, each leg with its routes and clock times, the
+# notices, and any problem finding the trip (problems: missing or not_covered).
 # Called by chat_reply() before the writing request; working out the times here means Gemini never calculates them.
-def build_reply_facts(conversation: str, message: str, trip_request: TripRequest, leave_minutes: int,
-                      routes: list[Route], notices: list[Notice]) -> dict:
-    reply_facts = {
+def build_reply_facts(conversation: str, message: str, trip_request: TripRequest, leave_day: str,
+                      legs: list[PlannedLeg], notices: list[Notice], problems: dict) -> dict:
+    return {
         "conversation": conversation,
         "message": message,
-        "leave_at": format_clock_time(leave_minutes),
+        "leave_day": leave_day,
         "asked_about": trip_request.route,
-        "routes": [route_reply_facts(route, leave_minutes) for route in routes],
+        "trips": [leg_reply_facts(leg) for leg in legs],
         "construction_passages": [notice.model_dump() for notice in notices],
+        **problems,
     }
-    if routes:
-        reply_facts["trip"] = f"{PLACES[trip_request.origin]} to {PLACES[trip_request.destination]}"
 
-        # Routes are ranked by latest arrival, so the route with the shortest usual trip may come later.
-        fastest_route = min(routes, key=lambda route: route.med)
-        if fastest_route is not routes[0]:
-            reply_facts["faster_alternative"] = fastest_route.name
 
-        # trip_routes() leaves out a bus that has no more trips that night.
-        route_names = [route.name for route in routes]
-        stopped_buses = [f"Bus {bus}" for bus in BUSES if f"Bus {bus}" not in route_names]
-        if stopped_buses:
-            reply_facts["no_more_buses"] = stopped_buses
-    return reply_facts
+# Plans one leg between two places: the buses the model knows between them (or two-bus trips with one change when no
+# single bus connects them), plus walking the whole way, ranked.
+# Called by plan_trip() for each leg, with the time that leg starts.
+def plan_leg(origin: Place, destination: Place, leave_minutes: int, day: date) -> PlannedLeg:
+    trip = Trip(origin=origin.name, destination=destination.name, leave_at=hhmm(leave_minutes))
+    options = bus_options(origin, destination)
+    # Two buses with one change only when no single bus connects the places.
+    all_options = options or transfer_options(origin, destination)
+    routes, unavailable, finished = ranked_routes(origin, destination, all_options, leave_minutes, day)
+    return PlannedLeg(trip, routes, unavailable, finished, not options, leave_minutes, all_options)
+
+
+# Looks up the start, any stops and the destination in our list, then plans each leg in order. A later leg starts when
+# you'd usually arrive by the recommended route of the leg before; after a leg with no route, the rest isn't planned.
+# Called by chat_reply(). With neither end named (small talk) there is no trip; with one missing, the reply asks for it.
+def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple[list[PlannedLeg], dict]:
+    if not trip_request.origin and not trip_request.destination:
+        return [], {}
+    missing = [end for end, name in (("start", trip_request.origin), ("destination", trip_request.destination)) if not name]
+    if missing:
+        return [], {"missing": missing}
+
+    names = [trip_request.origin, *trip_request.stops, trip_request.destination]
+    labels = ["start", *[f"stop {n}" for n in range(1, len(trip_request.stops) + 1)], "destination"]
+    places = [find_place(name) for name in names]
+    not_covered = [label for label, place in zip(labels, places, strict=True) if place is None]
+    if not_covered:
+        return [], {"not_covered": not_covered}
+
+    legs = []
+    for origin, destination in pairwise(places):
+        leg = plan_leg(origin, destination, leave_minutes, day)
+        legs.append(leg)
+        if not leg.routes:
+            break
+        leave_minutes += leg.routes[0].med
+    return legs, {}
 
 
 # Answers one chat message with a reply, the trip, the ranked routes and any construction notices.
 # Called by chat() in app.py; asks Gemini to read the message, gets routes from ranked_routes() and notices from construction_notices(), then asks Gemini to write the reply.
 def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
+    started = perf_counter()
     # Gemini reads the new message together with the conversation so far.
     conversation = "\n".join(f"{turn.role}: {turn.text}" for turn in history)
     reading = ask_gemini(READ, f"Conversation so far\n{conversation}\n\nNew message\n{message}", schema=TripRequest)
     if reading is None or reading.parsed is None:
+        log_event("INFO", "chat", trip_read=False, seconds=round(perf_counter() - started, 2))
         return ChatResponse(reply=UNAVAILABLE)
     trip_request = reading.parsed
 
     # Use the leave time from the message, or the current Boston time when none was given.
     leave_at = trip_request.leave_at or datetime.now(BOSTON).strftime("%H:%M")
     leave_minutes = to_minute(leave_at)
-    routes = ranked_routes(trip_request.origin, trip_request.destination, leave_minutes)
+    # Today's MBTA timetable, or tomorrow's if that time has already passed.
+    day, leave_day = service_day(leave_minutes)
 
-    # Show the recommended route, unless the user asked about another route that is available.
-    selected_route = None
-    if routes:
-        selected_route = routes[0]
-        for route in routes:
-            if route.name == trip_request.route:
-                selected_route = route
-    notices = construction_notices(selected_route) if selected_route else []
+    # Find the places, then the routes for each leg.
+    legs, problems = plan_trip(trip_request, leave_minutes, day)
+
+    # Each leg shows its recommended route, unless the user asked about another route that leg has. Construction
+    # reports are searched for the stops of the buses shown (a walk has none).
+    plans, shown_stops = [], []
+    for leg in legs:
+        if leg.routes:
+            asked = [route for route in leg.routes if route.name == trip_request.route]
+            focus = (asked or leg.routes)[0].name
+            plans.append(TripPlan(trip=leg.trip, routes=leg.routes, focus=focus))
+            shown_stops += next((option.stops for option in leg.options if option.name == focus), [])
+    notices = construction_notices(shown_stops)
 
     # Gemini writes the reply from the computed facts only.
-    reply_facts = build_reply_facts(conversation, message, trip_request, leave_minutes, routes, notices)
+    reply_facts = build_reply_facts(conversation, message, trip_request, leave_day, legs, notices, problems)
     writing = ask_gemini(WRITE, json.dumps(reply_facts))
     reply = UNAVAILABLE
     if writing is not None and writing.text:
         reply = writing.text.strip()
 
-    # Small talk or a trip we don't cover: the reply only, with the other fields left empty.
-    if not routes:
-        return ChatResponse(reply=reply)
-    map_path = PATH if trip_request.origin == "SEC" else PATH[::-1]
-    trip = Trip(origin=PLACES[trip_request.origin], destination=PLACES[trip_request.destination],
-                leave_at=leave_at, path=map_path)
-    return ChatResponse(reply=reply, trip=trip, routes=routes, focus=selected_route.name, notices=notices)
+    # One log line per chat, so a bad answer can be traced to Gemini, the MBTA, the model or rag in Cloud Logging.
+    log_event("INFO", "chat", trip_read=True, origin=trip_request.origin, stops=trip_request.stops,
+              destination=trip_request.destination, leave_at=leave_at, leave_day=leave_day, problems=list(problems),
+              legs=[{"trip": f"{leg.trip.origin} to {leg.trip.destination}", "leave_at": leg.trip.leave_at,
+                     "routes": [{"name": r.name, "usual": r.med, "latest": r.p90, "level": r.level} for r in leg.routes],
+                     "unavailable": leg.unavailable, "no_more_buses": leg.finished} for leg in legs],
+              notices=len(notices), reply_written=reply != UNAVAILABLE, seconds=round(perf_counter() - started, 2))
+
+    # Small talk, a missing or unknown place, or no route: the reply only, with an empty trips list.
+    return ChatResponse(reply=reply, trips=plans, notices=notices)
