@@ -49,8 +49,10 @@ jobs:
             package: beyond_eta_api
           - service: data
             package: beyond_eta_data
-          - service: model-deploy  # builds small stand-in live forests (tests/conftest.py)
+          - service: model-deploy  # builds a small stand-in model folder (tests/conftest.py)
             package: beyond_eta_model
+          - service: model-training  # the pipeline's scripts: gate, calibration, grading, lookups, a full train_live run
+            package: src
           - service: rag  # offline stand-in embedding and tiny generated PDFs (tests/conftest.py)
             package: beyond_eta_rag
     defaults:

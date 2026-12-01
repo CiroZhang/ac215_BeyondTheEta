@@ -8,6 +8,7 @@ portal and downloads again if the year was re-published.
 import json
 import logging
 import shutil
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
@@ -26,6 +27,20 @@ ITEM_IDS = {
     "2026": "9d8a8cad277545c984c1b25ed10b7d3c",
 }
 ITEM_URL = "https://www.arcgis.com/sharing/rest/content/items/{item_id}"
+SEARCH_URL = "https://www.arcgis.com/sharing/rest/search"
+OWNER = "MBTAHUB_ADMIN"
+
+
+def item_id(year: str) -> str | None:
+    """The portal item for a year: the known ID, or for a newer year, found by its title (None if the
+    MBTA hasn't published that year yet). This is how the monthly pipeline picks up 2027 on its own."""
+    if year in ITEM_IDS:
+        return ITEM_IDS[year]
+    title = f"MBTA Bus Arrival Departure Times {year}"
+    query = urllib.parse.urlencode({"q": f'title:"{title}" AND owner:{OWNER}', "f": "json"})
+    results = _fetch_json(f"{SEARCH_URL}?{query}").get("results", [])
+    found = [r["id"] for r in results if r.get("title") == title and r.get("owner") == OWNER]
+    return found[0] if found else None
 
 
 def _fetch_json(url: str) -> dict:
@@ -62,7 +77,7 @@ def _redownload_reason(raw_dir: Path, year: str, csvs: list[Path]) -> str | None
     if int(year) < datetime.now(timezone.utc).year and len(csvs) < 12:
         return f"only {len(csvs)} of 12 monthly CSVs on disk"
     try:
-        info = _fetch_json(ITEM_URL.format(item_id=ITEM_IDS[year]) + "?f=json")
+        info = _fetch_json(ITEM_URL.format(item_id=item_id(year)) + "?f=json")
     except (OSError, ValueError, KeyError) as e:  # offline, or the portal changed its format
         log.warning("could not check the portal for a newer %s copy (%s); using the files on disk",
                     year, e)
@@ -86,10 +101,11 @@ def ensure_raw(raw_dir: Path, year: str) -> None:
             log.info("raw CSVs already in %s, skipping download", raw_dir)
             return
         log.warning("downloading %s again: %s", year, reason)
-    if year not in ITEM_IDS:
+    found = item_id(year)
+    if found is None:
         raise ValueError(f"no download source known for year {year}")
 
-    item_url = ITEM_URL.format(item_id=ITEM_IDS[year])
+    item_url = ITEM_URL.format(item_id=found)
     info = _fetch_json(item_url + "?f=json")
 
     # Work in a side folder and move the files in only at the end, so a crash halfway
@@ -106,7 +122,7 @@ def ensure_raw(raw_dir: Path, year: str) -> None:
 
     source = {
         "url": item_url + "/data",
-        "item_id": ITEM_IDS[year],
+        "item_id": found,
         "title": info.get("title"),
         "license": info.get("licenseInfo"),
         # when the MBTA last published this item, so a re-publish can be told apart

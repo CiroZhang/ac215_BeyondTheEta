@@ -37,6 +37,7 @@ def test_pipeline_on_sample(data_dir):
     assert manifest["row_counts"] == {
         "rows_in": 57,  # 67 sample rows minus the 10 on route 23
         "dropped_duplicates": 0,
+        "dropped_unclear_dst_time": 0,
         "dropped_missing_trip_id": 1,
         "dropped_trips_with_no_actual": 9,
         "dropped_missing_actual": 1,
@@ -62,3 +63,31 @@ def test_no_data_and_no_download_source_exits_with_error(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code == 1  # non-zero, so docker compose stops before the model
+
+
+def test_window_years_cover_the_latest_complete_months():
+    from datetime import date
+
+    from beyond_eta_data import window_years
+    assert window_years(date(2026, 12, 8), 12) == ["2025", "2026"]  # Dec 2025 - Nov 2026
+    assert window_years(date(2027, 1, 8), 12) == ["2026"]  # Jan - Dec 2026
+    assert window_years(date(2027, 2, 8), 12) == ["2026", "2027"]  # Feb 2026 - Jan 2027
+
+
+def test_window_keeps_the_latest_months_across_years(tmp_path):
+    from beyond_eta_data import pick_window
+    files = [tmp_path / "2025" / f"MBTA-Bus-Arrival-Departure-Times_2025-{m:02d}.csv" for m in range(1, 13)]
+    files += [tmp_path / "2026" / f"MBTA-Bus-Arrival-Departure-Times_2026-{m:02d}.csv" for m in range(1, 11)]
+    picked = pick_window(files, 12)
+    assert [p.name[-11:-4] for p in picked] == ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]
+
+
+def test_window_mode_on_sample(data_dir, monkeypatch):
+    # the sample is one month (2025-10); in window mode it is picked up from raw/2025 by its name
+    monkeypatch.delenv("YEAR")
+    monkeypatch.setenv("WINDOW_MONTHS", "12")
+    monkeypatch.setattr("beyond_eta_data.window_years", lambda today, months: ["2025"])
+    main()
+    manifest = read_manifest(data_dir)
+    assert manifest["settings"]["months"] == ["2025-10", "2025-10"]
+    assert manifest["row_counts"]["rows_out"] == 46

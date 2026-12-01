@@ -36,8 +36,9 @@ secrets/
 /src/rag/data/chroma/
 /src/rag/data/last_run.txt
 
-# live forests are ~90 MB each: kept in gs://beyond-the-eta-ml/models/, not in git (src/model-deploy/README.md)
-/src/model-deploy/weights/live_forest_*.joblib
+# a model folder (forests ~90 MB each + lookups) downloaded to run locally; the real ones are in
+# gs://beyond-the-eta-ml/models/, not in git (src/model-deploy/README.md)
+/src/model-deploy/weights/
 
 # frontend lint tools
 node_modules/

@@ -1,6 +1,7 @@
-# What `gcloud builds submit src/model-deploy` leaves out. Written by hand so the live forests in weights/, which git
-# ignores, are still sent to Cloud Build.
+# What `gcloud builds submit src/model-deploy` leaves out. The live model (live_forest.json + the forests) is not
+# part of the image: Cloud Run reads it from the bucket (LIVE_MODEL_DIR), so a new model needs no rebuild.
 .venv/
 .pytest_cache/
 __pycache__/
 tests/
+weights/

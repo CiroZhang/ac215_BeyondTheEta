@@ -7,7 +7,10 @@ import pandas as pd
 # Bump this whenever a cleaning rule changes, so the snapshot ID changes too.
 # v2: raw times are a fixed UTC-5 clock (see RAW_CLOCK_TO_UTC), not UTC; the 60-minute gap
 #     rule applies only to headway trips, since the new files also fill in headway on schedule trips.
-CLEANING_VERSION = 2
+# v3: raw times are Boston wall-clock time, with daylight saving (v2 put every bus from March to
+#     early November an hour late); a few months are in true UTC (RAW_CLOCK_UTC_MONTHS); every month
+#     is checked against the known first bus (check_clock).
+CLEANING_VERSION = 3
 
 COLUMNS = ["service_date", "route_id", "direction_id", "half_trip_id", "stop_id",
            "time_point_id", "time_point_order", "point_type", "standard_type",
@@ -17,10 +20,15 @@ TEXT_COLUMNS = ["route_id", "direction_id", "half_trip_id", "stop_id", "time_poi
 
 LOCAL_TZ = "America/New_York"
 DAY0 = pd.Timestamp("1900-01-01", tz="UTC")
-# The 2025 files re-published on 2026-10-15 write times on a fixed UTC-5 clock (Eastern
-# Standard Time all year, no daylight saving), even though the values end in "Z". We checked
-# against the earlier, true-UTC copy: every month is exactly 5 hours behind it, summer or winter.
-RAW_CLOCK_TO_UTC = pd.Timedelta(hours=5)
+# The raw times end in "Z" but are Boston wall-clock time, daylight saving included. Evidence: route 1's
+# first weekday bus is 04:37 on the raw clock every day of 2025, straight through both daylight-saving
+# switches (Mar 9, Nov 2), and MBTA's own timetables say 04:37 local in winter and in summer (archived
+# GTFS feed for 2025-07-15; the V3 API for 2026-11-30). A fixed UTC-5 clock would have moved it to 03:37
+# in summer.
+# Some months are published in true UTC instead (2026-01: first bus 09:37 on the raw clock). They are
+# listed here, and check_clock() stops any month whose first buses don't land near 04:30-05:30 local.
+RAW_CLOCK_UTC_MONTHS = {"2026-01"}
+FIRST_BUS_LOCAL_MIN = (3 * 60 + 30, 6 * 60 + 30)  # median first weekday bus must fall in 03:30-06:30
 MAX_HEADWAY_MIN = 60  # longer gaps are time since a stop's last service period, not a wait
 
 
@@ -42,18 +50,25 @@ def read_month(path, routes: list[str], chunksize: int = 500_000) -> pd.DataFram
     return pd.concat(kept, ignore_index=True)
 
 
-def add_times(df: pd.DataFrame) -> pd.DataFrame:
+def add_times(df: pd.DataFrame, clock: str = "local") -> pd.DataFrame:
     """Turn the raw time columns into real timestamps and derived features.
 
-    scheduled/actual are times on a fixed UTC-5 clock, stored on a dummy date: 1900-01-01,
-    or 1900-01-02 once past midnight on that clock. The real instant (in UTC) is
-    service_date + (time - 1900-01-01) + 5 hours.
+    scheduled/actual are clock times stored on a dummy date: 1900-01-01, or 1900-01-02 once past
+    midnight. clock="local" (the usual case): Boston wall-clock time, so the real moment is
+    service_date + (time - 1900-01-01), read as Boston time. clock="utc": the same, read as UTC
+    (months in RAW_CLOCK_UTC_MONTHS). The one hour that happens twice when daylight saving ends,
+    and the hour skipped when it starts, become NaT; apply_rules drops those rows.
     """
+    if clock not in ("local", "utc"):
+        raise ValueError(f"clock must be 'local' or 'utc', not {clock!r}")
     df["service_date"] = pd.to_datetime(df["service_date"])
-    service_day = df["service_date"].dt.tz_localize("UTC")
     for col in ["scheduled", "actual"]:
         raw = pd.to_datetime(df[col], utc=True, format="ISO8601")
-        df[col] = service_day + (raw - DAY0) + RAW_CLOCK_TO_UTC
+        wall = df["service_date"] + (raw - DAY0)  # naive: the date and clock time as written
+        if clock == "utc":
+            df[col] = wall.dt.tz_localize("UTC")
+        else:
+            df[col] = wall.dt.tz_localize(LOCAL_TZ, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
 
     df["delay_min"] = (df["actual"] - df["scheduled"]).dt.total_seconds() / 60
     # hour and day as a rider sees them in Boston (handles EDT/EST);
@@ -65,6 +80,35 @@ def add_times(df: pd.DataFrame) -> pd.DataFrame:
     df["headway_min"] = df["headway"] / 60
     df["scheduled_headway_min"] = df["scheduled_headway"] / 60
     return df.drop(columns=["route_id", "headway", "scheduled_headway"])
+
+
+def raw_clock(month: str) -> str:
+    """Which clock a month's raw times are on ("2026-01" -> "utc"); see RAW_CLOCK_UTC_MONTHS."""
+    return "utc" if month in RAW_CLOCK_UTC_MONTHS else "local"
+
+
+def check_clock(df: pd.DataFrame, label: str) -> None:
+    """Stop a month whose times came out on the wrong clock, before it reaches a snapshot.
+
+    Uses the median first scheduled departure on weekdays, in Boston time: our routes start
+    around 04:30-05:30, so a month read on the wrong clock lands hours away. Skipped for samples
+    with fewer than 5 weekdays.
+    """
+    # minutes since midnight of the service day (late-night buses count towards the day they started)
+    rows = df[df["scheduled"].notna()]
+    day_start = rows["service_date"].dt.tz_localize(LOCAL_TZ)
+    minutes = (rows["scheduled"].dt.tz_convert(LOCAL_TZ) - day_start).dt.total_seconds() / 60
+    first = minutes.groupby(rows["service_date"]).min()
+    first = first[first.index.dayofweek < 5]
+    if len(first) < 5:
+        return
+    median = int(first.median())
+    lo, hi = FIRST_BUS_LOCAL_MIN
+    if not lo <= median <= hi:
+        raise ValueError(
+            f"{label}: the first weekday bus comes out at {median // 60:02d}:{median % 60:02d} Boston time, "
+            f"outside {lo // 60:02d}:{lo % 60:02d}-{hi // 60:02d}:{hi % 60:02d}; its raw clock is probably not "
+            f"{'UTC' if label in RAW_CLOCK_UTC_MONTHS else 'Boston time'} (see RAW_CLOCK_UTC_MONTHS in clean.py)")
 
 
 def apply_rules(df: pd.DataFrame) -> tuple[pd.DataFrame, dict, dict]:
@@ -79,6 +123,12 @@ def apply_rules(df: pd.DataFrame) -> tuple[pd.DataFrame, dict, dict]:
     before = len(df)
     df = df.drop_duplicates()
     counts["dropped_duplicates"] = before - len(df)
+
+    # A scheduled time in the hour that happens twice (or never) at a daylight-saving switch
+    # can't be placed (add_times leaves it NaT); there are only a few late-night buses then.
+    before = len(df)
+    df = df[df["scheduled"].notna()]
+    counts["dropped_unclear_dst_time"] = before - len(df)
 
     # A handful of rows have no trip id, so they can't be linked to a trip.
     before = len(df)

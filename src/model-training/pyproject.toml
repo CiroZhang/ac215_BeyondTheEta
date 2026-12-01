@@ -1,7 +1,7 @@
 [project]
 name = "beyond-eta-model-training"
 version = "0.1.0"
-description = "Trains and evaluates the bus-delay baselines (notebook)"
+description = "Trains and evaluates the bus-delay models (notebooks) and the live model for the pipeline (scripts)"
 authors = [
     { name = "leojxzhangg", email = "leojxzhangg@gmail.com" }
 ]
@@ -24,4 +24,9 @@ package = false
 [dependency-groups]
 dev = [
     "jupyter>=1.1.1",
+    "pytest>=9.1.1",
+    "pytest-cov>=6",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]  # the scripts (train_live.py, features.py, ...) are in src/

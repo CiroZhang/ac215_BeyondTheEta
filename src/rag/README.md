@@ -41,7 +41,7 @@ uv run --locked python -m beyond_eta_rag.query "Construction on Mount Auburn Str
 - Downloader: `--refresh` re-downloads PDFs.
 - Query: three passages with report labels, pages, and source URLs.
 - No date filtering, route mapping, or generated LLM answer yet.
-- Our MS2 run log and an example query with its output are in `MS2_materials/`.
+- Our MS2 run log and an example query with its output are in [`research/rag-ms2/`](../../research/rag-ms2/README.md).
 
 ## Docker
 

@@ -23,7 +23,7 @@ Submitted on branch `milestone3`.
 
 | # | Requirement | Where | Evidence |
 | --- | --- | --- | --- |
-| 1a | Experiment tracking (W&B) | [Model](#model-methodology-and-experiments) → Experiment tracking; last cell of `src/model-training/baseline.ipynb`; setup in [`src/model-training/README.md`](src/model-training/README.md#run) | [`docs/ms3/wandb_run.png`](docs/ms3/wandb_run.png) |
+| 1a | Experiment tracking (W&B) | [Model](#model-methodology-and-experiments) → Experiment tracking; last cell of `research/model/baseline.ipynb` (moved there after MS3); setup in [`src/model-training/README.md`](src/model-training/README.md#run-locally) | [`docs/ms3/wandb_run.png`](docs/ms3/wandb_run.png) |
 | 1b | Serverless training on Vertex AI, one logged and reproducible run | The `train` step of the [ML pipeline](#ml-pipeline-vertex-ai) is a serverless Vertex AI job (8 vCPU, 32 GB) that logs to W&B; the W&B key comes from Secret Manager | Run `beyond-eta-training-20261109200722`: [`docs/ms3/vertexpipeline.png`](docs/ms3/vertexpipeline.png) |
 | 1c | Multi-GPU / distributed training (if applicable) | Not applicable: random forests and a small MLP on tabular data train on CPU | n/a |
 | 2a | Serverless deployment (Cloud Run) | [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run): model (`model:v2`, the live model), rag, api and frontend, each a Cloud Run service | Live app: https://frontend-229039346162.us-east4.run.app/app |
@@ -70,7 +70,7 @@ Submitted on branch `milestone3`.
 - **Model (deployed on Cloud Run since Nov 12, `model:v2`):** random held-out test days (checked for leakage), weather and live features, and an adaptive 80% range.
   The live model is four quantile forests (5, 15 and 30 min ahead, and one without live data) that use how late the
   bus is right now (MBTA live API) and return the weather forecast. Average error 2.07–3.88 min vs 4.06 for the
-  Milestone 2 model. Training: `src/model-training/live_model.ipynb`; serving and tests: `src/model-deploy`; how to
+  Milestone 2 model. Training: `research/model/live_model.ipynb`, now retrained monthly by the [pipeline](src/pipeline/README.md); serving and tests: `src/model-deploy`; how to
   deploy: [Deploying the live model](#deploying-the-live-model).
 
 <br>
@@ -144,14 +144,16 @@ Submitted on branch `milestone3`.
 ```
 src/
 ├── data/      # ingestion + preprocessing: MBTA CSVs → versioned snapshots (Mark)
-├── model-training/  # training notebooks (baseline, improvements, intervals, live model), features.py, logs (Ciro)
-├── model-deploy/    # model API on :8001, serving the saved weights (Ciro)
+├── model-training/  # the monthly training + grading the pipeline runs: train_live.py, evaluate_live.py (Ciro)
+├── model-deploy/    # model API on :8001; loads the model folder from the bucket, logs every prediction (Ciro)
 ├── rag/       # construction-report retrieval: download, chunk, embed, search (Leo)
 ├── api/       # backend (FastAPI): /health, /chat (Yanyu) (Leo - RAG Integration)
 ├── frontend/  # web app (nginx): index.html, which talks to the api (Yanyu)
-└── pipeline/  # Vertex AI pipeline: data → model-training as serverless jobs (Leo)
-scripts/
-└── explore_month.py   # one-off exploration of one month of MBTA data
+└── pipeline/  # Vertex AI pipeline: data → train → grade → go live if better, monthly (Leo, Ciro)
+research/              # not run by the app: notebooks, experiments and logs behind the design, MS2 materials
+├── model/             # baseline, improvements, intervals, live_model notebooks; experiments_live.py; logs/
+├── data/              # explore_month.py: first look at the MBTA data
+└── rag-ms2/           # MS2 RAG run log and example
 samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
@@ -188,10 +190,12 @@ service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
-From the repo root, first get the model's four live forests (about 90 MB each, so not in git). This needs access
-to the `beyond-the-eta` Google Cloud project; without it, train them again ([`src/model-deploy/README.md`](src/model-deploy/README.md#weights)):
+From the repo root, first get a live model folder: the four forests (about 90 MB each), their `live_forest.json`, and
+the stop details and ride times built from the same data (`stop_lookup.json`, `ride_times.json`), none of which are in
+git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
+access to the `beyond-the-eta` Google Cloud project; without it, train one ([`src/model-deploy/README.md`](src/model-deploy/README.md#the-live-model)):
 ```bash
-gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
+gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
 ```
 Without them the `model` container stops at startup, so the `api` never starts. Then:
 ```bash
@@ -294,7 +298,7 @@ gcloud artifacts repositories create beyond-the-eta --repository-format=docker -
 **Build** each image in Cloud Build, from the repo root. Building in the cloud gives the x86 images Cloud Run
 needs (Apple Silicon Macs build ARM images by default).
 ```bash
-gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2  # get the forests first (see Deploying the live model)
+gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5  # no forests inside: they are read from the bucket
 gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1  # downloads + indexes the reports
 gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2
 gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2
@@ -302,7 +306,7 @@ gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.de
 
 **Deploy**, in order:
 ```bash
-gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
+# model: the full command, with the bucket mounts and LIVE_MODEL_DIR, is in src/pipeline/README.md ("The model service reads the model from the bucket")
 gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
 gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
 gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
@@ -318,34 +322,27 @@ gcloud run services update api --region us-east4 --update-env-vars RAG_URL=$RAG
 ```
 
 ### Deploying the live model
-Since Nov 12 the `model` service runs the live model (`model:v2`; details: [`src/model-deploy/README.md`](src/model-deploy/README.md)).
-To build and deploy it again, from the repo root:
+The `model` service loads the live model from the bucket, not from its image: `gs://beyond-the-eta-ml/models/` is
+mounted read-only at `/models`, and `LIVE_MODEL_DIR` names the folder to load (e.g. `/models/ff5237b7d195/live_model`).
+It also writes every prediction to the bucket's `prediction-logs/` (mounted at `/prediction-logs`), which the monthly
+pipeline grades against the real arrivals. The monthly [pipeline](#ml-pipeline-vertex-ai) switches models by changing
+`LIVE_MODEL_DIR` (a new revision, no rebuild). The one-time deploy with both mounts is in
+[`src/pipeline/README.md`](src/pipeline/README.md#the-model-service-reads-the-model-from-the-bucket); the image only
+needs rebuilding when the service's code changes.
 
-1. **Get the forests** into `src/model-deploy/weights/` (about 90 MB each, so not in git):
-   ```bash
-   gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/live_forest_*.joblib" src/model-deploy/weights/
-   ```
-   (Ciro uploads them there; or run `src/model-training/live_model.ipynb` and copy them from `data/models/ff5237b7d195/live_model/`.)
-2. **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests a
-   minute). Keep it in Secret Manager and let the services' account read it:
-   ```bash
-   printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
-   gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
-     --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
-   ```
-3. **Build and deploy** with more memory (the forests use about 1.5 GB):
-   ```bash
-   gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2
-   gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
-   ```
-   Once the `mbta-api-key` secret exists, add `--set-secrets MBTA_API_KEY=mbta-api-key:latest` to the deploy line.
-   `src/model-deploy/.gcloudignore` makes Cloud Build upload the forests even though git ignores them.
-4. **Check** that the answer says `"model": "live_forest"`:
-   ```bash
-   curl -X POST https://model-229039346162.us-east4.run.app/predict -H "Content-Type: application/json" -d '{"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-11-16T08:15"}'
-   ```
-   To go back to the Milestone 2 model without rebuilding:
-   `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
+- **Switch models by hand:** `gcloud run services update model --region us-east4 --update-env-vars LIVE_MODEL_DIR=/models/<snapshot>/live_model/<run>`
+  (each switch the pipeline makes is in `gs://beyond-the-eta-ml/models/serving-history.jsonl`).
+- **Check** which model answers: `curl https://model-229039346162.us-east4.run.app/health` gives `model_version`.
+- **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests
+  a minute): keep it in Secret Manager, let the services' account read it, and add
+  `--set-secrets MBTA_API_KEY=mbta-api-key:latest` to the deploy:
+  ```bash
+  printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
+  gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
+    --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
+  ```
+- To go back to the Milestone 2 model without rebuilding:
+  `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
 
 The api needs no change: it reads the same fields (`predicted`, `range`) from the same address, and gets the new
 ranges at once. It does not get live data yet, though: live data is used only for a bus due today within 30 minutes,
@@ -389,19 +386,29 @@ Redis); that's a next step.
 
 ## ML pipeline (Vertex AI)
 
-`src/pipeline/pipeline.py` submits a Vertex AI pipeline that runs two of our containers as serverless jobs:
-**data** (download + clean → snapshot), then **model-training** (runs `baseline.ipynb`: trains, evaluates against
-the baselines, saves the models and logs the run to W&B). The steps share files through `gs://beyond-the-eta-ml`.
-The W&B key is read from Secret Manager (`wandb-api-key`) at run time, so it never enters the job
-definition. One-time setup and details: [`src/pipeline/README.md`](src/pipeline/README.md). From the repo root:
+`src/pipeline/pipeline.py` runs a Vertex AI pipeline **monthly** (8th, 6 AM Boston time, once MBTA has published the
+previous month) that keeps the live model current without anyone touching it:
+1. **data**: the latest 12 months of MBTA arrivals (e.g. Nov 2025 - Oct 2026) → a cleaned snapshot.
+2. **train_live**: trains the four forests on it and scores them and the live model on the same test days. The new model
+   may go live only if every forest's 80% range holds 77-83% of test buses and none is more than 0.05 min worse (MAE).
+3. **evaluate_live**: grades the live model's logged predictions against the actual arrivals now published (MAE and
+   coverage on real buses, per forest).
+4. **promote**: if allowed, points the `model` service at the new model folder, checks `/health` and `/predict` answer
+   with the new version, and puts the old folder back if not.
+
+Every run's decision, evaluation and outcome are saved in `gs://beyond-the-eta-ml/pipeline-runs/<run>/` and logged to
+W&B (key read from Secret Manager at run time). Setup, schedule and costs: [`src/pipeline/README.md`](src/pipeline/README.md).
+From the repo root:
 ```bash
-gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v1
-gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v1
-gcloud auth application-default login   # once
-uv run src/pipeline/pipeline.py         # prints a link to the run
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v2
+gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v2
+gcloud auth application-default login       # once
+uv run src/pipeline/pipeline.py             # one run now
+uv run src/pipeline/pipeline.py --schedule  # the monthly schedule
 ```
-Results: the run graph and step logs in Vertex AI → Pipelines (`docs/ms3/vertexpipeline.png`); the snapshot,
-models, `metrics.json` and executed notebook in `gs://beyond-the-eta-ml/data/`; the run in W&B (`docs/ms3/wandb_run.png`).
+First run of the training step locally (Nov 2025 - Oct 2026 data): the model live since Nov 12 has drifted on 2026
+buses (MAE 4.59 without live data, and its 80% range holds only 74%), while the retrained one scores 3.98 and 79%
+([`src/model-training/README.md`](src/model-training/README.md#run-locally)).
 
 ## Data and preprocessing
 
@@ -432,6 +439,16 @@ rerun with an existing ID does nothing. Hashing the code means a rule edited wit
 `CLEANING_VERSION` still gives a new snapshot. `data/processed/LATEST` holds the newest ID for downstream
 containers.
 
+**Rolling window (for the monthly pipeline):** with `WINDOW_MONTHS=12` the data container reads the latest 12 months
+MBTA has published across years (e.g. Nov 2025 - Oct 2026: snapshot `a0064dacec00`, 1.93 million rows), so each new
+month gives a new snapshot ID.
+
+**Clock fix (cleaning version 3):** the raw times are Boston wall-clock time with daylight saving, not the fixed
+UTC−5 clock version 2 assumed, which had put every bus from March to early November an hour late in the hour-of-day
+features (delays were unaffected). Checked against MBTA's archived timetable for July 2025 (route 1's first bus: 04:37
+local, as on the raw clock). January 2026 is published in true UTC and is read as such; every month now has to pass a
+first-bus check before it can enter a snapshot. Details: [`src/data/README.md`](src/data/README.md#cleaning-rules).
+
 The container also makes sure the raw files are the right ones before hashing them. If they were downloaded
 by the container (they have a `SOURCE.json`), it downloads the year again when:
 - the MBTA re-published it since our download (the portal's "modified" time differs from `SOURCE.json`), or
@@ -444,7 +461,7 @@ files on disk are used and a warning is logged.
 | Container | Data version used |
 | --- | --- |
 | `data` | snapshot `f3db9ee24e97`: 2025 files published 2026-10-15, cleaning version 2 |
-| `model` | trained on snapshot `ff5237b7d195` (recorded in `src/model-deploy/weights/ranges.json`): the same rows as `f3db9ee24e97`, made before the cleaning code was part of the ID |
+| `model` | trained on snapshot `ff5237b7d195` (recorded in the model folder's `live_forest.json`): the same rows as `f3db9ee24e97`, made before the cleaning code was part of the ID |
 | `rag` | 134 Cambridge construction PDFs (2022–2026) downloaded on 2026-10-15, with a data versioning note in the README |
 | sample | `samples/data/processed/30d6796fdf1c/` (67 real rows in, 46 out) |
 | `api` | no data of its own; calls `model` and `rag` |
@@ -515,13 +532,14 @@ fixed offsets around its prediction. On Oct–Dec:
 | MLP | 0.773 | 12.8 |
 | Random forest | 0.769 | 12.6 |
 
-**Experiment log.** [`src/model-training/logs/training_log.txt`](src/model-training/logs/training_log.txt) has the settings, the MLP's
+**Experiment log.** [`research/model/logs/training_log.txt`](research/model/logs/training_log.txt) has the settings, the MLP's
 loss and validation R² per epoch, and the results above.
 
-**Experiment tracking.** Each training run is also logged to Weights & Biases (project `beyond-the-eta`): settings,
-MLP loss and validation R² per epoch, the results tables and the saved models. Run it with
-`export WANDB_API_KEY=<key>` then `docker compose run --build --rm --no-deps model-training`; details in
-[`src/model-training/README.md`](src/model-training/README.md). In the [ML pipeline](#ml-pipeline-vertex-ai) the same notebook is the training step.
+**Experiment tracking.** Runs are logged to Weights & Biases (project `beyond-the-eta`). For Milestone 2,
+`research/model/baseline.ipynb` logged settings, MLP loss and validation R² per epoch, the results tables and the saved
+models. Now the [ML pipeline](#ml-pipeline-vertex-ai)'s training step (`src/model-training/src/train_live.py`) logs each
+monthly run: every forest's scores, the live model's on the same days, and the go-live decision. Locally:
+`export WANDB_API_KEY=<key>` then `docker compose run --build --rm --no-deps model-training`.
 
 **Reading the results.** The models beat every simple baseline, but modestly: the random forest's MAE is 2.5%
 lower than the historical mean's. Most bus delay is not explained by the stop and time alone. The ranges are
@@ -531,16 +549,16 @@ because its validation rows are a random sample of Jan–Sep, not later months.
 
 ### Next iteration: weather, live data, adaptive range (not served yet)
 
-Two more notebooks, sharing their features through `src/model-training/features.py`. Both use the split the TA
+Two more notebooks, sharing their features through `src/model-training/src/features.py`. Both use the split the TA
 suggested: 91 random days held out whole for testing (seed 0), so a test bus's own day is never in training.
-Results: [`logs/improvements_log.txt`](src/model-training/logs/improvements_log.txt) and
-[`logs/intervals_log.txt`](src/model-training/logs/intervals_log.txt).
+Results: [`logs/improvements_log.txt`](research/model/logs/improvements_log.txt) and
+[`logs/intervals_log.txt`](research/model/logs/intervals_log.txt).
 
 **Split check** (random forest, 4 folds): holding out random days, weeks or months gives the same MAE (4.01, 4.02,
 4.06), so random days don't leak through neighbouring days. Holding out Oct–Dec is worse (4.32) because fall runs
 later than the rest of the year, not because of leakage.
 
-**Weather and live data** ([`improvements.ipynb`](src/model-training/improvements.ipynb)), predicting 15 minutes
+**Weather and live data** ([`improvements.ipynb`](research/model/improvements.ipynb)), predicting 15 minutes
 before the bus is due:
 
 | Random forest features | MAE (min) | R² |
@@ -556,7 +574,7 @@ moment (checked in code). It cuts the error by 30%; weather adds nothing, becaus
 arrivals) clearly makes buses later, and the temperature pattern is the season. The gain fades with the
 horizon: MAE 2.18 at 5 minutes ahead, 3.59 at 30, 3.98 at 60, when few trips have started yet.
 
-**Adaptive 80% range** ([`intervals.ipynb`](src/model-training/intervals.ipynb)). The served range adds the same
+**Adaptive 80% range** ([`intervals.ipynb`](research/model/intervals.ipynb)). The served range adds the same
 offsets to every prediction, so it covers 85% of buses whose trip has started and 74% of those whose trip
 hasn't. A quantile regression forest (100 trees, leaf ≥ 10, 20% of rows per tree; base + live features) reads
 the 10th, 50th and 90th percentile of the real delays in each bus's leaves, then a conformal shift set on 54
@@ -574,11 +592,11 @@ range level, features, horizon) is checked against the alternatives in the noteb
 model container needs `quantile-forest` and a live MBTA feed for the live features.
 
 ### Live model for serving
-[`live_model.ipynb`](src/model-training/live_model.ipynb) builds what `src/model-deploy` serves. A rider can ask at
+[`live_model.ipynb`](research/model/live_model.ipynb) builds what `src/model-deploy` serves. A rider can ask at
 any time, so there is one quantile forest per horizon, each with the base features plus this trip's live data (how late
 the bus is now, how old that reading is, how many timepoints it still has to pass). The previous-bus and route features
 are left out because the service keeps no log of the day's arrivals; that costs nothing (MAE 2.722 vs 2.725 at 15 min).
-Results on the same 91 test days ([`logs/live_model_log.txt`](src/model-training/logs/live_model_log.txt)):
+Results on the same 91 test days ([`logs/live_model_log.txt`](research/model/logs/live_model_log.txt)):
 
 | Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
 | --- | --- | --- | --- | --- |
@@ -596,16 +614,17 @@ Results on the same 91 test days ([`logs/live_model_log.txt`](src/model-training
   forest below breaks coverage (5-min forest at 10 min ahead: 55% inside), the one above holds it (15-min forest: 79%).
 - **Weather is returned to riders, not used by the model**, with a heavy-snow flag (above 0.5 cm/h buses ran twice as late).
 
-**Model version served.** Deployed since Nov 12 (`model:v2`): the live forests (`live_forest_{5,15,30,none}.joblib`),
-trained on snapshot `ff5237b7d195`, the default model. The Milestone 2 `random_forest.joblib` and `mlp.joblib` (same
-snapshot) are still served with `?model=random_forest` or `?model=mlp` ([Deploying the live model](#deploying-the-live-model)).
+**Model version served.** The live forests (`live_forest_{5,15,30,none}.joblib`), read from the bucket: since Nov 28 the
+ones the pipeline trained on Nov 2025 - Oct 2026 (snapshot `a0064dacec00`, run `9009647386099712000`); Nov 12-28 the
+first ones, from `live_model.ipynb` on snapshot `ff5237b7d195`. `/health` shows the version served. The Milestone 2 random forest and MLP are no longer served (they
+are in git history and `data/models/ff5237b7d195/`); their scores are kept above for comparison.
 The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled time, and gets predicted departure and
 arrival times with 80% ranges. See [`src/model-deploy/README.md`](src/model-deploy/README.md).
 
 **Training and serving are separate containers**, following the course template: `src/model-training` runs
-the notebook (`docker compose run --build --rm --no-deps model-training`, kept out of `docker compose up`
-because training takes a while) and writes models to `data/models/<snapshot>/`; `src/model-deploy` serves
-the copies in its `weights/` folder and has tests (`uv run pytest`).
+`train_live.py` (monthly in the pipeline, writing to the bucket; locally with `docker compose run --build --rm --no-deps
+model-training`, kept out of `docker compose up` because training takes a while, writing to `data/models/<snapshot>/`),
+and `src/model-deploy` serves the folder named by `LIVE_MODEL_DIR`. Both have tests (`uv run pytest`).
 
 ## RAG over construction reports
 
@@ -657,14 +676,14 @@ What MS2 delivered, kept short; the sections above describe the current system. 
 | Deliverable | Where |
 | --- | --- |
 | Containers (Dockerfile, uv `pyproject.toml`, README each) + one-command pipeline | `src/*`; `docker compose up --build` ([Run locally](#run-locally-docker-compose)); `docs/ms2/running_containers.png` |
-| End-to-end evidence: logs + sample input → output | Data: `samples/data/`, `samples/data/run_log.txt`. RAG: `src/rag/MS2_materials/`. Model: `src/model-training/logs/training_log.txt`, `src/model-training/output/`. API: `samples/api/` |
+| End-to-end evidence: logs + sample input → output | Data: `samples/data/`, `samples/data/run_log.txt`. RAG: `research/rag-ms2/`. Model: `research/model/logs/training_log.txt`, `research/model/output/`. API: `samples/api/` |
 | Data pipeline + versioning | [Data and preprocessing](#data-and-preprocessing), [Data versioning](#data-versioning) |
 | RAG: chunking, vectorization, vector DB, retrieval example | [RAG](#rag-over-construction-reports); example below |
 | Baseline model + experiment log | [Model](#model-methodology-and-experiments) |
 | Wireframe + minimal working app | `docs/ms2/wireframe.png`; `src/frontend/index.html` |
 | Slides | `docs/AC215_MS2_slides.pdf` on branch `milestone2` |
 
-**What the exploration found** (`scripts/explore_month.py`):
+**What the exploration found** (`research/data/explore_month.py`):
 - Routes 1 and 66 run almost entirely on headways ("a bus every N minutes"), so we judge them by the wait
   between buses, not the timetable. At Harvard Square on weekdays, the 66's gap is about 9–10 minutes
   typically but 22+ minutes in the worst 10%.
@@ -675,7 +694,7 @@ What MS2 delivered, kept short; the sections above describe the current system. 
 labelled "Z"); cleaning version 2 handles this. The first download's snapshot (`76fe45e51097`) can't be
 reproduced, which is the case the snapshot hash is built to catch.
 
-**RAG retrieval example** (full log in `src/rag/MS2_materials/last_run.txt`):
+**RAG retrieval example** (full log in `research/rag-ms2/last_run.txt`):
 
 | Query | Top results (of 2,870 chunks) |
 | --- | --- |
