@@ -15,8 +15,8 @@ prediction so the pipeline can grade it on real buses.
 | `src/beyond_eta_model/live.py` | Live inputs: finds today's MBTA trip and where its bus is now; weather forecast |
 | `src/beyond_eta_model/predlog.py` | The prediction log: one record per predicted stop (see [Prediction log](#prediction-log)) |
 | a live model folder: `live_forest_{5,15,30,none}.joblib` + `live_forest.json` | The four served forests (~90 MB each) and their settings (feature order, conformal shift per forest, horizon rule, version). **Not in git or the image** (see [The live model](#the-live-model)) |
-| `weights/random_forest.joblib`, `mlp.joblib`, `ranges.json` | The Milestone 2 models (no live data, one fixed range), still available with `?model=` |
-| `weights/stop_lookup.json`, `ride_times.json` | Stop details and usual ride times, built from the 2025 data |
+| in the model folder: `stop_lookup.json`, `ride_times.json` | Stop details (timepoint order, stop type) and usual scheduled ride times between timepoints, built by `train_live.py` (`../model-training/lookups.py`) from the same snapshot as the forests, so they switch together |
+| `weights/` | Not in git or the image: a model folder you download to run locally (`LIVE_MODEL_DIR` defaults to it) |
 | `tests/` | Prediction, API and live-data tests (no internet needed: MBTA and weather are faked) |
 | `.gcloudignore`, `.dockerignore` | Keep a downloaded live model out of the image |
 | `Dockerfile` | Container that runs the API on port 8001 |
@@ -37,7 +37,7 @@ For each stop of a trip (where you get on, where you get off):
    prediction and the 10th to 90th percentile, shifted by the calibrated amount in `live_forest.json`, the 80% range.
 
 Why these choices (test-day scores, the 60-min forest that is trained but not served, why the next horizon up):
-`../model-training/live_model.ipynb` and `logs/live_model_log.txt`.
+`../../research/model/live_model.ipynb` and `../../research/model/logs/live_model_log.txt`.
 
 | Forest | Used when | MAE (min) | Inside 80% range | Width (min) |
 |---|---|---|---|---|
@@ -73,8 +73,9 @@ is needed to answer, so neither can take the service down:
 | Live model folder missing or unreadable | The service doesn't start, so Cloud Run keeps the previous revision (the pipeline's promote step then puts the old folder back) | revision fails to start |
 
 ## The live model
-A live model is a **folder**: `live_forest.json` plus the four forests, always from the same training run (the shift in
-the JSON is calibrated for those exact forests). The service loads the folder named by `LIVE_MODEL_DIR` at startup.
+A live model is a **folder**: `live_forest.json`, the four forests, `stop_lookup.json` and `ride_times.json`, always
+from the same training run (the shift in the JSON is calibrated for those exact forests, and the lookups come from the
+same data). Nothing model-related is in the image. The service loads the folder named by `LIVE_MODEL_DIR` at startup.
 
 - **On Cloud Run** the bucket's `models/` folder is mounted read-only at `/models`, and `LIVE_MODEL_DIR` is e.g.
   `/models/ff5237b7d195/live_model` (trained in `live_model.ipynb`) or `/models/<snapshot>/live_model/<pipeline run>/`
@@ -84,8 +85,8 @@ the JSON is calibrated for those exact forests). The service loads the folder na
   ```bash
   gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
   ```
-  or train one (`../model-training`: `live_model.ipynb`, or `train_live.py` for the pipeline's version) and copy its
-  folder. Docker Compose mounts `weights/` into the container the same way Cloud Run mounts the bucket.
+  or train one with `../model-training/train_live.py` (writes a complete folder) and copy it. A folder from
+  `live_model.ipynb` has no lookups; add them with `uv run python lookups.py <snapshot folder> <model folder>` there. Docker Compose mounts `weights/` into the container the same way Cloud Run mounts the bucket.
 
 `/health` and every `/predict` answer give `model_version`: the pipeline run that trained the live model, or its data
 snapshot for the first one. The saved models need the same scikit-learn version as training (pinned to 1.9.1 in both
@@ -103,9 +104,8 @@ affects the answer.
 | Variable | Default | What it does |
 |---|---|---|
 | `MBTA_API_KEY` | none | MBTA V3 key. Without one MBTA allows 20 requests a minute, which a few riders use up; with one, 1,000. Free at https://api-v3.mbta.com |
-| `LIVE_MODEL_DIR` | `weights/` | The live model folder (on Cloud Run: `/models/...` in the bucket) |
+| `LIVE_MODEL_DIR` | `weights/` | The model folder: forests, `live_forest.json`, `stop_lookup.json`, `ride_times.json` (on Cloud Run: `/models/...` in the bucket) |
 | `PREDICTION_LOG_DIR` | none (stdout only) | Where to write the prediction log (on Cloud Run: `/prediction-logs`, the bucket) |
-| `WEIGHTS_DIR` | `weights/` | Stop details, ride times and the Milestone 2 models |
 
 ## Run locally / tests
 From this folder:
@@ -134,7 +134,7 @@ curl -X POST localhost:8001/predict -H "Content-Type: application/json" \
 - `start_id`: MBTA stop where you get on; `stop_id`: where you get off (timepoint stops only; each direction has its own stop IDs)
 - `scheduled`: the bus's timetable time at `start_id` (Boston time if no offset). Live data is used only when this is today
   and within 30 minutes.
-- Several trips at once: send a list `[{...}, {...}]`. Milestone 2 models: `/predict?model=random_forest` or `?model=mlp`.
+- Several trips at once: send a list `[{...}, {...}]`.
 - Interactive docs: http://localhost:8001/docs
 
 Response (one entry per trip). This is a real answer from today, for a route 1 bus that MBTA showed 3.9 min late, 9 min

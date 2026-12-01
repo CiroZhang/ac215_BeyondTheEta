@@ -6,7 +6,7 @@ services:
     volumes:
       - ./data:/data
 
-  # retrains the models; not part of `up` (takes a while), run it with:
+  # retrains the live model on the local data (train_live.py); not part of `up` (takes a while), run it with:
   # docker compose run --build --rm --no-deps model-training
   model-training:
     build: ./src/model-training

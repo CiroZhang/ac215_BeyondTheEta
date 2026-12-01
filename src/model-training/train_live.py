@@ -30,6 +30,7 @@ import pandas as pd
 from quantile_forest import RandomForestQuantileRegressor
 from sklearn.preprocessing import OrdinalEncoder
 
+import lookups
 from features import CATEGORICAL, NUMERIC, live_features, load_snapshot
 
 TRIP_LIVE = ["live_trip_delay", "live_trip_age_min", "live_trip_stops_ago"]  # what the MBTA live API can give
@@ -194,6 +195,7 @@ def main() -> None:
             "level": LEVEL, "quantiles": QUANTILES, "params": PARAMS, "missing": MISSING, **encoder_meta,
             "horizons": HORIZONS, "no_live_after_min": NO_LIVE_AFTER, "shift": shifts}
     (out / "live_forest.json").write_text(json.dumps(meta, indent=2))
+    lookups.write(df, out)  # stop details and ride times from the same data, so they switch together with the forests
     metrics = {"snapshot_id": snapshot_id, "run_id": args.run_id, "test": new_scores, "live_model": current_scores,
                "live_model_dir": str(current_dir) if current_dir else None,
                "rows": {"fit": int(is_fit.sum()), "calibration": int(is_cal.sum()), "test": int(is_test.sum())},

@@ -4,12 +4,14 @@
 2. Calibration: instead of the conformal shift on the 10th-90th percentile, would more trees, or reading a wider
    percentile range straight from the forest, give an honest 80% range by itself?
 
-Same split, settings and live inputs as train_live.py, so the numbers line up with the pipeline's.
-Run (from src/model-training; ~15 min, all CPU cores):
-  uv run python experiments_live.py --out output/experiments_live.json
+Same split, settings and live inputs as train_live.py (imported from src/model-training), so the numbers line up with
+the pipeline's. Run with the model-training environment (~15 min, all CPU cores), from src/model-training:
+  uv run python ../../research/model/experiments_live.py --data-dir ../../data
+Writes research/model/output/experiments_live.json.
 """
 import argparse
 import json
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -19,8 +21,11 @@ import pandas as pd
 from quantile_forest import RandomForestQuantileRegressor
 from sklearn.preprocessing import OrdinalEncoder
 
-from features import CATEGORICAL, live_features, load_snapshot
-from train_live import PARAMS, TRIP_LIVE, conformal_shift, matrix, split_days
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "src" / "model-training"))  # the pipeline's own code
+
+from features import CATEGORICAL, live_features, load_snapshot  # noqa: E402
+from train_live import PARAMS, TRIP_LIVE, conformal_shift, matrix, split_days  # noqa: E402
 
 WEATHER = ["temperature_2m", "precipitation", "snowfall", "snow_depth", "wind_speed_10m", "precip_3h", "snow_24h"]
 ARCHIVE = ("https://archive-api.open-meteo.com/v1/archive?latitude=42.37&longitude=-71.12&timezone=GMT"
@@ -52,7 +57,7 @@ def ranges(q: dict, y: np.ndarray, lo: float, hi: float, shift: float = 0.0) -> 
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", default="../../data")
-    p.add_argument("--out", default="output/experiments_live.json")
+    p.add_argument("--out", default=str(HERE / "output" / "experiments_live.json"))
     p.add_argument("--trees", type=int, nargs="+", default=[100, 300])
     args = p.parse_args()
     t0 = time.time()

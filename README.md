@@ -58,9 +58,9 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 - **API:** Gemini through Vertex AI (no API key); model and rag addresses come from settings (`MODEL_URL`,
   `RAG_URL`); late-night trips handled; tests for `/chat`, route building, scoring, Gemini and rag calls.
 - **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
-- **Model (deployed on Cloud Run since Nov 12, `model:v2`):** live data and an adaptive 80% range. Four quantile
+- **Model (on Cloud Run, `model:v5`, retrained monthly by the [pipeline](src/pipeline/README.md)):** live data and an adaptive 80% range. Four quantile
   forests (5, 15 and 30 min ahead, and one without live data) use how late the bus is right now (MBTA live API) and
-  return the weather forecast. Average error 2.07–3.46 min vs 4.06 for the Milestone 2 model. Training: `src/model-training/live_model.ipynb`;
+  return the weather forecast. Average error 2.07–3.46 min vs 4.06 for the Milestone 2 model. Training: `research/model/live_model.ipynb`;
   serving and tests: `src/model-deploy`; how to deploy: [Deploying the live model](#deploying-the-live-model).
 
 ## Architecture
@@ -108,14 +108,16 @@ Where each item from the [Milestone 3 guidelines](https://harvard-iacs.github.io
 ```
 src/
 ├── data/      # ingestion + preprocessing: MBTA CSVs → versioned snapshots (Mark)
-├── model-training/  # baseline training notebook + training log (Ciro)
-├── model-deploy/    # model API on :8001, serving the saved weights (Ciro)
+├── model-training/  # the monthly training + grading the pipeline runs: train_live.py, evaluate_live.py (Ciro)
+├── model-deploy/    # model API on :8001; loads the model folder from the bucket, logs every prediction (Ciro)
 ├── rag/       # construction-report retrieval: download, chunk, embed, search (Leo)
 ├── api/       # backend (FastAPI): /health, /chat (Yanyu) (Leo - RAG Integration)
 ├── frontend/  # web app (nginx): index.html, which talks to the api (Yanyu)
-└── pipeline/  # Vertex AI pipeline: data → model-training as serverless jobs (Leo)
-scripts/
-└── explore_month.py   # one-off exploration of one month of MBTA data
+└── pipeline/  # Vertex AI pipeline: data → train → grade → go live if better, monthly (Leo, Ciro)
+research/              # not run by the app: notebooks, experiments and logs behind the design, MS2 materials
+├── model/             # baseline, improvements, intervals, live_model notebooks; experiments_live.py; logs/
+├── data/              # explore_month.py: first look at the MBTA data
+└── rag-ms2/           # MS2 RAG run log and example
 samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
@@ -150,8 +152,9 @@ service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
-From the repo root, first get a live model folder: the four forests (about 90 MB each) and their `live_forest.json`,
-which are not in git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
+From the repo root, first get a live model folder: the four forests (about 90 MB each), their `live_forest.json`, and
+the stop details and ride times built from the same data (`stop_lookup.json`, `ride_times.json`), none of which are in
+git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
 access to the `beyond-the-eta` Google Cloud project; without it, train one ([`src/model-deploy/README.md`](src/model-deploy/README.md#the-live-model)):
 ```bash
 gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
@@ -221,7 +224,7 @@ gcloud artifacts repositories create beyond-the-eta --repository-format=docker -
 **Build** each image in Cloud Build, from the repo root. Building in the cloud gives the x86 images Cloud Run
 needs (Apple Silicon Macs build ARM images by default).
 ```bash
-gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2  # get the forests first (see Deploying the live model)
+gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5  # no forests inside: they are read from the bucket
 gcloud builds submit src/rag --region=us-east4 --timeout=30m --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1  # downloads + indexes the reports
 gcloud builds submit src/api --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1
 gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1
@@ -229,7 +232,7 @@ gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.de
 
 **Deploy**, in order:
 ```bash
-gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v2 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --allow-unauthenticated
+# model: the full command, with the bucket mounts and LIVE_MODEL_DIR, is in src/pipeline/README.md ("The model service reads the model from the bucket")
 gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
 gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v1 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
 gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v1 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
@@ -367,7 +370,7 @@ files on disk are used and a warning is logged.
 | Container | Data version used |
 | --- | --- |
 | `data` | snapshot `f3db9ee24e97`: 2025 files published 2026-10-15, cleaning version 2 |
-| `model` | trained on snapshot `ff5237b7d195` (recorded in `src/model-deploy/weights/ranges.json`): the same rows as `f3db9ee24e97`, made before the cleaning code was part of the ID |
+| `model` | trained on snapshot `ff5237b7d195` (recorded in the model folder's `live_forest.json`): the same rows as `f3db9ee24e97`, made before the cleaning code was part of the ID |
 | `rag` | 134 Cambridge construction PDFs (2022–2026) downloaded on 2026-10-15, with a data versioning note in the README |
 | sample | `samples/data/processed/30d6796fdf1c/` (67 real rows in, 46 out) |
 | `api` | no data of its own; calls `model` and `rag` |
@@ -438,7 +441,7 @@ fixed offsets around its prediction. On Oct–Dec:
 | MLP | 0.773 | 12.8 |
 | Random forest | 0.769 | 12.6 |
 
-**Experiment log.** [`src/model-training/logs/training_log.txt`](src/model-training/logs/training_log.txt) has the settings, the MLP's
+**Experiment log.** [`research/model/logs/training_log.txt`](research/model/logs/training_log.txt) has the settings, the MLP's
 loss and validation R² per epoch, and the results above.
 
 **Experiment tracking.** Each training run is also logged to Weights & Biases (project `beyond-the-eta`): settings,
@@ -456,14 +459,14 @@ because its validation rows are a random sample of Jan–Sep, not later months.
 
 Two more notebooks, sharing their features through `src/model-training/features.py`. Both use the split the TA
 suggested: 91 random days held out whole for testing (seed 0), so a test bus's own day is never in training.
-Results: [`logs/improvements_log.txt`](src/model-training/logs/improvements_log.txt) and
-[`logs/intervals_log.txt`](src/model-training/logs/intervals_log.txt).
+Results: [`logs/improvements_log.txt`](research/model/logs/improvements_log.txt) and
+[`logs/intervals_log.txt`](research/model/logs/intervals_log.txt).
 
 **Split check** (random forest, 4 folds): holding out random days, weeks or months gives the same MAE (4.01, 4.02,
 4.06), so random days don't leak through neighbouring days. Holding out Oct–Dec is worse (4.32) because fall runs
 later than the rest of the year, not because of leakage.
 
-**Weather and live data** ([`improvements.ipynb`](src/model-training/improvements.ipynb)), predicting 15 minutes
+**Weather and live data** ([`improvements.ipynb`](research/model/improvements.ipynb)), predicting 15 minutes
 before the bus is due:
 
 | Random forest features | MAE (min) | R² |
@@ -479,7 +482,7 @@ moment (checked in code). It cuts the error by 30%; weather adds nothing, becaus
 arrivals) clearly makes buses later, and the temperature pattern is the season. The gain fades with the
 horizon: MAE 2.18 at 5 minutes ahead, 3.59 at 30, 3.98 at 60, when few trips have started yet.
 
-**Adaptive 80% range** ([`intervals.ipynb`](src/model-training/intervals.ipynb)). The served range adds the same
+**Adaptive 80% range** ([`intervals.ipynb`](research/model/intervals.ipynb)). The served range adds the same
 offsets to every prediction, so it covers 85% of buses whose trip has started and 74% of those whose trip
 hasn't. A quantile regression forest (100 trees, leaf ≥ 10, 20% of rows per tree; base + live features) reads
 the 10th, 50th and 90th percentile of the real delays in each bus's leaves, then a conformal shift set on 54
@@ -497,11 +500,11 @@ range level, features, horizon) is checked against the alternatives in the noteb
 model container needs `quantile-forest` and a live MBTA feed for the live features.
 
 ### Live model for serving
-[`live_model.ipynb`](src/model-training/live_model.ipynb) builds what `src/model-deploy` serves. A rider can ask at
+[`live_model.ipynb`](research/model/live_model.ipynb) builds what `src/model-deploy` serves. A rider can ask at
 any time, so there is one quantile forest per horizon, each with the base features plus this trip's live data (how late
 the bus is now, how old that reading is, how many timepoints it still has to pass). The previous-bus and route features
 are left out because the service keeps no log of the day's arrivals; that costs nothing (MAE 2.722 vs 2.725 at 15 min).
-Results on the same 91 test days ([`logs/live_model_log.txt`](src/model-training/logs/live_model_log.txt)):
+Results on the same 91 test days ([`logs/live_model_log.txt`](research/model/logs/live_model_log.txt)):
 
 | Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
 | --- | --- | --- | --- | --- |
@@ -519,16 +522,17 @@ Results on the same 91 test days ([`logs/live_model_log.txt`](src/model-training
   forest below breaks coverage (5-min forest at 10 min ahead: 55% inside), the one above holds it (15-min forest: 79%).
 - **Weather is returned to riders, not used by the model**, with a heavy-snow flag (above 0.5 cm/h buses ran twice as late).
 
-**Model version served.** Deployed since Nov 12 (`model:v2`): the live forests (`live_forest_{5,15,30,none}.joblib`),
-trained on snapshot `ff5237b7d195`, the default model. The Milestone 2 `random_forest.joblib` and `mlp.joblib` (same
-snapshot) are still served with `?model=random_forest` or `?model=mlp` ([Deploying the live model](#deploying-the-live-model)).
+**Model version served.** The live forests (`live_forest_{5,15,30,none}.joblib`), read from the bucket: since Nov 28 the
+ones the pipeline trained on Nov 2025 - Oct 2026 (snapshot `a0064dacec00`, run `9009647386099712000`); Nov 12-28 the
+first ones, from `live_model.ipynb` on snapshot `ff5237b7d195`. `/health` shows the version served. The Milestone 2 random forest and MLP are no longer served (they
+are in git history and `data/models/ff5237b7d195/`); their scores are kept above for comparison.
 The api calls `POST /predict` with a route, boarding stop, exit stop and scheduled time, and gets predicted departure and
 arrival times with 80% ranges. See [`src/model-deploy/README.md`](src/model-deploy/README.md).
 
 **Training and serving are separate containers**, following the course template: `src/model-training` runs
-the notebook (`docker compose run --build --rm --no-deps model-training`, kept out of `docker compose up`
-because training takes a while) and writes models to `data/models/<snapshot>/`; `src/model-deploy` serves
-the copies in its `weights/` folder and has tests (`uv run pytest`).
+`train_live.py` (monthly in the pipeline, writing to the bucket; locally with `docker compose run --build --rm --no-deps
+model-training`, kept out of `docker compose up` because training takes a while, writing to `data/models/<snapshot>/`),
+and `src/model-deploy` serves the folder named by `LIVE_MODEL_DIR`. Both have tests (`uv run pytest`).
 
 ## RAG over construction reports
 
@@ -580,13 +584,13 @@ What MS2 delivered, kept short; the sections above describe the current system. 
 | Deliverable | Where |
 | --- | --- |
 | Containers (Dockerfile, uv `pyproject.toml`, README each) + one-command pipeline | `src/*`; `docker compose up --build` ([Run locally](#run-locally-docker-compose)); `docs/ms2/running_containers.png` |
-| End-to-end evidence: logs + sample input → output | Data: `samples/data/`, `samples/data/run_log.txt`. RAG: `src/rag/MS2_materials/`. Model: `src/model-training/logs/training_log.txt`, `src/model-training/output/`. API: `samples/api/` |
+| End-to-end evidence: logs + sample input → output | Data: `samples/data/`, `samples/data/run_log.txt`. RAG: `research/rag-ms2/`. Model: `research/model/logs/training_log.txt`, `research/model/output/`. API: `samples/api/` |
 | Data pipeline + versioning | [Data and preprocessing](#data-and-preprocessing), [Data versioning](#data-versioning) |
 | RAG: chunking, vectorization, vector DB, retrieval example | [RAG](#rag-over-construction-reports); example below |
 | Baseline model + experiment log | [Model](#model-methodology-and-experiments) |
 | Wireframe + minimal working app | `docs/ms2/wireframe.png`; `src/frontend/index.html` |
 
-**What the exploration found** (`scripts/explore_month.py`):
+**What the exploration found** (`research/data/explore_month.py`):
 - Routes 1 and 66 run almost entirely on headways ("a bus every N minutes"), so we judge them by the wait
   between buses, not the timetable. At Harvard Square on weekdays, the 66's gap is about 9–10 minutes
   typically but 22+ minutes in the worst 10%.
@@ -597,7 +601,7 @@ What MS2 delivered, kept short; the sections above describe the current system. 
 labelled "Z"); cleaning version 2 handles this. The first download's snapshot (`76fe45e51097`) can't be
 reproduced, which is the case the snapshot hash is built to catch.
 
-**RAG retrieval example** (full log in `src/rag/MS2_materials/last_run.txt`):
+**RAG retrieval example** (full log in `research/rag-ms2/last_run.txt`):
 
 | Query | Top results (of 2,870 chunks) |
 | --- | --- |

@@ -43,7 +43,7 @@ def test_single_trip_and_list_both_work():
     with TestClient(app) as client:
         [one] = client.post("/predict", json=TRIP).json()
         assert one["weather"] is None  # weather down: the answer comes without it
-        assert len(client.post("/predict?model=mlp", json=[TRIP, TRIP]).json()) == 2
+        assert len(client.post("/predict", json=[TRIP, TRIP]).json()) == 2
 
 
 def test_unknown_stop_is_400():

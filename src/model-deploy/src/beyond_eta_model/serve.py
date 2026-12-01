@@ -1,22 +1,18 @@
 from contextlib import asynccontextmanager
-from typing import Literal
-
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from . import live
-from .predict import load, load_live, load_model, model_version, predict
+from .predict import load, load_live, model_version, predict
 
 
-# Runs once when the service starts: loads all models and lookup files into memory (~1.5 GB, a few seconds).
+# Runs once when the service starts: loads the model folder (4 forests + 2 lookup files) into memory (~1.5 GB, a few seconds).
 # Why Cloud Run needs 2 GiB, and why the first request after the service has been idle (a cold start) is slow.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load weights once at startup so the first request is fast."""
     load_live()
-    for name in ("random_forest", "mlp"):
-        load_model(name)
-    for name in ("ranges.json", "stop_lookup.json", "ride_times.json"):
+    for name in ("stop_lookup.json", "ride_times.json"):
         load(name)
     yield
 
@@ -55,9 +51,9 @@ def health_dependencies() -> dict:
 # POST /predict: takes one trip or a list, runs predict(), and turns a bad stop or route into HTTP 400.
 # The model service's only real endpoint; the api calls it (MODEL_URL) for every route it shows in a chat reply.
 @app.post("/predict")
-def predict_trips(trips: Trip | list[Trip], model: Literal["live_forest", "random_forest", "mlp"] = "live_forest") -> list[dict]:
+def predict_trips(trips: Trip | list[Trip]) -> list[dict]:
     batch = trips if isinstance(trips, list) else [trips]
     try:
-        return predict([t.model_dump() for t in batch], model)
+        return predict([t.model_dump() for t in batch])
     except ValueError as e:  # unknown stop, or a route that does not go between the two stops
         raise HTTPException(status_code=400, detail=str(e)) from e

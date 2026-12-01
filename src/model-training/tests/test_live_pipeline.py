@@ -100,7 +100,8 @@ def test_train_live_end_to_end_and_same_data_is_never_switched(tmp_path, monkeyp
     first = run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run1")
     folder = tmp_path / "models" / "snap1" / "live_model" / "run1"
     meta = json.loads((folder / "live_forest.json").read_text())
-    assert {f.name for f in folder.iterdir()} == {"live_forest.json", "metrics.json"} | {
+    assert {f.name for f in folder.iterdir()} == {"live_forest.json", "metrics.json", "stop_lookup.json",
+                                                   "ride_times.json"} | {
         f"live_forest_{n}.joblib" for n in ("5", "15", "30", "none")}
     assert meta["run_id"] == "run1" and meta["trained_through"] == "2026-04-10"
     assert first["live_model_dir"] is None and {c["forest"] for c in first["checks"]} == {"5", "15", "30", "none"}
@@ -109,3 +110,14 @@ def test_train_live_end_to_end_and_same_data_is_never_switched(tmp_path, monkeyp
     second = run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run2", current=str(folder))
     assert not second["promote"]
     assert any("same data snapshot" in r for c in second["checks"] for r in c["reasons"])
+
+
+def test_lookups_from_the_snapshot(tmp_path):
+    from lookups import ride_times, stop_lookup
+    fake_snapshot(tmp_path)
+    df = pd.read_parquet(tmp_path / "processed" / "snap1" / "stop_events.parquet")
+    stops, rides = stop_lookup(df), ride_times(df)
+    assert stops["1|Inbound|1-2"]["time_point_order"] == 2 and stops["1|Inbound|1-2"]["point_type"] == "Midpoint"
+    # timepoints are 10 min apart in the timetable; the first trip leaves timepoint 1 at 7:10 Boston time
+    assert rides["1|Inbound|1-1|1-4"]["all"] == 30.0 and rides["1|Inbound|1-1|1-4"]["by_hour"]["7"] == 30.0
+    assert "1|Inbound|1-4|1-1" not in rides  # only forward along the trip

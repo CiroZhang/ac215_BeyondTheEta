@@ -10,32 +10,24 @@ import pandas as pd
 
 from . import live, predlog
 
-# weights/ sits at the service root (src/model-deploy/weights, /app/weights in the container): stop details, ride
-# times and the Milestone 2 models, all small and in git.
-WEIGHTS = Path(os.environ.get("WEIGHTS_DIR", Path(__file__).resolve().parents[2] / "weights"))
-# The live model is NOT in the image: LIVE_MODEL_DIR is one model folder (live_forest.json + 4 forests). On Cloud Run
-# it is in the bucket, mounted read-only at /models; the pipeline switches models by changing this one setting.
-# Locally it defaults to weights/, where you download a model folder by hand.
-LIVE_DIR = Path(os.environ.get("LIVE_MODEL_DIR", WEIGHTS))
+# Nothing the model needs is in the image. LIVE_MODEL_DIR is one model folder: live_forest.json, the 4 forests, and the
+# stop details and ride times built from the same data (stop_lookup.json, ride_times.json). On Cloud Run it is in the
+# bucket, mounted read-only at /models; the pipeline switches models by changing this one setting.
+# Locally it defaults to weights/ (not in git), where you download a model folder by hand.
+LIVE_DIR = Path(os.environ.get("LIVE_MODEL_DIR", Path(__file__).resolve().parents[2] / "weights"))
 CATEGORICAL = ["route", "direction_id", "stop_id", "standard_type", "point_type", "day_of_week"]
 NUMERIC = ["time_point_order", "hour_sin", "hour_cos", "sched_min"]
 REQUIRED = ["route", "start_id", "stop_id", "scheduled"]
+MODEL_NAME = "live_forest"  # in every answer and log record; evaluate_live.py grades the records with this name
 TZ = "America/New_York"
 log = logging.getLogger(__name__)
 
 
-# Reads a JSON file from weights/ (stop details, ride times, ranges, live-forest settings) and keeps it in memory.
-# Every prediction uses these; serve.py loads them once at startup so requests don't read the disk.
+# Reads one of the model folder's lookup tables (stop_lookup.json, ride_times.json) and keeps it in memory.
+# Every prediction uses both; serve.py loads them once at startup so requests don't read the disk.
 @cache
 def load(name: str) -> dict:
-    return json.loads((WEIGHTS / name).read_text())
-
-
-# Loads one saved Milestone 2 model (.joblib) from weights/, which is in the image, and keeps it in memory.
-# Used for ?model=random_forest and ?model=mlp; the live forests are loaded by load_live() instead.
-@cache
-def load_model(name: str):
-    return joblib.load(WEIGHTS / f"{name}.joblib")
+    return json.loads((LIVE_DIR / name).read_text())
 
 
 # Loads live_forest.json and the 4 forests it names (5, 15, 30 min and "none") from LIVE_MODEL_DIR, once.
@@ -67,7 +59,7 @@ def pick_forest(minutes_ahead: float, meta: dict) -> str:
 # Builds the 10 basic model inputs (route, stop, direction, stop type, day, time of day...) for each stop.
 # Shared by every model (live forests and Milestone 2); must match training exactly or predictions go wrong.
 def features(rows: pd.DataFrame) -> pd.DataFrame:
-    """Same features as model-training/baseline.ipynb, from the scheduled time in Boston local time."""
+    """Same features as research/model/baseline.ipynb, from the scheduled time in Boston local time."""
     local = pd.to_datetime(rows["scheduled"], utc=True).dt.tz_convert(TZ)
     out = rows.assign(
         sched_min=local.dt.hour * 60 + local.dt.minute,
@@ -171,9 +163,9 @@ def live_forest_predict(events: list[dict], inputs: list[dict]) -> np.ndarray:
     return out
 
 
-# Main entry point: checks the request, plans each trip, runs the live forests (or a Milestone 2 model), builds the answer.
+# Main entry point: checks the request, plans each trip, runs the live forests, builds the answer.
 # Called by serve.py's POST /predict; the api reads "predicted" and "range" from what this returns.
-def predict(trips: list[dict], model_name: str = "live_forest", now: pd.Timestamp | None = None) -> list[dict]:
+def predict(trips: list[dict], now: pd.Timestamp | None = None) -> list[dict]:
     missing = sorted({col for t in trips for col in REQUIRED if col not in t})
     if missing:
         raise ValueError(f"every trip needs {REQUIRED}; missing {missing}")
@@ -182,15 +174,9 @@ def predict(trips: list[dict], model_name: str = "live_forest", now: pd.Timestam
     legs = [plan(trip, lookup, rides) for trip in trips]
     events = [event for pair in legs for event in pair]  # start, stop, start, stop, ...
 
-    if model_name == "live_forest":
-        max_ahead = load_live()[0]["no_live_after_min"]
-        inputs = [i for trip, pair in zip(trips, legs) for i in live_inputs(trip, pair, lookup, now, max_ahead)]
-        low_mid_high = live_forest_predict(events, inputs)
-    else:
-        offsets = load("ranges.json")[model_name]
-        mid = load_model(model_name).predict(features(pd.DataFrame(events)))
-        low_mid_high = np.column_stack([mid + offsets["low_offset"], mid, mid + offsets["high_offset"]])
-        inputs = [{} for _ in events]
+    max_ahead = load_live()[0]["no_live_after_min"]
+    inputs = [i for trip, pair in zip(trips, legs) for i in live_inputs(trip, pair, lookup, now, max_ahead)]
+    low_mid_high = live_forest_predict(events, inputs)
 
     # Turns one stop's result into the JSON answer: clock times for predicted and range, plus live details if any.
     # Builds the "departure" and "arrival" parts of each trip in the /predict response.
@@ -208,16 +194,15 @@ def predict(trips: list[dict], model_name: str = "live_forest", now: pd.Timestam
             "predicted": fmt(lmh[1]),
             "range": [fmt(lmh[0]), fmt(lmh[2])],
             "delay_min": round(float(lmh[1]), 1),
+            "minutes_ahead": round(extra["minutes_ahead"]),
+            "forest": "no live data" if extra["forest"] == "none" else f"{extra['forest']} min ahead",
+            "live_status": extra["status"],
         }
-        if extra:
-            live_now = extra["live"]
-            leg["minutes_ahead"] = round(extra["minutes_ahead"])
-            leg["forest"] = "no live data" if extra["forest"] == "none" else f"{extra['forest']} min ahead"
-            leg["live_status"] = extra["status"]
-            leg["live"] = None if live_now is None else {
-                "bus_delay_min": round(live_now["live_trip_delay"], 1),
-                "reading_age_min": round(live_now["live_trip_age_min"], 1),
-                "timepoints_away": int(live_now["live_trip_stops_ago"])}
+        live_now = extra["live"]
+        leg["live"] = None if live_now is None else {
+            "bus_delay_min": round(live_now["live_trip_delay"], 1),
+            "reading_age_min": round(live_now["live_trip_age_min"], 1),
+            "timepoints_away": int(live_now["live_trip_stops_ago"])}
         return leg
 
     results = []
@@ -225,15 +210,13 @@ def predict(trips: list[dict], model_name: str = "live_forest", now: pd.Timestam
         out = {
             **trip,
             "direction_id": events[2 * i]["direction_id"],
-            "model": model_name,
+            "model": MODEL_NAME,
             "departure": at(events[2 * i], low_mid_high[2 * i], inputs[2 * i]),
             "arrival": at(events[2 * i + 1], low_mid_high[2 * i + 1], inputs[2 * i + 1]),
         }
-        if model_name == "live_forest":
-            out["model_version"] = model_version()
-            out["weather"] = live.weather_at(events[2 * i]["scheduled"])
+        out["model_version"] = model_version()
+        out["weather"] = live.weather_at(events[2 * i]["scheduled"])
         results.append(out)
     # every stop predicted, saved so the pipeline can grade it once MBTA publishes the actual arrivals
-    version = model_version() if model_name == "live_forest" else model_name
-    predlog.write(predlog.records(trips, events, low_mid_high, inputs, model_name, version, now))
+    predlog.write(predlog.records(trips, events, low_mid_high, inputs, MODEL_NAME, model_version(), now))
     return results

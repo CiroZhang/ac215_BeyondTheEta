@@ -15,7 +15,7 @@ data ────────────┼──> train_live ──> promote
 |---|---|---|---|
 | **live_model_dir** | python (google-cloud-run) | the Cloud Run `model` service's `LIVE_MODEL_DIR` | the folder of the model that is live now |
 | **data** | `data:v2` | MBTA's yearly zips (downloads the years it needs) | `data/processed/<snapshot>/`: the latest **12 months** (e.g. Nov 2025 - Oct 2026), skipped if that snapshot exists |
-| **train_live** (8 vCPU, 32 GB) | `model-training:v2`, `train_live.py` | the snapshot; the live model | `models/<snapshot>/live_model/<run>/` (4 forests, `live_forest.json`, `metrics.json`); `pipeline-runs/<run>/decision.json`; W&B |
+| **train_live** (8 vCPU, 32 GB) | `model-training:v2`, `train_live.py` | the snapshot; the live model | `models/<snapshot>/live_model/<run>/` (4 forests, `live_forest.json`, `stop_lookup.json`, `ride_times.json`, `metrics.json`); `pipeline-runs/<run>/decision.json`; W&B |
 | **evaluate_live** | `model-training:v2`, `evaluate_live.py` | `prediction-logs/` (what the service predicted) + the snapshot (what the buses did) | `pipeline-runs/<run>/live_eval.json`: MAE and coverage on real buses, per forest; W&B |
 | **promote** | python (google-cloud-run) | `decision.json` | a new Cloud Run revision pointing at the new folder; `pipeline-runs/<run>/promotion.json`; `models/serving-history.jsonl` |
 
@@ -63,8 +63,8 @@ The live forests are not in the `model` image any more. The service mounts the b
 `/models` and loads the folder named by `LIVE_MODEL_DIR`; it mounts `prediction-logs/` read-write and writes one file
 per request there. A new model is just a new `LIVE_MODEL_DIR`, with no rebuild. One-time deploy, from the repo root:
 ```bash
-gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v3
-gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v3 --region us-east4 \
+gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5
+gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5 --region us-east4 \
   --port 8001 --memory 2Gi --cpu-boost --max-instances 2 --allow-unauthenticated --execution-environment gen2 \
   --add-volume 'name=models,type=cloud-storage,bucket=beyond-the-eta-ml,readonly=true,mount-options=only-dir=models;implicit-dirs' \
   --add-volume-mount volume=models,mount-path=/models \
@@ -104,7 +104,7 @@ uv run src/pipeline/pipeline.py --compile-only   # check it compiles, submits no
 uv run src/pipeline/pipeline.py             # one run now; prints a link
 uv run src/pipeline/pipeline.py --schedule  # the monthly schedule (8th, 6 AM Boston time)
 ```
-**Status (Nov 28, 2026):** the model service reads from the bucket (`model:v4`); the first run
+**Status (Nov 28, 2026):** the model service reads from the bucket (`model:v5`); the first run
 (`9009647386099712000`) promoted the Nov 2025 - Oct 2026 model; the schedule `beyond-eta-monthly` is active, first run
 Dec 8. Without `gcloud auth application-default login`, the same job can be submitted through the Vertex AI REST API
 with `gcloud auth print-access-token` and the compiled JSON (set every task's `cachingOptions.enableCache` to false;

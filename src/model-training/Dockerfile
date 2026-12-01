@@ -3,14 +3,14 @@ FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 WORKDIR /app
 
-# dependencies first (cached), then the notebook and the pipeline's scripts
-# --no-dev: leave out jupyter lab, which is only for editing the notebook
+# dependencies first (cached), then the pipeline's scripts
+# --no-dev: leave out jupyter and pytest
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
-COPY baseline.ipynb features.py train_live.py evaluate_live.py ./
+COPY features.py lookups.py train_live.py evaluate_live.py ./
 
-# The Vertex AI pipeline runs train_live.py and evaluate_live.py (its own commands); by default the image runs
-# the baseline notebook top to bottom: reads /data/processed/<LATEST>, writes /data/models/<snapshot>/
-# the executed copy (with outputs) also goes to /data/models
-CMD ["uv", "run", "--no-dev", "jupyter", "nbconvert", "--to", "notebook", "--execute", \
-     "--ExecutePreprocessor.timeout=-1", "--output-dir", "/data/models", "baseline.ipynb"]
+# The Vertex AI pipeline runs train_live.py and evaluate_live.py with its own arguments (bucket paths). By default
+# (docker compose run model-training) it trains on the local data: reads /data/processed/<LATEST>, writes the new
+# model folder to /data/models/<snapshot>/live_model/local/ and the decision to /data/pipeline-runs/local/.
+CMD ["uv", "run", "--no-dev", "python", "train_live.py", "--data-dir", "/data", "--models-root", "/data/models", \
+     "--run-dir", "/data/pipeline-runs/local", "--run-id", "local"]
