@@ -24,7 +24,8 @@ from train_live import log_to_wandb
 KEYS = ["route", "direction_id", "stop_id"]
 
 
-# Reads every logged record (one JSON line each) under the log folder; an empty table if there are none yet.
+# Reads every prediction the model service logged (one JSON line per predicted stop) into one table; empty if there are none yet.
+# Step 1 of main(); the logs come from model-deploy's predlog.py, which writes them to the bucket's prediction-logs/.
 def read_logs(log_dir: Path) -> pd.DataFrame:
     rows = [json.loads(line) for f in sorted(log_dir.rglob("*.jsonl")) for line in f.read_text().splitlines() if line]
     if not rows:
@@ -37,7 +38,8 @@ def read_logs(log_dir: Path) -> pd.DataFrame:
     return logs
 
 
-# Finds the actual arrival for each logged stop: departures by timetable time, arrivals through the matched trip.
+# Pairs each logged prediction with what the bus really did: departures by route, stop and timetable time, arrivals through the matched trip.
+# Step 2 of main(); this is what lets the served model be measured on real buses rather than only on test days.
 def match(logs: pd.DataFrame, actual: pd.DataFrame) -> pd.DataFrame:
     actual = actual[KEYS + ["service_date", "half_trip_id", "scheduled", "actual"]].rename(
         columns={"scheduled": "scheduled_actual_table"})
@@ -51,7 +53,8 @@ def match(logs: pd.DataFrame, actual: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([dep.drop(columns="scheduled_actual_table"), arr], ignore_index=True)
 
 
-# MAE, coverage and width for a group of graded predictions.
+# Computes MAE, coverage of the 80% range, range width and mean error (late or early) for a group of graded predictions.
+# main() uses it overall and per forest, live status, leg and model version to build the live_eval.json report.
 def summarize(g: pd.DataFrame) -> dict:
     error = (g["predicted"] - g["actual"]).dt.total_seconds() / 60
     inside = (g["actual"] >= g["low"]) & (g["actual"] <= g["high"])
@@ -61,6 +64,8 @@ def summarize(g: pd.DataFrame) -> dict:
             "mean_error_min": round(float(error.mean()), 3)}  # > 0: we predicted later than the bus came
 
 
+# Runs the grading step: reads the logs and the newest snapshot, grades every prediction MBTA has published arrivals for, writes the report.
+# The entry point of the pipeline's evaluate_live step each month; its live_eval.json shows how the served model really did.
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "../../data"))

@@ -29,10 +29,8 @@ class Trip(BaseModel):
     scheduled: str  # timetable time at start_id, e.g. "2026-10-20T08:15" (Boston time if no offset)
 
 
-# GET /health: answers "ok" once the service is up and the models are loaded, plus what the last real calls to MBTA and
-# Open-Meteo did (no new requests, so it stays fast). Docker Compose waits for it; the pipeline's promote step checks
-# model_version after a switch. "status" is "degraded" when an outside API's last call failed: predictions still work,
-# without live data or weather.
+# GET /health: says the service is up with its model loaded, plus the model version and how the MBTA and weather calls have gone (no new calls).
+# Docker Compose and the pipeline's promote step check it; "degraded" means an outside API failed but predictions still work.
 @app.get("/health")
 def health() -> dict:
     deps = live.status()

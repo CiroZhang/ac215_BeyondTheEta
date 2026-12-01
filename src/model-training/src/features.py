@@ -20,6 +20,8 @@ WEATHER_URL = ("https://archive-api.open-meteo.com/v1/archive?latitude=42.37&lon
                "&hourly=temperature_2m,precipitation,rain,snowfall,snow_depth,wind_speed_10m")
 
 
+# Loads the newest cleaned snapshot (data/processed/LATEST) and adds the time features: minutes into the day, their sine and cosine, hour, month.
+# The first step of train_live.py, evaluate_live.py and the research notebooks; every model input starts from this table.
 def load_snapshot(data_dir: Path) -> tuple[str, pd.DataFrame]:
     """Latest cleaned snapshot with the base features of baseline.ipynb, plus local hour."""
     processed = data_dir / "processed"
@@ -35,6 +37,8 @@ def load_snapshot(data_dir: Path) -> tuple[str, pd.DataFrame]:
     return snapshot_id, df
 
 
+# Adds each bus's hourly Cambridge weather at its scheduled hour (Open-Meteo archive, cached in data/external/), plus 3-h rain and 24-h snow.
+# Used only by the research notebooks: weather made the model worse, so the pipeline never calls it.
 def add_weather(df: pd.DataFrame, data_dir: Path) -> pd.DataFrame:
     """Hourly Open-Meteo archive weather at each bus's scheduled hour (cached in data/external/), plus 3 h rain and 24 h snow."""
     cache = data_dir / "external" / "weather_cambridge_2025.json"
@@ -52,6 +56,8 @@ def add_weather(df: pd.DataFrame, data_dir: Path) -> pd.DataFrame:
     return df
 
 
+# Builds what was knowable N minutes before each bus was due: how late this bus was at its last timepoint, how old and how far away that was, plus the previous bus and the route's last hour.
+# train_live.py uses the first three (what the MBTA live API gives) for the 5/15/30-min forests; model-deploy's live.py builds the same three at prediction time.
 def live_features(df: pd.DataFrame, horizon_min) -> pd.DataFrame:
     """Live features known horizon_min minutes before each bus is due at its stop (t_pred = scheduled - horizon).
     horizon_min is one number for every bus, or one per row. Every value comes only from arrivals strictly before
@@ -111,6 +117,8 @@ def live_features(df: pd.DataFrame, horizon_min) -> pd.DataFrame:
     return out[LIVE]
 
 
+# For each bus, how much later than usual its route and direction have run so far that day, from arrivals before the prediction time.
+# An idea tried in research/model/improvements.ipynb; the served model doesn't use it.
 def today_so_far(df: pd.DataFrame, horizon_min: int, usual: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """For each bus: how much later than usual (delay - usual) the same route and direction has run so far today,
     over arrivals strictly before t_pred, and how many arrivals that is."""
