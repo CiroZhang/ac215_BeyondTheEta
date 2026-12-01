@@ -34,13 +34,21 @@ made from the earlier copy can't be reproduced, because that copy is no longer o
 | --- | --- | --- |
 | `DATA_DIR` | `/data` | root of the shared data folder |
 | `ROUTES` | `1,66,70,86` | comma-separated routes to keep |
-| `YEAR` | `2025` | which `raw/<year>/` folder to read |
+| `YEAR` | `2025` | which `raw/<year>/` folder to read (when `WINDOW_MONTHS` is not set) |
+| `WINDOW_MONTHS` | not set | read the latest N published months across years instead (the monthly pipeline uses 12: e.g. Nov 2025 - Oct 2026). Downloads each year it needs; a year the MBTA hasn't published yet (January) is skipped, and new years are found on the portal by title |
 
 ## Cleaning rules
-- `scheduled`/`actual` are times on a dummy 1900 date, on a fixed UTC−5 clock (Eastern
-  Standard Time all year, no daylight saving) even though they end in "Z". Real times are
-  `service_date` + the time + 5 hours (UTC), then converted to Boston time. We found this by
-  matching rows against the earlier, true-UTC copy: every month is exactly 5 hours behind it.
+- `scheduled`/`actual` are clock times on a dummy 1900 date that end in "Z" but are **Boston wall-clock time, daylight
+  saving included**: real times are `service_date` + the time, read as Boston time (cleaning version 3). Evidence: route
+  1's first weekday bus is 04:37 on the raw clock every day of 2025, straight through both daylight-saving switches, and
+  MBTA's own timetables say 04:37 local in winter and in summer (archived GTFS feed for 2025-07-15, and the V3 API).
+  Version 2 read them as a fixed UTC−5 clock, which put every bus from March to early November an hour late (delays
+  were unaffected, since both times moved together). Some months are published in **true UTC** instead (2026-01: first
+  bus at 09:37 on the raw clock); they are listed in `RAW_CLOCK_UTC_MONTHS` in `clean.py`.
+- **Clock check:** every month's median first weekday bus must land at 03:30-06:30 Boston time, or the run stops
+  without a snapshot, so a month published on yet another clock can't slip into training.
+- Rows scheduled in the hour that happens twice (or never) at a daylight-saving switch are dropped (a few late-night
+  buses a year; counted as `dropped_unclear_dst_time`).
 - Route ids are zero-padded in the data (`"01"`), so leading zeros are stripped.
 - Duplicate rows and rows with no trip id are dropped.
 - Trips with no actual time at any stop are dropped but counted per route in the manifest

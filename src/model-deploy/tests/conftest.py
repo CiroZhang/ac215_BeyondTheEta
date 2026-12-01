@@ -1,6 +1,8 @@
-# The four live forests are ~90 MB each and kept in Cloud Storage, not git (README.md, Weights). When they are missing,
-# as in CI or a fresh clone, these tests build small stand-in forests with the same layout and settings, so the serving
-# code is still tested end to end. With the real forests in weights/, the tests use those instead.
+# The service loads one model folder (LIVE_MODEL_DIR): live_forest.json, four forests (~90 MB each) and the two lookup
+# tables. Real folders are in Cloud Storage, not git. If weights/ holds a complete one (downloaded by hand), the tests
+# use it. Otherwise, as in CI or a fresh clone, they copy tests/fixtures/model/ (the first live model's settings and
+# lookup tables, small and in git) and add small stand-in forests with the same layout, so the serving code is still
+# tested end to end.
 import atexit
 import json
 import os
@@ -12,24 +14,28 @@ import joblib
 import numpy as np
 import pandas as pd
 
-WEIGHTS = Path(__file__).resolve().parents[1] / "weights"
+HERE = Path(__file__).resolve().parent
+WEIGHTS = HERE.parent / "weights"
+FIXTURE = HERE / "fixtures" / "model"
 
 
-def stand_in_weights() -> Path:
-    """A copy of weights/ plus small live forests trained on made-up data where the bus runs as late as it does now."""
+# What it does: Copies the fixture folder to a temp folder and trains four tiny quantile forests (10 trees, 400 made-up
+#   buses) where the bus arrives about as late as its live reading says, saved under the real file names.
+# In the project: Gives the model-deploy tests a complete model folder without downloading 360 MB, so they run in CI;
+#   the tests check the serving code (forest choice, live inputs, ranges, health), not the forests' accuracy.
+def stand_in_model() -> Path:
     from quantile_forest import RandomForestQuantileRegressor
     from sklearn.preprocessing import OrdinalEncoder
 
-    meta = json.loads((WEIGHTS / "live_forest.json").read_text())
-    out = Path(tempfile.mkdtemp(prefix="weights-"))
+    out = Path(tempfile.mkdtemp(prefix="model-"))
     atexit.register(shutil.rmtree, out, ignore_errors=True)
-    for f in WEIGHTS.iterdir():
-        if f.is_file():
-            shutil.copy(f, out / f.name)
+    for f in FIXTURE.iterdir():
+        shutil.copy(f, out / f.name)
+    meta = json.loads((out / "live_forest.json").read_text())
 
     rng = np.random.default_rng(0)
     n = 400
-    stops = [k.split("|") for k in json.loads((WEIGHTS / "stop_lookup.json").read_text())]
+    stops = [k.split("|") for k in json.loads((out / "stop_lookup.json").read_text())]
     picked = [stops[i] for i in rng.integers(len(stops), size=n)]
     cats = pd.DataFrame({
         "route": [s[0] for s in picked],
@@ -54,7 +60,17 @@ def stand_in_weights() -> Path:
     return out
 
 
-# Runs before the test files import beyond_eta_model, which reads WEIGHTS_DIR once at import.
-_names = json.loads((WEIGHTS / "live_forest.json").read_text())["shift"]
-if "WEIGHTS_DIR" not in os.environ and not all((WEIGHTS / f"live_forest_{n}.joblib").exists() for n in _names):
-    os.environ["WEIGHTS_DIR"] = str(stand_in_weights())
+# What it does: True if weights/ holds a complete model folder: live_forest.json, the forests it names, and both lookups.
+# In the project: Decides, before the tests import the service, whether to test with a real downloaded model or the
+#   stand-in one.
+def complete(folder: Path) -> bool:
+    if not (folder / "live_forest.json").exists():
+        return False
+    names = json.loads((folder / "live_forest.json").read_text())["shift"]
+    needed = [f"live_forest_{n}.joblib" for n in names] + ["stop_lookup.json", "ride_times.json"]
+    return all((folder / f).exists() for f in needed)
+
+
+# Runs before the test files import beyond_eta_model, which reads LIVE_MODEL_DIR once at import.
+if "LIVE_MODEL_DIR" not in os.environ and not complete(WEIGHTS):
+    os.environ["LIVE_MODEL_DIR"] = str(stand_in_model())

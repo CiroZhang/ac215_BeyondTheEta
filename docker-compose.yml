@@ -6,7 +6,7 @@ services:
     volumes:
       - ./data:/data
 
-  # retrains the models; not part of `up` (takes a while), run it with:
+  # retrains the live model on the local data (train_live.py); not part of `up` (takes a while), run it with:
   # docker compose run --build --rm --no-deps model-training
   model-training:
     build: ./src/model-training
@@ -24,6 +24,14 @@ services:
     # model API: POST localhost:8001/predict
     ports:
       - "8001:8001"
+    # the live model is not in the image (as on Cloud Run): the folder you downloaded into weights/ is mounted, and
+    # every prediction is logged to data/prediction-logs/
+    volumes:
+      - ./src/model-deploy/weights:/live-model:ro
+      - ./data/prediction-logs:/prediction-logs
+    environment:
+      - LIVE_MODEL_DIR=/live-model
+      - PREDICTION_LOG_DIR=/prediction-logs
     healthcheck:
       test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 5s

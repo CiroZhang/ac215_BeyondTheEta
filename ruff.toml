@@ -8,4 +8,4 @@ select = ["E", "F", "W", "I"]  # pycodestyle, pyflakes, import order
 ignore = ["E501"]              # long prompt strings and comments are kept on one line on purpose
 
 [lint.isort]
-known-first-party = ["beyond_eta_*", "features"]
+known-first-party = ["beyond_eta_*", "features", "lookups", "train_live", "evaluate_live"]
