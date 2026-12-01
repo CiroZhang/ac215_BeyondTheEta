@@ -1,0 +1,11 @@
+# Python lint settings for every service; CI runs `ruff check .` from the repo root.
+line-length = 120
+target-version = "py312"
+extend-exclude = ["*.ipynb"]  # notebooks are exploratory; lint the services and scripts
+
+[lint]
+select = ["E", "F", "W", "I"]  # pycodestyle, pyflakes, import order
+ignore = ["E501"]              # long prompt strings and comments are kept on one line on purpose
+
+[lint.isort]
+known-first-party = ["beyond_eta_*", "features", "lookups", "train_live", "evaluate_live"]

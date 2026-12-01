@@ -1,13 +1,13 @@
 """Download linked Cambridge construction PDFs from 2022 onward (stdlib only)."""
 
 import argparse
-from datetime import datetime, timezone
 import hashlib
-from html.parser import HTMLParser
 import json
-from pathlib import Path
 import re
 import time
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 

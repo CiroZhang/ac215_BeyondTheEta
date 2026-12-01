@@ -16,11 +16,9 @@ from pathlib import Path
 import pandas as pd
 
 from . import clean
-from .clean import (CLEANING_VERSION, add_times, apply_rules, check_clock, normalize_route, raw_clock,
-                    read_month)
+from .clean import CLEANING_VERSION, add_times, apply_rules, check_clock, normalize_route, raw_clock, read_month
 from .ingest import ensure_raw, read_source
-from .snapshot import (file_sha256, make_snapshot_id, mark_latest, snapshot_exists,
-                       write_snapshot)
+from .snapshot import file_sha256, make_snapshot_id, mark_latest, snapshot_exists, write_snapshot
 
 log = logging.getLogger("beyond_eta_data")
 MONTH_IN_NAME = re.compile(r"(\d{4})-(\d{2})\.csv$")  # MBTA-Bus-Arrival-Departure-Times_2026-03.csv

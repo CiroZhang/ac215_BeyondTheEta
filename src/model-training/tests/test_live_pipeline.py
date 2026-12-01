@@ -42,7 +42,8 @@ def test_grading_matches_departures_by_time_and_arrivals_by_trip(tmp_path):
         "actual": [t + pd.Timedelta(minutes=3), t + pd.Timedelta(minutes=14), t + pd.Timedelta(minutes=12)],
     })
     def rec(leg, stop, sched, pred, lo, hi):
-        iso = lambda m: (t + pd.Timedelta(minutes=m)).isoformat()
+        def iso(m):
+            return (t + pd.Timedelta(minutes=m)).isoformat()
         return {"request_id": "r1", "trip_index": 0, "leg": leg, "route": "1", "direction_id": "Inbound",
                 "stop_id": stop, "scheduled": iso(sched), "predicted": iso(pred), "range": [iso(lo), iso(hi)],
                 "asked_at": iso(-60), "model": "live_forest", "forest": "none", "live_status": "unknown",

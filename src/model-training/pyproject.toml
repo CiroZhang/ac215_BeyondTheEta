@@ -25,6 +25,7 @@ package = false
 dev = [
     "jupyter>=1.1.1",
     "pytest>=9.1.1",
+    "pytest-cov>=6",
 ]
 
 [tool.pytest.ini_options]

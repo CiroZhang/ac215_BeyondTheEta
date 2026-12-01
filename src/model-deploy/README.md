@@ -17,7 +17,7 @@ prediction so the pipeline can grade it on real buses.
 | a live model folder: `live_forest_{5,15,30,none}.joblib` + `live_forest.json` | The four served forests (~90 MB each) and their settings (feature order, conformal shift per forest, horizon rule, version). **Not in git or the image** (see [The live model](#the-live-model)) |
 | in the model folder: `stop_lookup.json`, `ride_times.json` | Stop details (timepoint order, stop type) and usual scheduled ride times between timepoints, built by `train_live.py` (`../model-training/lookups.py`) from the same snapshot as the forests, so they switch together |
 | `weights/` | Not in git or the image: a model folder you download to run locally (`LIVE_MODEL_DIR` defaults to it) |
-| `tests/` | Prediction, API and live-data tests (no internet needed: MBTA and weather are faked) |
+| `tests/` | Prediction, API, health and live-data tests, offline (MBTA and weather are faked). `tests/fixtures/model/` holds the first model's settings and lookup tables; `conftest.py` adds small stand-in forests when no real model folder is in `weights/` |
 | `.gcloudignore`, `.dockerignore` | Keep a downloaded live model out of the image |
 | `Dockerfile` | Container that runs the API on port 8001 |
 
@@ -112,7 +112,8 @@ From this folder:
 ```bash
 uv sync
 uv run beyond-eta-model   # API on localhost:8001
-uv run pytest             # 37 tests (needs a live model folder in weights/; no internet: MBTA and weather are faked)
+uv run pytest             # 37 tests, offline: MBTA and weather are faked, and without a model folder in weights/ they
+                          # use tests/fixtures/model/ plus small stand-in forests (tests/conftest.py), as in CI
 ```
 
 ## Start the container

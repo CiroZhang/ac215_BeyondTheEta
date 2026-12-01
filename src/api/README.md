@@ -4,7 +4,7 @@ Backend service that answers the page's chat messages with ranked, reliability-s
 
 ## Endpoints
 - `GET /health`: liveness check
-- `POST /chat` with `{"message": "...", "history": [{"role": "user" or "app", "text": "..."}]}`: returns `{"reply", "trip", "routes", "focus", "notices"}` for the frontend to draw. `history` is the conversation so far, so follow-ups work. The message must be 1–500 characters, otherwise the api answers 422.
+- `POST /chat` with `{"message": "...", "history": [{"role": "user" or "app", "text": "..."}]}`: returns `{"reply", "trip", "routes", "focus", "notices"}` for the frontend to draw. `history` is the conversation so far, so follow-ups work. The message must be 1–500 characters, otherwise the api answers 422. Past the chat limit (below) it answers `429` with `{"detail": "<message for the page>"}`.
 
 Interactive docs: http://localhost:8000/docs locally, https://api-229039346162.us-east4.run.app/docs deployed. How it is deployed: [Deploy to Google Cloud](../../README.md#deploy-to-google-cloud-cloud-run) in the main README.
 
@@ -42,6 +42,8 @@ That saves a login file at `~/.config/gcloud/application_default_credentials.jso
 | `GOOGLE_CLOUD_PROJECT` | (set in `docker-compose.yml`) | Google Cloud project Gemini runs in and bills to |
 | `MODEL_URL` | `http://model:8001/predict` | Ciro's model; set to its Cloud Run address there |
 | `RAG_URL` | `http://rag:8001` | Leo's rag; set to its Cloud Run address there |
+| `CHAT_LIMIT_PER_MINUTE` | `20` | Chats this api copy answers per minute, from all visitors together (`ratelimit.py`) |
+| `CHAT_LIMIT_PER_DAY` | `500` | Chats this api copy answers per day, Boston time; past either limit `/chat` answers 429 before calling Gemini |
 
 ## Build & run
 From the repo root, get a model folder first (forests and lookups) (not in git; without them the model container stops and the api never starts), then run the api with the containers it needs:
@@ -62,5 +64,6 @@ The tests run offline: Gemini, the MBTA, Ciro's model and Leo's rag are replaced
 - `test_reliability.py`: scoring and reliability levels, building a bus route, ranking, times after midnight, the coming Monday, what the MBTA and the model are asked, and the `MODEL_URL` / `RAG_URL` settings.
 - `test_chat.py`: the facts Gemini writes from, clock formatting, and that Gemini is called through Vertex AI in our project.
 - `test_rag.py`: the construction search question, keeping 2 short notices, and the rag being down.
+- `test_ratelimit.py`: the per-minute and per-day chat limits (with a fake clock), that a refused chat doesn't count, that `/chat` answers 429 without calling Gemini or any service, and that `/health` is never limited.
 
 They don't check Gemini's wording, the live services, or the deployed app.
