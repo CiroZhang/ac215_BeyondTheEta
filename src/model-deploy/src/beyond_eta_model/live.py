@@ -21,8 +21,10 @@ PAUSE_S = 60
 _cache: dict[str, tuple[float, object]] = {}
 
 
-# Error raised instead of calling an outside API that has failed 3 times in a row, until its 60 s pause ends.
-# get_json() raises it and predict.live_inputs() catches it like any MBTA failure, so the rider still gets a prediction, without live data.
+# What it does: The error get_json() raises instead of calling an outside API that has failed 3 times in a row, until
+#   its 60-second pause is over.
+# In the project: predict.live_inputs() catches it like any other MBTA failure, so the rider still gets a prediction
+#   (from the forest without live data) instead of waiting on a timeout.
 class SourceDown(Exception):
     """Raised instead of calling a service that failed FAILS_BEFORE_PAUSE times in a row, until PAUSE_S has passed."""
 
@@ -34,20 +36,23 @@ _status: dict[str, dict] = {name: {"ok": None, "last_ok": None, "last_error": No
                             for name in ("mbta", "weather")}
 
 
-# Tells whether a URL is an MBTA call or a weather call.
-# Lets get_json() record each call's success or failure under the right outside API.
+# What it does: Says whether a URL is an MBTA call or a weather (Open-Meteo) call.
+# In the project: Lets get_json() record each call's success or failure under the right API, which is what /health
+#   reports.
 def source_of(url: str) -> str:
     return "mbta" if url.startswith(MBTA) else "weather"
 
 
-# The current time as a UTC string, e.g. 2026-12-01T04:30:00Z.
-# Timestamps the last success and last failure of each outside API that /health shows.
+# What it does: Returns the current time as a UTC string like 2026-12-01T04:30:00Z.
+# In the project: Timestamps each outside API's last success and last failure, shown by /health.
 def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-# Returns what the service knows about each outside API from its real calls: last success, last error, failures in a row, paused or not.
-# GET /health shows it without making new calls, so the check stays fast and still says when MBTA or weather is failing.
+# What it does: Returns, for MBTA and weather, what the service learned from its real calls: whether the last one
+#   worked, when it last worked, the last error, failures in a row, response time, and whether calls are paused.
+# In the project: GET /health returns it without making any new request, so the health check stays fast but still
+#   shows when an outside API is failing.
 def status() -> dict:
     out = {}
     for name, s in _status.items():
@@ -56,8 +61,10 @@ def status() -> dict:
     return out
 
 
-# Downloads a JSON page (MBTA or Open-Meteo), cached for ttl_s seconds; records how the call went and pauses an API after 3 failures in a row.
-# Every outside call in the model service goes through here; the cache keeps us under MBTA's 20 requests a minute.
+# What it does: Downloads a JSON page from MBTA or Open-Meteo and caches it for ttl_s seconds. Each real call updates
+#   that API's status, and after 3 failures in a row the API is paused for 60 seconds.
+# In the project: Every outside call in the model service goes through here. The cache keeps us under MBTA's
+#   20-requests-a-minute limit, and the pause stops a down API from slowing every rider's request.
 def get_json(url: str, ttl_s: float):
     """GET a JSON document, cached for ttl_s seconds."""
     hit = _cache.get(url)

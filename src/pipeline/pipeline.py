@@ -38,7 +38,11 @@ WANDB_SECRET = "projects/beyond-the-eta/secrets/wandb-api-key/versions/latest"  
 SCHEDULE = "TZ=America/New_York 0 6 8 * *"  # MBTA publishes the previous month early in the month
 
 
-# 1. The model folder the service uses now, as a path in the bucket mount ("" if it has none set).
+# What it does: Asks Cloud Run for the model service's current settings, reads its LIVE_MODEL_DIR (e.g.
+#   /models/<snapshot>/live_model/<run>) and turns it into the same folder's path in the bucket mount; returns "" if
+#   none is set.
+# In the project: Step 1. train_live and evaluate_live need to know which model is live now: the new model is compared
+#   against it, and its logged predictions are graded.
 @dsl.component(base_image="python:3.12-slim", packages_to_install=["google-cloud-run>=0.10"])
 def live_model_dir(service: str, service_models: str, bucket_models: str) -> str:
     from google.cloud import run_v2
@@ -49,13 +53,19 @@ def live_model_dir(service: str, service_models: str, bucket_models: str) -> str
     return bucket_models + path[len(service_models):] if path.startswith(service_models) else ""
 
 
-# 2. MBTA CSVs -> cleaned snapshot of the latest 12 months
+# What it does: Runs the data image (src/data): downloads any MBTA yearly arrival files it doesn't have, cleans them,
+#   and writes a snapshot of the latest 12 months, skipped if that exact snapshot already exists.
+# In the project: Step 2. Its snapshot in the bucket is the training data for train_live and the record of what really
+#   happened for evaluate_live.
 @dsl.container_component
 def data():
     return dsl.ContainerSpec(image=DATA_IMAGE, command=["uv", "run", "--no-dev", "beyond-eta-data"])
 
 
-# 3. Trains the new model and decides whether it may go live
+# What it does: Runs train_live.py in the model-training image (8 CPUs, 32 GB) with the data folder, where to save the
+#   model, the live model's folder and this run's ID.
+# In the project: Step 3. Writes the new model folder and decision.json, which promote reads. The W&B key is passed
+#   only as the secret's name, never the key itself.
 @dsl.container_component
 def train_live(current_dir: str, run_id: str, run_dir: str):
     return dsl.ContainerSpec(image=TRAINING_IMAGE, command=["uv", "run", "--no-dev", "python", "train_live.py"],
@@ -63,7 +73,10 @@ def train_live(current_dir: str, run_id: str, run_dir: str):
                                    "--run-id", run_id, "--run-dir", run_dir])
 
 
-# 4. Grades the live model's logged predictions on the buses MBTA has now published
+# What it does: Runs evaluate_live.py in the model-training image: grades the prediction logs against the new snapshot
+#   and writes live_eval.json into this run's folder.
+# In the project: Step 4, alongside training. It doesn't block promotion; it is the record of how the served model did
+#   on real buses.
 @dsl.container_component
 def evaluate_live(current_dir: str, out: str):
     return dsl.ContainerSpec(image=TRAINING_IMAGE, command=["uv", "run", "--no-dev", "python", "evaluate_live.py"],
@@ -71,7 +84,11 @@ def evaluate_live(current_dir: str, out: str):
                                    "--out", out])
 
 
-# 5. Goes live if decision.json says so: new Cloud Run revision, check it, put the old model back on failure.
+# What it does: Reads decision.json; if it says keep, records "kept" and stops. Otherwise points the model service's
+#   LIVE_MODEL_DIR at the new folder (Cloud Run makes a new revision), checks that /health shows the new version and
+#   /predict answers, and on any failure points it back at the old folder and fails the run.
+# In the project: Step 5, the only step that changes what riders see. Every outcome is written to promotion.json and
+#   models/serving-history.jsonl.
 @dsl.component(base_image="python:3.12-slim", packages_to_install=["google-cloud-run>=0.10"])
 def promote(run_dir: str, service: str, service_models: str, bucket_models: str) -> str:
     import json
@@ -86,6 +103,10 @@ def promote(run_dir: str, service: str, service_models: str, bucket_models: str)
     record = {"run_id": decision["run_id"], "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "candidate_dir": decision["candidate_dir"], "previous_dir": decision["live_model_dir"]}
 
+    # What it does: Adds the outcome (promoted, kept or rolled_back) to the run's record and writes it to this run's
+    #   promotion.json and to the shared models/serving-history.jsonl.
+    # In the project: Every path through promote ends here, so each run leaves a record of what it did to the live
+    #   app.
     def finish(status: str, **extra) -> str:
         record.update(status=status, **extra)
         Path(run_dir, "promotion.json").write_text(json.dumps(record, indent=2))
@@ -99,6 +120,10 @@ def promote(run_dir: str, service: str, service_models: str, bucket_models: str)
 
     client = run_v2.ServicesClient()
 
+    # What it does: Fetches the service's settings, sets LIVE_MODEL_DIR to the given folder, and waits (up to 15 min)
+    #   until Cloud Run's new revision is ready.
+    # In the project: Used both to switch to the new model and to roll back to the old one. Changing this one setting
+    #   is how the app gets a new model without rebuilding its image.
     def point_at(folder: str) -> run_v2.Service:
         svc = client.get_service(name=service)
         env = svc.template.containers[0].env
@@ -110,6 +135,10 @@ def promote(run_dir: str, service: str, service_models: str, bucket_models: str)
             env.append(run_v2.EnvVar(name="LIVE_MODEL_DIR", value=folder))
         return client.update_service(service=svc).result(timeout=900)  # waits until the new revision is ready
 
+    # What it does: Calls /health up to 3 times (a copy still starting may answer first) until it reports the new run
+    #   ID, then sends a real /predict for a route 1 bus next Monday and checks it returns a range from the new
+    #   version. Returns None if all is well, otherwise what went wrong.
+    # In the project: The last guard before riders get the new model: anything but None makes promote roll back.
     def check(svc: run_v2.Service) -> str | None:
         """None if the new revision serves the new version and predicts; otherwise what went wrong."""
         try:
@@ -150,6 +179,10 @@ def promote(run_dir: str, service: str, service_models: str, bucket_models: str)
     raise RuntimeError(f"new model not served, old one restored: {problem}")  # the run shows as failed in Vertex AI
 
 
+# What it does: Wires the five steps together: live_model_dir and data first, train_live and evaluate_live after data,
+#   promote after training. Sets each step's CPU, memory and settings, and names this run's folder after the job.
+# In the project: This is the graph Vertex AI runs each month and shows in its console; its compiled version is what
+#   the monthly schedule submits.
 @dsl.pipeline(name="beyond-eta-training")
 def pipeline():
     run_id = dsl.PIPELINE_JOB_NAME_PLACEHOLDER
@@ -165,6 +198,9 @@ def pipeline():
     promote(run_dir=run_dir, service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).after(trained)
 
 
+# What it does: Compiles the pipeline to a job file, then either only checks it (--compile-only), submits one run now,
+#   or creates the monthly schedule (--schedule).
+# In the project: How a person starts the pipeline from their laptop; after that, every step runs on Vertex AI.
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Submit the training pipeline once, or schedule it monthly.")
     parser.add_argument("--schedule", action="store_true", help=f"create the monthly schedule ({SCHEDULE})")

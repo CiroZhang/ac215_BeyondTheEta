@@ -44,8 +44,11 @@ MAE_TOLERANCE = 0.05     # minutes a new forest may be worse than the live one a
 COVERAGE_OK = (77.0, 83.0)  # % of test buses inside the 80% range
 
 
-# Splits the snapshot's days at random into fit / calibration / test (a quarter of days to test, a fifth of the rest to calibrate).
-# Step 1 of main(); whole days stay together so one day's buses never sit on both sides, the same split as live_model.ipynb.
+# What it does: Sorts the snapshot's service days, picks a random quarter of them as test days (seed 0) and a fifth of
+#   the remaining days as calibration days (seed 1); every other day is used to fit the forests.
+# In the project: Step 1 of main(). Whole days stay together, so buses from the same day (same traffic, same weather)
+#   are never in both training and testing. It is the same split live_model.ipynb used, so the pipeline's numbers
+#   compare with the research.
 def split_days(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     days = np.sort(df["service_date"].unique())
     test_days = np.random.default_rng(0).choice(days, size=len(days) // 4, replace=False)
@@ -56,8 +59,11 @@ def split_days(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return ~is_test & ~is_cal, is_cal, is_test
 
 
-# Builds the model's input table: category codes, numeric base features and the live columns, with missing values as -999.
-# Used for training and scoring in main(); built with the encoder of the model being scored, so the live and new models each use their own codes.
+# What it does: Turns the stop-event table into the array a forest takes: the categorical columns (route, direction,
+#   stop, stop types, weekday) become codes through the encoder, then the numeric time features, then the three live
+#   columns for the 5/15/30-min forests; missing values become -999.
+# In the project: main() calls it for training and for scoring. It always uses the encoder saved with the model being
+#   scored, so the live model and the new one each read the categories the way they were trained.
 def matrix(df: pd.DataFrame, encoder, live: pd.DataFrame | None, meta: dict | None = None) -> np.ndarray:
     categorical = meta["categorical"] if meta else CATEGORICAL
     numeric = meta["numeric"] if meta else NUMERIC
@@ -67,15 +73,20 @@ def matrix(df: pd.DataFrame, encoder, live: pd.DataFrame | None, meta: dict | No
     return np.nan_to_num(np.column_stack(parts), nan=MISSING)
 
 
-# Finds how far to widen (or narrow) the 10th-90th percentile range so 80% of calibration buses land inside.
-# Gives each forest its calibrated 80% range; the shift is saved in live_forest.json and the model service applies it to every answer.
+# What it does: For each calibration bus, measures how far its real delay fell outside the forest's 10th-90th
+#   percentile range (negative if inside), and returns the amount to widen or narrow both ends so 80% of calibration
+#   buses land inside.
+# In the project: This is what makes the "80% range" honest. main() computes one shift per forest; it is saved in
+#   live_forest.json and the model service adds it to every range it returns.
 def conformal_shift(lo: np.ndarray, hi: np.ndarray, y: np.ndarray, level: float = LEVEL) -> float:
     s = np.maximum(lo - y, y - hi)
     return float(np.quantile(s, min(1.0, np.ceil((len(s) + 1) * level) / len(s))))
 
 
-# Measures one forest on a set of buses: MAE of the median, share inside the shifted range, and the range's width.
-# main() scores the new forests and the live model with it on the same test days; the numbers feed the gate and metrics.json.
+# What it does: Predicts the 10th, 50th and 90th percentile for a set of buses, applies the shift, and returns the MAE
+#   of the median, the % of buses inside the range, the range's average width and the number of rows.
+# In the project: main() runs it on the test days for each new forest and for the live model on the same buses; the
+#   numbers go to the gate, metrics.json and W&B.
 def score(model, shift: float, X: np.ndarray, y: np.ndarray) -> dict:
     q = model.predict(X, quantiles=QUANTILES)
     lo, hi = q[:, 0] - shift, q[:, 2] + shift
@@ -83,8 +94,10 @@ def score(model, shift: float, X: np.ndarray, y: np.ndarray) -> dict:
             "width_min": float((hi - lo).mean()), "rows": int(len(y))}
 
 
-# Loads a saved model folder (live_forest.json and its four forests); None if the folder has no model.
-# Opens the model being served now, so main() can score it on the same test days as the new one.
+# What it does: Reads live_forest.json and the four forest files from a model folder; returns None when the folder has
+#   no model (e.g. the very first run).
+# In the project: main() uses it to load the model being served right now (the pipeline passes its folder), so the new
+#   model can be compared with it like for like.
 def load_model_dir(path: Path | None) -> tuple[dict, dict] | None:
     if path is None or not (path / "live_forest.json").exists():
         return None
@@ -92,8 +105,10 @@ def load_model_dir(path: Path | None) -> tuple[dict, dict] | None:
     return meta, {name: joblib.load(path / f"live_forest_{name}.joblib") for name in meta["shift"]}
 
 
-# Applies the go-live rule: every forest covers 77-83% of test buses and is at most 0.05 min worse (MAE) than the live one.
-# The pipeline's main safety check; its decision, with a reason per forest, goes into decision.json, which the promote step reads.
+# What it does: Checks each forest against the go-live rule: its range must hold 77-83% of test buses and its MAE may
+#   be at most 0.05 min worse than the live forest's. Returns promote true/false plus every check with its reasons.
+# In the project: The pipeline's main guard against a bad model. main() writes the result to decision.json, and the
+#   promote step only switches the app if it says promote.
 def gate(new: dict, current: dict | None) -> dict:
     checks, promote = [], True
     for name, s in new.items():
@@ -110,8 +125,11 @@ def gate(new: dict, current: dict | None) -> dict:
                     "worse (MAE) than the live model on the same test days"}
 
 
-# Logs the run's settings, scores and decision to W&B, reading the key from Secret Manager on Vertex AI; skips if there is no key.
-# Optional tracking at the end of main(); a missing key never stops training.
+# What it does: Gets the W&B key (from the environment, or from Secret Manager on Vertex AI), then logs the run's
+#   settings, each forest's scores next to the live model's, and the decision. Without a key it prints a note and
+#   skips.
+# In the project: Experiment tracking for every monthly run, at the end of main(). It is optional on purpose: a
+#   missing key or permission never stops training.
 def log_to_wandb(config: dict, summary: dict) -> None:
     if not os.environ.get("WANDB_API_KEY") and os.environ.get("WANDB_SECRET"):
         try:
@@ -132,8 +150,12 @@ def log_to_wandb(config: dict, summary: dict) -> None:
     run.finish()
 
 
-# Runs the whole training step: load the snapshot, train and calibrate four forests, score them against the live model, decide, save.
-# The entry point of the pipeline's train_live step each month; writes the new model folder and decision.json for promote.
+# What it does: Runs the whole training step: loads the newest snapshot, splits the days, builds the live inputs for
+#   5/15/30 min, trains and calibrates four forests, scores them and the live model on the same unseen test days,
+#   applies the gate (and keeps the live model if the data is not newer), then saves the model folder (forests,
+#   live_forest.json, lookups, metrics.json) and decision.json.
+# In the project: What the pipeline's train_live step runs each month inside the model-training image. Its outputs in
+#   the bucket are exactly what the promote step switches the model service to.
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "../../data"))

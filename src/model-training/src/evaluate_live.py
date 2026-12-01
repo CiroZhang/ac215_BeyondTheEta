@@ -24,8 +24,10 @@ from train_live import log_to_wandb
 KEYS = ["route", "direction_id", "stop_id"]
 
 
-# Reads every prediction the model service logged (one JSON line per predicted stop) into one table; empty if there are none yet.
-# Step 1 of main(); the logs come from model-deploy's predlog.py, which writes them to the bucket's prediction-logs/.
+# What it does: Walks the log folder, reads every JSON line (one per predicted stop) into one table, and turns the
+#   times and the two ends of the range into timestamps. Returns an empty table if nothing has been logged yet.
+# In the project: Step 1 of main(). The records were written by model-deploy's predlog.py for every /predict call,
+#   into the bucket's prediction-logs/ folder.
 def read_logs(log_dir: Path) -> pd.DataFrame:
     rows = [json.loads(line) for f in sorted(log_dir.rglob("*.jsonl")) for line in f.read_text().splitlines() if line]
     if not rows:
@@ -38,8 +40,11 @@ def read_logs(log_dir: Path) -> pd.DataFrame:
     return logs
 
 
-# Pairs each logged prediction with what the bus really did: departures by route, stop and timetable time, arrivals through the matched trip.
-# Step 2 of main(); this is what lets the served model be measured on real buses rather than only on test days.
+# What it does: Finds the real time for each logged stop: a departure is matched to the bus on the same route,
+#   direction and stop scheduled within a minute of it; an arrival is matched through the same trip as its departure.
+#   Returns the logged rows with the actual time added.
+# In the project: Step 2 of main(). This is how the served model is graded on real riders' buses, not only on held-out
+#   test days.
 def match(logs: pd.DataFrame, actual: pd.DataFrame) -> pd.DataFrame:
     actual = actual[KEYS + ["service_date", "half_trip_id", "scheduled", "actual"]].rename(
         columns={"scheduled": "scheduled_actual_table"})
@@ -53,8 +58,10 @@ def match(logs: pd.DataFrame, actual: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([dep.drop(columns="scheduled_actual_table"), arr], ignore_index=True)
 
 
-# Computes MAE, coverage of the 80% range, range width and mean error (late or early) for a group of graded predictions.
-# main() uses it overall and per forest, live status, leg and model version to build the live_eval.json report.
+# What it does: For a group of graded predictions: how many predictions and buses, the MAE, the % of buses inside the
+#   80% range, the average range width, and the mean error (positive means we predicted later than the bus came).
+# In the project: main() calls it overall and split by forest, live status, departure/arrival and model version; those
+#   tables make up live_eval.json.
 def summarize(g: pd.DataFrame) -> dict:
     error = (g["predicted"] - g["actual"]).dt.total_seconds() / 60
     inside = (g["actual"] >= g["low"]) & (g["actual"] <= g["high"])
@@ -64,8 +71,11 @@ def summarize(g: pd.DataFrame) -> dict:
             "mean_error_min": round(float(error.mean()), 3)}  # > 0: we predicted later than the bus came
 
 
-# Runs the grading step: reads the logs and the newest snapshot, grades every prediction MBTA has published arrivals for, writes the report.
-# The entry point of the pipeline's evaluate_live step each month; its live_eval.json shows how the served model really did.
+# What it does: Runs the grading step: loads the newest snapshot (what the buses really did) and the prediction logs,
+#   grades every prediction on a day MBTA has published, counts the ones it can't grade yet, adds the test-day numbers
+#   the live model promised, and writes the report.
+# In the project: What the pipeline's evaluate_live step runs each month, alongside training. live_eval.json shows
+#   whether the served model does as well on real buses as it did on its test days.
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "../../data"))

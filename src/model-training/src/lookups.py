@@ -16,14 +16,18 @@ import pandas as pd
 TZ = "America/New_York"
 
 
-# Returns the most common value in a column.
-# Helper for stop_lookup(): a stop's type and order are taken as what they usually are across the snapshot.
+# What it does: Returns the most common value in a column (the first one if there is a tie).
+# In the project: Helper for stop_lookup(): a stop's order and type are taken as what they usually are across the
+#   whole snapshot, so a few odd rows don't change them.
 def _mode(s: pd.Series):
     return s.mode().iloc[0]
 
 
-# Builds stop_lookup.json: per route, direction and stop, its timepoint order, point type and stop type (overall and per Boston hour).
-# The model service reads it to fill in a stop's model inputs; built from the same snapshot as the forests so they match.
+# What it does: For every route + direction + stop in the snapshot, records its timepoint order, its point type
+#   (start, middle or end) and its stop type (schedule or headway), the stop type both overall and for each Boston
+#   hour.
+# In the project: Saved as stop_lookup.json in the model folder. The model service reads it to fill in a stop's model
+#   inputs, so it has to come from the same data the forests were trained on.
 def stop_lookup(df: pd.DataFrame) -> dict:
     hour = df["scheduled"].dt.tz_convert(TZ).dt.hour
     out = {}
@@ -37,8 +41,10 @@ def stop_lookup(df: pd.DataFrame) -> dict:
     return out
 
 
-# Builds ride_times.json: per pair of timepoints on a trip, the median scheduled minutes between them, overall and per Boston hour.
-# The model service uses it to work out when the bus is due at the rider's stop, the scheduled time of the arrival prediction.
+# What it does: Pairs every two timepoints on the same trip (earlier to later), takes the scheduled minutes between
+#   them, and stores the median, overall and for each Boston hour of departure.
+# In the project: Saved as ride_times.json. The model service uses it to work out when the bus is due at the rider's
+#   stop, which is the scheduled time of the arrival prediction.
 def ride_times(df: pd.DataFrame) -> dict:
     trip = ["service_date", "route", "direction_id", "half_trip_id"]
     t = df[trip + ["stop_id", "time_point_order", "scheduled"]]
@@ -55,8 +61,10 @@ def ride_times(df: pd.DataFrame) -> dict:
     return out
 
 
-# Builds both lookup tables from a snapshot and saves them into a model folder.
-# Called by train_live.py after the forests are saved, so a model and its lookups always switch together.
+# What it does: Builds both tables from a snapshot and writes stop_lookup.json and ride_times.json into a model
+#   folder; it can also be run by hand on a snapshot folder.
+# In the project: train_live.py calls it right after saving the forests, so a model and its lookup tables always come
+#   from the same data and switch together.
 def write(df: pd.DataFrame, folder: Path) -> None:
     (folder / "stop_lookup.json").write_text(json.dumps(stop_lookup(df)))
     (folder / "ride_times.json").write_text(json.dumps(ride_times(df)))
