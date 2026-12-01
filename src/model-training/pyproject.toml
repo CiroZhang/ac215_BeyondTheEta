@@ -28,4 +28,4 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]  # the scripts (features.py, train_live.py, ...) sit at the top of this folder
+pythonpath = ["src"]  # the scripts (train_live.py, features.py, ...) are in src/

@@ -8,10 +8,10 @@ design are in [`../../research`](../../research/README.md).
 ## Where everything is
 | File | What it is |
 |---|---|
-| `train_live.py` | Training step: trains the four quantile forests (5, 15, 30 min ahead, and one without live data) on the latest snapshot, calibrates their 80% ranges, scores them and the live model on the same test days, and decides whether the new model may go live (`decision.json`) |
-| `evaluate_live.py` | Grading step: matches the model service's logged predictions with the actual arrivals in the snapshot and reports MAE and coverage on real buses, per forest |
-| `lookups.py` | Builds the model folder's `stop_lookup.json` (stop details) and `ride_times.json` (median scheduled ride time between timepoints, overall and per Boston hour); `train_live.py` calls it, so a model and its lookups always come from the same data |
-| `features.py` | Loads a snapshot with the base features, and builds the live features (how late this bus is, how old that reading is, how many timepoints away) as they would be known N minutes before the bus is due; also the weather and other live features the research notebooks tried |
+| `src/train_live.py` | Training step: trains the four quantile forests (5, 15, 30 min ahead, and one without live data) on the latest snapshot, calibrates their 80% ranges, scores them and the live model on the same test days, and decides whether the new model may go live (`decision.json`) |
+| `src/evaluate_live.py` | Grading step: matches the model service's logged predictions with the actual arrivals in the snapshot and reports MAE and coverage on real buses, per forest |
+| `src/lookups.py` | Builds the model folder's `stop_lookup.json` (stop details) and `ride_times.json` (median scheduled ride time between timepoints, overall and per Boston hour); `train_live.py` calls it, so a model and its lookups always come from the same data |
+| `src/features.py` | Loads a snapshot with the base features, and builds the live features (how late this bus is, how old that reading is, how many timepoints away) as they would be known N minutes before the bus is due; also the weather and other live features the research notebooks tried |
 | `tests/` | Gate rules, calibration, grading, lookups, and a full `train_live.py` run on a small made-up snapshot (`uv run pytest`) |
 | `Dockerfile` | The `model-training` image: the pipeline runs `train_live.py` / `evaluate_live.py` in it; by default it trains on the local `data/` |
 
@@ -35,9 +35,9 @@ design are in [`../../research`](../../research/README.md).
 From this folder, on the local `data/` (the newest snapshot in `data/processed/LATEST`):
 ```bash
 uv sync
-uv run python train_live.py --models-root ../../data/models --run-dir ../../data/pipeline-runs/local \
+uv run python src/train_live.py --models-root ../../data/models --run-dir ../../data/pipeline-runs/local \
     --current-dir ../model-deploy/weights            # ~3 min on a laptop; prints PROMOTE or KEEP and why
-uv run python evaluate_live.py --log-dir ../../data/prediction-logs --out ../../data/pipeline-runs/local/live_eval.json \
+uv run python src/evaluate_live.py --log-dir ../../data/prediction-logs --out ../../data/pipeline-runs/local/live_eval.json \
     --current-dir ../model-deploy/weights
 uv run pytest
 ```

@@ -4,7 +4,7 @@
 2. Calibration: instead of the conformal shift on the 10th-90th percentile, would more trees, or reading a wider
    percentile range straight from the forest, give an honest 80% range by itself?
 
-Same split, settings and live inputs as train_live.py (imported from src/model-training), so the numbers line up with
+Same split, settings and live inputs as train_live.py (imported from src/model-training/src), so the numbers line up with
 the pipeline's. Run with the model-training environment (~15 min, all CPU cores), from src/model-training:
   uv run python ../../research/model/experiments_live.py --data-dir ../../data
 Writes research/model/output/experiments_live.json.
@@ -22,7 +22,7 @@ from quantile_forest import RandomForestQuantileRegressor
 from sklearn.preprocessing import OrdinalEncoder
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "src" / "model-training"))  # the pipeline's own code
+sys.path.insert(0, str(HERE.parents[1] / "src" / "model-training" / "src"))  # the pipeline's own code
 
 from features import CATEGORICAL, live_features, load_snapshot  # noqa: E402
 from train_live import PARAMS, TRIP_LIVE, conformal_shift, matrix, split_days  # noqa: E402

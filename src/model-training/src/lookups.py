@@ -54,6 +54,6 @@ def write(df: pd.DataFrame, folder: Path) -> None:
     (folder / "ride_times.json").write_text(json.dumps(ride_times(df)))
 
 
-if __name__ == "__main__":  # add lookups to a model folder by hand: python lookups.py <snapshot folder> <model folder>
+if __name__ == "__main__":  # add lookups to a model folder by hand: python src/lookups.py <snapshot folder> <model folder>
     import sys
     write(pd.read_parquet(Path(sys.argv[1]) / "stop_events.parquet"), Path(sys.argv[2]))

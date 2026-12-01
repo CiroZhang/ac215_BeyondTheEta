@@ -85,8 +85,8 @@ same data). Nothing model-related is in the image. The service loads the folder 
   ```bash
   gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
   ```
-  or train one with `../model-training/train_live.py` (writes a complete folder) and copy it. A folder from
-  `live_model.ipynb` has no lookups; add them with `uv run python lookups.py <snapshot folder> <model folder>` there. Docker Compose mounts `weights/` into the container the same way Cloud Run mounts the bucket.
+  or train one with `../model-training/src/train_live.py` (writes a complete folder) and copy it. A folder from
+  `live_model.ipynb` has no lookups; add them with `uv run python src/lookups.py <snapshot folder> <model folder>` there. Docker Compose mounts `weights/` into the container the same way Cloud Run mounts the bucket.
 
 `/health` and every `/predict` answer give `model_version`: the pipeline run that trained the live model, or its data
 snapshot for the first one. The saved models need the same scikit-learn version as training (pinned to 1.9.1 in both

@@ -317,7 +317,7 @@ uv run src/pipeline/pipeline.py --schedule  # the monthly schedule
 ```
 First run of the training step locally (Nov 2025 - Oct 2026 data): the model live since Nov 12 has drifted on 2026
 buses (MAE 4.59 without live data, and its 80% range holds only 74%), while the retrained one scores 3.98 and 79%
-([`src/model-training/README.md`](src/model-training/README.md#the-pipelines-scripts-locally)).
+([`src/model-training/README.md`](src/model-training/README.md#run-locally)).
 
 ## Data and preprocessing
 
@@ -444,10 +444,11 @@ fixed offsets around its prediction. On Oct–Dec:
 **Experiment log.** [`research/model/logs/training_log.txt`](research/model/logs/training_log.txt) has the settings, the MLP's
 loss and validation R² per epoch, and the results above.
 
-**Experiment tracking.** Each training run is also logged to Weights & Biases (project `beyond-the-eta`): settings,
-MLP loss and validation R² per epoch, the results tables and the saved models. Run it with
-`export WANDB_API_KEY=<key>` then `docker compose run --build --rm --no-deps model-training`; details in
-[`src/model-training/README.md`](src/model-training/README.md). In the [ML pipeline](#ml-pipeline-vertex-ai) the same notebook is the training step.
+**Experiment tracking.** Runs are logged to Weights & Biases (project `beyond-the-eta`). For Milestone 2,
+`research/model/baseline.ipynb` logged settings, MLP loss and validation R² per epoch, the results tables and the saved
+models. Now the [ML pipeline](#ml-pipeline-vertex-ai)'s training step (`src/model-training/src/train_live.py`) logs each
+monthly run: every forest's scores, the live model's on the same days, and the go-live decision. Locally:
+`export WANDB_API_KEY=<key>` then `docker compose run --build --rm --no-deps model-training`.
 
 **Reading the results.** The models beat every simple baseline, but modestly: the random forest's MAE is 2.5%
 lower than the historical mean's. Most bus delay is not explained by the stop and time alone. The ranges are
@@ -457,7 +458,7 @@ because its validation rows are a random sample of Jan–Sep, not later months.
 
 ### Next iteration: weather, live data, adaptive range (not served yet)
 
-Two more notebooks, sharing their features through `src/model-training/features.py`. Both use the split the TA
+Two more notebooks, sharing their features through `src/model-training/src/features.py`. Both use the split the TA
 suggested: 91 random days held out whole for testing (seed 0), so a test bus's own day is never in training.
 Results: [`logs/improvements_log.txt`](research/model/logs/improvements_log.txt) and
 [`logs/intervals_log.txt`](research/model/logs/intervals_log.txt).

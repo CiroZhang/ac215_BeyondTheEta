@@ -8,7 +8,7 @@ Reports MAE (predicted vs actual time) and how often the actual time fell inside
 next to what the test days promised (the model's metrics.json), so drift shows up.
 
 Run (from src/model-training):
-  uv run python evaluate_live.py --log-dir ../../data/prediction-logs --out ../../data/pipeline-runs/local/live_eval.json
+  uv run python src/evaluate_live.py --log-dir ../../data/prediction-logs --out ../../data/pipeline-runs/local/live_eval.json
 """
 import argparse
 import json

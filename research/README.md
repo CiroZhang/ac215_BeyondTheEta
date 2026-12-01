@@ -15,7 +15,7 @@ the code that does is in [`../src`](../src). Each result below is the reason for
 | `rag-ms2/` | Milestone 2 RAG run: full log and the PDFs behind the example retrieval | - |
 
 ## Run
-The model notebooks use the `model-training` environment (it has Jupyter) and import its `features.py`:
+The model notebooks use the `model-training` environment (it has Jupyter) and import its `src/features.py`:
 ```bash
 cd src/model-training && uv sync
 uv run jupyter lab ../../research/model                                 # open a notebook

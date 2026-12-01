@@ -13,7 +13,7 @@ Steps:
    pipeline's promote step reads.
 
 Run (from src/model-training):
-  uv run python train_live.py --models-root ../../data/models --run-dir ../../data/pipeline-runs/local \
+  uv run python src/train_live.py --models-root ../../data/models --run-dir ../../data/pipeline-runs/local \
       --current-dir ../model-deploy/weights
 In the Vertex AI pipeline the folders are in the bucket (/gcs/beyond-the-eta-ml/...).
 """
