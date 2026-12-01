@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from beyond_eta_api import app as app_module
 from beyond_eta_api import chat, rag, reliability
 from beyond_eta_api.app import app
-from beyond_eta_api.chat import UNAVAILABLE
+from beyond_eta_api.chat import ROUTES_ONLY, UNAVAILABLE
 from beyond_eta_api.schemas import TripRequest
 from beyond_eta_api.stops_table import PLACES
 
@@ -119,7 +119,7 @@ def test_unreadable_message_gives_the_fixed_message(unreachable, gemini, service
 def test_routes_still_show_if_gemini_fails_to_write(reply, gemini):
     gemini.reply = reply
     data = client.post("/chat", json={"message": "SEC to Widener at 8am"}).json()
-    assert data["reply"] == UNAVAILABLE
+    assert data["reply"] == ROUTES_ONLY  # not "the assistant is down" while routes are on screen
     assert [r["name"] for r in data["trips"][0]["routes"]] == ["Bus 66", "Walk", "Bus 86"]
 
 
@@ -320,3 +320,29 @@ def test_connections_are_offered_only_without_a_direct_bus(gemini, services):
     gemini.trip = TripRequest(origin=SEC, destination=WIDENER, leave_at="08:00", route=None)
     data = client.post("/chat", json={"message": "SEC to Widener"}).json()
     assert not any("→" in route["name"] for route in data["trips"][0]["routes"])
+
+
+# The MBTA is down: the buses are unavailable, walking still shows, and Gemini is told to open with that.
+def test_mbta_down_still_recommends_walking_and_says_why(gemini, services):
+    services.fail["mbta"] = 4
+    data = client.post("/chat", json={"message": "SEC to Widener at 8am"}).json()
+    assert [r["name"] for r in data["trips"][0]["routes"]] == ["Walk"]
+    assert gemini.facts()["trips"][0]["unavailable"] == ["Bus 66", "Bus 86"]
+
+
+# The MBTA and Gemini are both down: walking still shows, and the fallback reply names the buses that are missing.
+def test_mbta_and_gemini_down_names_the_missing_buses(gemini, services):
+    services.fail["mbta"] = 4
+    gemini.reply = None
+    data = client.post("/chat", json={"message": "SEC to Widener at 8am"}).json()
+    assert [r["name"] for r in data["trips"][0]["routes"]] == ["Walk"]
+    assert data["reply"].startswith("Looks like the bus times for Bus 66 and Bus 86 can't be reached right now")
+    assert data["reply"].endswith(ROUTES_ONLY)
+
+
+# Gemini reads the message but there is no route to show (e.g. small talk) and the reply fails: the assistant is down.
+def test_no_routes_and_no_reply_says_the_assistant_is_down(gemini):
+    gemini.trip = TripRequest(origin=None, destination=None, leave_at=None, route=None)
+    gemini.reply = None
+    data = client.post("/chat", json={"message": "hi"}).json()
+    assert (data["reply"], data["trips"]) == (UNAVAILABLE, [])

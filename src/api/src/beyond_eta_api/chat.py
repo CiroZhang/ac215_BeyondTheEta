@@ -39,7 +39,7 @@ For each leg:
 - routes lists every option, sorted by latest arrival, earliest first. A route's role, when given, says how to describe it: "recommended" is the surest to get there in time; "usually faster but riskier" is usually quicker but can take longer. If the user asked about one route, answer about that route. Otherwise start with the recommended route, by name, and mention a "usually faster but riskier" route after it. Describe any other route only by its times. Never call a route faster, slower, safer or riskier unless its role says so.
 - A route named like "Bus 66 → Bus 1" takes two buses with one change; its steps say where to change. If a wait step says a late bus can miss the next one, mention that the connection is tight.
 - If no_bus_nearby is given, say no single bus of ours connects that leg's two places directly (offer any two-bus routes instead). If its routes is empty, say there is no route for that leg, so the rest of the trip wasn't planned.
-- If no_more_buses is given, say those buses have no more trips scheduled that night. If unavailable is given, say the bus times for those buses can't be reached right now.
+- If no_more_buses is given, say those buses have no more trips scheduled that night. If unavailable is given, start the reply by saying it looks like the bus times for those buses can't be reached right now (the MBTA isn't answering), then recommend the routes that are given (often walking).
 - A route whose reliability is "timetable only" has no prediction: say its times come from the MBTA timetable and may be off.
 "usual" is the typical trip time and "latest" is the time 9 in 10 trips beat.
 Use the clock times given, including next_bus (the scheduled bus to catch). Don't calculate new ones.
@@ -47,7 +47,26 @@ leave_at is when the rider leaves, not a time to arrive by. leave_day is "today"
 construction_passages are Cambridge construction reports from the last four weeks that name a street the bus uses. If there are any, mention the most relevant one in a short clause, with its report week.
 Two or three short sentences for one leg, about two per leg for more, plain text, no markdown."""
 
-UNAVAILABLE = "I can't reach Gemini right now. Please try again in a minute."
+# What the rider sees when Gemini (Vertex AI) can't be reached. Without Gemini the message can't be read, so nothing else
+# can be shown: the assistant is down. If the routes were already found and only the reply failed, they still show.
+UNAVAILABLE = "Sorry, the trip assistant is down right now. Please come back in a few minutes."
+ROUTES_ONLY = "I can't write a summary right now, but here are the routes I found."
+
+
+# What it does: The reply when Gemini can't write one: "the assistant is down" if no route was found, otherwise
+#   ROUTES_ONLY, opened by a note naming any buses the MBTA didn't answer for (e.g. "Looks like the bus times for Bus 66
+#   and Bus 86 can't be reached right now...").
+# In the project: chat_reply() uses it so a rider whose buses are unavailable still sees why only walking is shown,
+#   even when Gemini is down too.
+def fallback_reply(legs: list["PlannedLeg"], plans: list[TripPlan]) -> str:
+    if not plans:
+        return UNAVAILABLE
+    down = [name for leg in legs for name in leg.unavailable]
+    if not down:
+        return ROUTES_ONLY
+    names = ", ".join(down[:-1]) + f" and {down[-1]}" if len(down) > 1 else down[0]
+    return (f"Looks like the bus times for {names} can't be reached right now (the MBTA isn't answering), so they're "
+            f"left out. {ROUTES_ONLY}")
 
 
 # Sends one request to Gemini through Vertex AI in our Google Cloud project and gives back its answer.
@@ -224,9 +243,10 @@ def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
     # Gemini writes the reply from the computed facts only.
     reply_facts = build_reply_facts(conversation, message, trip_request, leave_day, legs, notices, problems)
     writing = ask_gemini(WRITE, json.dumps(reply_facts))
-    reply = UNAVAILABLE
     if writing is not None and writing.text:
         reply = writing.text.strip()
+    else:  # Gemini failed only for the reply: the routes still show, with a note if some buses were unavailable
+        reply = fallback_reply(legs, plans)
 
     # One log line per chat, so a bad answer can be traced to Gemini, the MBTA, the model or rag in Cloud Logging.
     log_event("INFO", "chat", trip_read=True, origin=trip_request.origin, stops=trip_request.stops,
@@ -234,7 +254,7 @@ def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
               legs=[{"trip": f"{leg.trip.origin} to {leg.trip.destination}", "leave_at": leg.trip.leave_at,
                      "routes": [{"name": r.name, "usual": r.med, "latest": r.p90, "level": r.level} for r in leg.routes],
                      "unavailable": leg.unavailable, "no_more_buses": leg.finished} for leg in legs],
-              notices=len(notices), reply_written=reply != UNAVAILABLE, seconds=round(perf_counter() - started, 2))
+              notices=len(notices), reply_written=writing is not None and bool(writing.text), seconds=round(perf_counter() - started, 2))
 
     # Small talk, a missing or unknown place, or no route: the reply only, with an empty trips list.
     return ChatResponse(reply=reply, trips=plans, notices=notices)
