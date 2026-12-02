@@ -411,3 +411,15 @@ def test_closest_listed_place_is_the_last_resort(gemini, services):
     data = client.post("/chat", json={"message": "my friend's dorm to the SEC"}).json()
     assert data["trips"][0]["trip"]["origin"] == WIDENER
     assert gemini.facts()["approximated"] == [{"asked": "my friend's dorm", "used": WIDENER}]
+
+
+# A long guess the address search doesn't find ("Thayer Hall, Harvard University, Cambridge, MA") is shortened to its name
+# and town, which it does find, before the bare word as written ("thayer" alone finds Thayer St in the South End).
+def test_a_long_guess_is_shortened_to_name_and_town(gemini, services):
+    gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None, origin_as_written="thayer",
+                              origin_search="Thayer Hall, Harvard University, Cambridge, MA")
+    services.geo["Thayer Hall, Cambridge"] = [{"lat": "42.37497", "lon": "-71.11698"}]
+    data = client.post("/chat", json={"message": "thayer to the SEC"}).json()
+    assert data["trips"][0]["trip"]["origin"] == "thayer"
+    assert [parse_qs(urlsplit(u).query)["q"][0] for u in services.urls() if u.startswith(places.GEOCODER_URL)] == [
+        "Thayer Hall, Harvard University, Cambridge, MA", "Thayer Hall, Cambridge"]

@@ -23,7 +23,7 @@ MODEL = "gemini-3.5-flash-lite"
 READ = """You read one message sent to a Boston-area transit app and fill in the trip fields.
 - origin, destination: the start and the final destination, each exactly as named in the list of places below. Match what the user wrote to the closest place in the list, including nicknames and a place right next to a listed one. A place the list doesn't cover is "other". Take them from the new message; a place it doesn't name comes from the trip in the conversation. If there is none, or the user's place could mean several places in the list (like "the hospital"), use null.
 - origin_as_written, destination_as_written: the start and the final destination exactly as the user wrote them (like "Canaday Hall" or "1 Oxford St"), whether or not they are in the list; null when not given.
-- origin_search, destination_search: when that place is "other", try your best to say where it is: its full, correctly spelled name and street address in Greater Boston, as a map search would find it, from what you know (fix typos and nicknames: "connant hall" is "Conant Hall, 36 Oxford St, Cambridge, MA"; "the CS building" is "Science and Engineering Complex, 150 Western Ave, Allston, MA"). null when the place is in the list or you have no idea where it is.
+- origin_search, destination_search: when that place is "other", try your best to say where it is, from what you know, as "<correctly spelled name>, <town>" so a map search finds it (fix typos and nicknames: "connant hall" is "Conant Hall, Cambridge"; "thayer" for a Harvard student is "Thayer Hall, Cambridge"; "the quad" is "Radcliffe Quadrangle, Cambridge"), or "<street address>, <town>" for an address. null when the place is in the list or you have no idea where it is.
 - origin_near, destination_near: when that place is "other" and you know roughly where it is, the place in the list closest to it (within about a 20-minute walk), else null. It is only used if the address search finds nothing.
 - stops: places the user wants to go through on the way, in order, named the same way (for "A to B to C", B), else an empty list.
 - leave_at: the leave time as 24-hour "HH:MM" from the new message, else from the trip in the conversation, else null.
@@ -194,6 +194,16 @@ def plan_leg(origin: Place, destination: Place, leave_minutes: int, day: date) -
     return PlannedLeg(trip, routes, unavailable, finished, not options, leave_minutes, all_options)
 
 
+# What it does: Shortens a long address to its first part and its town ("Thayer Hall, Harvard University, Cambridge, MA"
+#   becomes "Thayer Hall, Cambridge"), the form the address search finds best; None when there is nothing to shorten.
+# In the project: plan_trip() searches this when Gemini's full guess isn't found, before the words as written.
+def short_address(text: str | None) -> str | None:
+    parts = [part.strip() for part in (text or "").split(",") if part.strip()]
+    if parts and parts[-1].upper() in ("MA", "MASSACHUSETTS", "USA", "US"):
+        parts = parts[:-1]
+    return f"{parts[0]}, {parts[-1]}" if len(parts) > 2 else None
+
+
 # Looks up the start, any stops and the destination in our list, then plans each leg in order. A later leg starts when
 # you'd usually arrive by the recommended route of the leg before; after a leg with no route, the rest isn't planned.
 # Called by chat_reply(). With neither end named (small talk) there is no trip; with one missing, the reply asks for it.
@@ -218,7 +228,7 @@ def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple
     for name, text, guess, near in zip(names, written, guessed, nearby, strict=True):
         place = find_place(name)
         if place is None and name == "other":
-            for query in dict.fromkeys(q for q in (guess, text) if q):  # each different text once
+            for query in dict.fromkeys(q for q in (guess, short_address(guess), text) if q):  # each different text once
                 place = search_place(query)
                 if place is not None:
                     place = place.model_copy(update={"name": text or query})
