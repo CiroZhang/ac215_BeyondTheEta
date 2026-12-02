@@ -222,11 +222,35 @@
     #resultsArea .results { margin: 0 0 18px; }
     #workEmpty { display: block; margin-bottom: 18px; padding: 28px; border: 2px dashed var(--line); border-radius: 18px; text-align: center; color: var(--muted); }
     #workEmpty b { display: block; color: var(--fg); font-size: 17px; margin-bottom: 4px; }
-    body.has-results #workEmpty { display: none; }
+    body.has-results #workEmpty, body.loading #workEmpty { display: none; }
+    #resultsArea .skeleton { margin: 0 0 18px; }
     #side { grid-template-columns: 1fr 1fr; }
     #side #wxCard { grid-row: span 2; }
     .view-routes { display: inline-block; margin: -6px 0 10px; }
   }
+  /* Welcoming touches: a greeting, the assistant's avatar by its messages, icons on the examples, a footer. */
+  .hello { margin-top: 30px; font-size: 15px; font-weight: 600; color: var(--crimson); }
+  .hello + h2 { margin-top: 4px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .wave { display: inline-block; transform-origin: 70% 80%; animation: wave 2.4s ease-in-out 0.6s 2; }
+  @keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20% { transform: rotate(-8deg); } 40% { transform: rotate(-4deg); } 50% { transform: rotate(10deg); } }
+  .chip { justify-content: flex-start; }
+  .chip .q { flex: 1; }
+  .chip .ico { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 10px; background: var(--soft); font-size: 17px; }
+  .chip:hover .ico { transform: scale(1.1) rotate(-6deg); }
+  .chip .ico { transition: transform 0.2s; }
+  .credits { margin-top: 26px; font-size: 12px; color: var(--muted); }
+  .bot { position: relative; margin-left: 36px; }
+  .bot::before { content: ""; position: absolute; left: -36px; bottom: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--crimson) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='M12 8.5v3.5l2.5 1.8'/%3E%3C/svg%3E") center / 18px no-repeat; box-shadow: 0 2px 6px rgba(165, 28, 48, 0.3); }
+  .thinking { display: flex; align-items: center; gap: 2px; }
+  .thinking::after { content: "Checking the buses…"; margin-left: 8px; font-size: 13px; color: var(--muted); }
+  .scene { display: block; width: 260px; max-width: 100%; margin: 0 auto 10px; color: var(--muted); }
+  .scene .bus { animation: drive 2.6s ease-in-out infinite; }
+  .scene .road { animation: road 1.2s linear infinite; }
+  .scene .cloud { animation: drift 9s ease-in-out infinite alternate; }
+  @keyframes drive { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+  @keyframes road { from { transform: translateX(0); } to { transform: translateX(-70px); } }
+  @keyframes drift { from { transform: translateX(0); } to { transform: translateX(30px); } }
+
   /* Small motions that make the page feel alive. All of them stop if the system asks for less motion. */
   .logo svg path { transform-origin: 12px 12px; }
   body.busy .logo svg path { animation: spin 1.1s linear infinite; }
@@ -272,13 +296,15 @@
 <main>
   <section id="chat">
     <div id="examples">
-      <h2>How reliable is your bus trip?</h2>
-      <div class="muted">Ask about a trip to see when each bus usually arrives and how late it can run, based on past MBTA arrivals.</div>
-      <div class="muted small" style="margin-top: 8px">Covers MBTA buses 1, 66, 70 and 86 around Harvard, Allston, Brighton, Brookline, Longwood, Back Bay, Central Square, MIT, Roxbury, Watertown and Waltham.</div>
+      <div class="hello"><span id="greeting">Hi there</span> <span class="wave" aria-hidden="true">👋</span></div>
+      <h2>Where are you headed?</h2>
+      <div class="muted">Tell me where you're going and when. I'll show when each bus usually gets you there, and how late it can run, from a year of real MBTA arrivals.</div>
+      <div class="muted small" style="margin-top: 8px">I know buses 1, 66, 70 and 86 around Harvard, Allston, Brighton, Brookline, Longwood, Back Bay, Central Square, MIT, Roxbury, Watertown and Waltham.</div>
       <div class="label">Try asking</div>
-      <button class="chip">How do I get from the SEC to Widener Library?</button>
-      <button class="chip">Harvard Square to MIT at 5pm</button>
-      <button class="chip">Is Bus 66 reliable from Coolidge Corner to Harvard?</button>
+      <button class="chip" data-q="How do I get from the SEC to Widener Library?"><span class="ico" aria-hidden="true">🏛️</span><span class="q">How do I get from the SEC to Widener Library?</span></button>
+      <button class="chip" data-q="Harvard Square to MIT at 5pm"><span class="ico" aria-hidden="true">🎓</span><span class="q">Harvard Square to MIT at 5pm</span></button>
+      <button class="chip" data-q="Is Bus 66 reliable from Coolidge Corner to Harvard?"><span class="ico" aria-hidden="true">🚌</span><span class="q">Is Bus 66 reliable from Coolidge Corner to Harvard?</span></button>
+      <div class="credits">Made by an AC215 team at Harvard · live data from the MBTA and Open-Meteo</div>
     </div>
     <div id="thread"></div>
     <!-- Copied once for each leg of a trip and placed under the reply. -->
@@ -377,7 +403,21 @@
 
 <!-- The workspace: on wide screens the latest answer's routes show here, next to the chat; then the side cards. -->
 <div id="work">
-<div id="workEmpty"><b>Your routes will show up here</b>Ask about a trip on the left, or tap one of the examples.</div>
+<div id="workEmpty">
+  <svg class="scene" viewBox="0 0 320 120" aria-hidden="true">
+    <circle cx="262" cy="30" r="14" fill="#ffd66b"/>
+    <g class="cloud"><ellipse cx="70" cy="28" rx="22" ry="9" fill="currentColor" opacity=".18"/><ellipse cx="86" cy="22" rx="14" ry="9" fill="currentColor" opacity=".18"/></g>
+    <rect x="0" y="96" width="320" height="4" rx="2" fill="currentColor" opacity=".18"/>
+    <g class="road"><rect x="10" y="106" width="28" height="3" rx="1.5" fill="currentColor" opacity=".18"/><rect x="80" y="106" width="28" height="3" rx="1.5" fill="currentColor" opacity=".18"/><rect x="150" y="106" width="28" height="3" rx="1.5" fill="currentColor" opacity=".18"/><rect x="220" y="106" width="28" height="3" rx="1.5" fill="currentColor" opacity=".18"/><rect x="290" y="106" width="28" height="3" rx="1.5" fill="currentColor" opacity=".18"/></g>
+    <g class="bus">
+      <rect x="112" y="52" width="96" height="40" rx="9" fill="#ffc72c"/>
+      <rect x="120" y="59" width="18" height="14" rx="3" fill="#fff" opacity=".85"/><rect x="142" y="59" width="18" height="14" rx="3" fill="#fff" opacity=".85"/><rect x="164" y="59" width="18" height="14" rx="3" fill="#fff" opacity=".85"/><rect x="186" y="59" width="15" height="22" rx="3" fill="#fff" opacity=".85"/>
+      <rect x="120" y="78" width="40" height="5" rx="2.5" fill="#a51c30"/><text x="142" y="82.5" font-size="5.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="sans-serif">66</text>
+      <circle cx="134" cy="93" r="7" fill="#1f2328"/><circle cx="134" cy="93" r="2.5" fill="#bbb"/><circle cx="188" cy="93" r="7" fill="#1f2328"/><circle cx="188" cy="93" r="2.5" fill="#bbb"/>
+    </g>
+  </svg>
+  <b>Your routes will show up here</b>Ask about a trip on the left, or tap one of the examples.
+</div>
 <div id="resultsArea"></div>
 <!-- Live from the browser, not from our api: the Open-Meteo forecast and MBTA service alerts, plus your saved trips. -->
 <aside id="side" aria-label="Weather, service alerts and your trips">
@@ -496,7 +536,12 @@
     skeleton.className = "skeleton card fade";
     skeleton.setAttribute("aria-hidden", "true");
     skeleton.innerHTML = '<i style="width: 55%"></i><i class="bar"></i><i class="bar" style="width: 80%"></i><i class="bar" style="width: 65%"></i>';
-    $("thread").appendChild(skeleton);
+    if (wide()) {  // on wide screens the routes appear on the right, so their outline does too
+      $("resultsArea").prepend(skeleton);
+      document.body.classList.add("loading");
+    } else {
+      $("thread").appendChild(skeleton);
+    }
     div.skeleton = skeleton;
     return div;
   }
@@ -965,6 +1010,7 @@
       }
     } finally {
       reply.skeleton?.remove();
+      document.body.classList.remove("loading");
       if (pending === request) {  // not if New chat (and maybe a new question) came since
         pending = null;
         setBusy(false);
@@ -1195,10 +1241,21 @@
   document.querySelectorAll(".back").forEach((b) => b.onclick = () => { show("chat"); scrollTo(0, chatScroll); });
   $("showPlaces").onclick = () => leaveChat("places");
   $("placeCount").textContent = document.querySelectorAll("#places li").length;
-  document.querySelectorAll(".chip").forEach((c) => c.onclick = () => send(c.textContent));
+  document.querySelectorAll(".chip").forEach((c) => c.onclick = () => send(c.dataset.q ?? c.textContent));
   $("newChat").onclick = newChat;
   $("msg").oninput = () => $("send").classList.toggle("ready", $("msg").value.trim().length > 0);
   $("ask").onsubmit = (e) => { e.preventDefault(); if (pending) return; send($("msg").value); $("msg").value = ""; $("send").classList.remove("ready"); };
+  // A greeting for the time of day, and hints that change in the typing box until you type.
+  const hour = new Date().getHours();
+  $("greeting").textContent = hour < 5 ? "Up late?" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const HINTS = ["Ask about a trip…", "Try: Harvard Square to MIT at 5pm", "Try: SEC to Widener, leaving now",
+    "Try: Is Bus 66 reliable from Coolidge Corner?", "Try: Kendall Square to Harvard and back"];
+  let hint = 0;
+  setInterval(() => {
+    if (document.activeElement === $("msg") || $("msg").value) return;
+    hint = (hint + 1) % HINTS.length;
+    $("msg").placeholder = HINTS[hint];
+  }, 3500);
   renderMine();
   // A shared link (?q=...) asks its question as soon as the page opens, then tidies the address bar.
   const shared = new URLSearchParams(location.search).get("q");
