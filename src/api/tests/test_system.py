@@ -298,7 +298,10 @@ def test_weather_alerts_and_route_lines(site, page):
     sync_api.expect(page.locator(".wx-chip")).to_have_text("🌨️ 33°F")
     sync_api.expect(page.locator("#wxTrip")).to_contain_text("Heavy snow then")
     sync_api.expect(page.locator("#wxSay")).to_contain_text("Heavy snow around 8:00 AM. In our 2025 data buses ran about twice as late")
-    sync_api.expect(page.locator(".tl-row").first.locator(".say")).to_contain_text("My pick")
+    sync_api.expect(page.locator(".tl-row").first.locator(".say")).to_have_text(
+        "My pick. From Harvard Science and Engineering Complex, about 5 min on foot to the stop at N Harvard St @ Western Ave, "
+        "catch the 8:05 AM bus, ride about 8 min (up to 15) and get off at Harvard, then about 5 min on foot to Widener Library. "
+        "Even when it runs late you're there by 8:25 AM.")
     sync_api.expect(page.locator("#resultsArea .results")).to_have_count(1)  # on the right, next to the chat
 
 

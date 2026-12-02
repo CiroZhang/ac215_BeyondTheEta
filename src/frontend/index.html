@@ -842,25 +842,44 @@
     block.animated = true;  // only the first drawing staggers the rows in; a redraw (e.g. a "be there by" time) doesn't
   }
 
-  // The assistant's line about one route, from its numbers: the pick and why, how the others compare with it (faster or
-  // slower, steadier or less predictable), the bus to catch, or that times are the timetable's. Never names another
-  // route, so each row reads on its own.
+  // The assistant's line about one route, from its steps and numbers: for a bus, where you board, the bus to catch and
+  // the wait, how long you ride and where you get off (a change of bus too), then the walk at the end; for the pick, why;
+  // for the others, how they compare with it. It never names another route or says "walk" in a bus line, so each row
+  // reads on its own (and the Walk row is the only one that says Walk).
+  const stopName = (label) => label.replace(/^(Walk|Bus \d+|Wait for Bus \d+) ?(to )?/, "").replace(/ \(.*\)$/, "");
+  function journey(r) {
+    const parts = [];
+    let rides = 0;
+    r.legs.forEach((l, i) => {
+      const last = i === r.legs.length - 1;
+      if (l.label.startsWith("Wait")) {
+        parts.push(`${l.med ? `a ${l.med} min wait` : "no wait"}${l.label.includes("can miss") ? ", and a late first bus can miss it" : ""}`);
+      } else if (l.label.startsWith("Bus ")) {
+        rides += 1;
+        const dep = rides === 1 && r.departures.length ? `catch the ${fmt(toMinute(r.departures[0]))} bus, ` : rides > 1 ? "change buses, " : "";
+        parts.push(`${dep}ride about ${l.med} min${l.p90 > l.med ? ` (up to ${l.p90})` : ""} and get off at ${stopName(l.label)}`);
+      } else {
+        if (!l.med) parts.push(last ? `and you're right at ${stopName(l.label)}` : `board right at ${stopName(l.label)}`);
+        else parts.push(`${last ? "then " : ""}about ${l.med} min on foot ${last ? "to" : "to the stop at"} ${stopName(l.label)}`);
+      }
+    });
+    return parts.join(", ");
+  }
   function routeSay(r, i, block) {
     const best = block.routes[0], leave = block.leave, spread = r.p90 - r.med;
-    const catchBus = r.departures.length ? `catch the ${fmt(toMinute(r.departures[0]))} bus` : "";
-    if (r.bus && !r.level) return `No prediction right now: these are the MBTA timetable's times, so they may be off${catchBus ? `. You'd ${catchBus}` : ""}.`;
-    if (i === 0) {
-      if (!r.bus) return `My pick: about ${r.med} min on foot, and walking doesn't run late. You're there by ${fmt(leave + r.p90)}.`;
-      return `My pick: ${catchBus || "take this bus"}, and even when it runs late you're there by ${fmt(leave + r.p90)}.`;
-    }
     if (!r.bus) {
       const d = r.med - best.med;
-      return `Steady: ${r.med} min whatever the buses do${d > 0 ? `, but usually ${d} min slower than my pick` : d < 0 ? `, and usually ${-d} min faster than my pick` : ""}.`;
+      const lead = i === 0 ? "My pick: no bus needed." : d > 0 ? `${d} min slower than my pick, but steady.` : "Steady, and no slower than my pick.";
+      return `${lead} From ${block.trip.origin} it's about ${r.med} min on foot to ${block.trip.destination}, and that doesn't run late, so you're there by ${fmt(leave + r.p90)}.`;
     }
+    const sentence = `From ${block.trip.origin}, ${journey(r)}`;
+    if (!r.level) return `${sentence}. No prediction right now: these are the MBTA timetable's times, so they may be off.`;
+    if (i === 0) return `My pick. ${sentence}. Even when it runs late you're there by ${fmt(leave + r.p90)}.`;
     const d = r.med - best.med;
     const speed = d < 0 ? `Usually ${-d} min faster than my pick` : d > 0 ? `Usually ${d} min slower than my pick` : "About as quick as my pick";
-    const risk = spread > best.p90 - best.med + 2 ? `, but less predictable: up to ${spread} min over` : spread <= 3 ? ", and very steady" : "";
-    return `${speed}${risk}${catchBus ? `. You'd ${catchBus}` : ""}.`;
+    const risk = spread > best.p90 - best.med + 2 ? `, but less predictable: up to ${spread} min over its usual time`
+      : spread <= 3 ? ", and very steady" : "";
+    return `${speed}${risk}. ${sentence}.`;
   }
 
   // Highlights one route in a block, names it under the timeline with a Details link, and redraws an open map.
