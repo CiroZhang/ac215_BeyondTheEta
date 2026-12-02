@@ -13,6 +13,7 @@ the code that does is in [`../src`](../src). Each result below is the reason for
 | `model/live_model.ipynb` | One forest per horizon vs one forest with "minutes ahead"; which forest to use between horizons; only the live data the MBTA API can give. Log: `model/logs/live_model_log.txt` | Four forests (5, 15, 30 min, none), "next horizon up" rule; trained the first served model (`ff5237b7d195`) |
 | `model/experiments_live.py` | The same design checks rerun on the pipeline's 12-month window (below). Output: `model/output/experiments_live.json` | Weather stays out, 100 trees, keep the conformal shift |
 | `model/temporal_check.py` | Random-day split vs a forward-in-time test (train Sep 2025 - Aug 2026, test Sep - Oct 2026) and a random-week split (below). Output: `model/output/temporal_check.json` | No leakage between nearby days; the next two months were 0.05-0.14 min harder (buses ran later), which monthly retraining is for |
+| `model/leakage_test.ipynb` | **Leakage test**, the short version to show: random whole weeks vs random days (no leakage between nearby days), and the next two months on the same buses (within 3-8 seconds). Reads `model/output/temporal_check.json` | The random-day split's scores hold up |
 | `rag-ms2/` | Milestone 2 RAG run: full log and the PDFs behind the example retrieval | - |
 
 ## Run
