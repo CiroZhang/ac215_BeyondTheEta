@@ -69,6 +69,10 @@ class TripRequest(BaseModel):
     destination: PlaceName | None
     leave_at: str | None  # The requested clock time, expected as "HH:MM".
     route: Literal["Bus 1", "Bus 66", "Bus 70", "Bus 86", "Walk"] | None
+    # The start and destination as the user wrote them ("Canaday Hall", "1 Oxford St"). When a place isn't in our list
+    # (origin or destination is "other"), plan_trip() looks this text up by address instead.
+    origin_as_written: str | None = None
+    destination_as_written: str | None = None
 
 
 # One passage from a past Cambridge construction report, with the report's name, page and link.

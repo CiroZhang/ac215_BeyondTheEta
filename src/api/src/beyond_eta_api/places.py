@@ -1,6 +1,12 @@
 # Looks up the places a rider names in our list and finds the bus trips the model can predict between them.
 # plan_trip() in chat.py calls find_place() for the start and the destination, then bus_options(); reliability.py times each option.
+import json
+import os
+import threading
+import urllib.parse
+import urllib.request
 from math import cos, hypot, radians
+from time import monotonic, sleep
 from typing import NamedTuple
 
 from .schemas import Place
@@ -81,6 +87,54 @@ def find_place(name: str) -> Place | None:
         return None
     lat, lon = PLACES[name]
     return Place(name=name, lat=lat, lon=lon)
+
+
+# The OpenStreetMap address search (Nominatim: free, no key; at most one request a second, with a name for our app),
+# limited to Greater Boston. A place it finds counts only if one of our stops is within NEAR_STOP_M.
+GEOCODER_URL = os.environ.get("GEOCODER_URL", "https://nominatim.openstreetmap.org/search")
+GEOCODER_AREA = "-71.30,42.45,-70.95,42.25"  # west, north, east, south
+GEOCODER_GAP_S = 1.1
+NEAR_STOP_M = 1500
+places_found: dict[str, Place | None] = {}  # what each search gave, so the same place is never searched twice
+geocoder_lock, geocoder_last = threading.Lock(), [float("-inf")]
+
+
+# What it does: Looks up a place that isn't in our list (a dorm, a building, a street address) by what the user wrote,
+#   with the OpenStreetMap address search in Greater Boston, and gives it back as a Place if one of our stops is close.
+# In the project: plan_trip() in chat.py calls it when Gemini marks a start or destination "other"; bus_options() and
+#   the walks then work from its coordinates like any listed place. Not found, too far from our buses, or the search
+#   down: None, and the reply says the place isn't covered.
+def search_place(text: str) -> Place | None:
+    from .reliability import log_event  # here, not at the top: reliability.py imports this module
+    key = " ".join(text.lower().split())
+    if key in places_found:
+        return places_found[key]
+    query = urllib.parse.urlencode({"q": text, "format": "jsonv2", "limit": 1, "countrycodes": "us",
+                                    "viewbox": GEOCODER_AREA, "bounded": 1})
+    request = urllib.request.Request(f"{GEOCODER_URL}?{query}", headers={"User-Agent": "beyond-eta-api/0.1"})
+    try:
+        with geocoder_lock:  # one request at a time, at least GEOCODER_GAP_S apart
+            wait = geocoder_last[0] + GEOCODER_GAP_S - monotonic()
+            if wait > 0:
+                sleep(wait)
+            geocoder_last[0] = monotonic()
+            with urllib.request.urlopen(request, timeout=4) as response:
+                found = json.load(response)
+    except (OSError, ValueError) as err:  # not remembered, so the next question tries again
+        log_event("WARNING", "geocoder_failed", place=text, error=err)
+        return None
+    place = None
+    if found:
+        lat, lon = float(found[0]["lat"]), float(found[0]["lon"])
+        nearest = min(meters((lat, lon), (s_lat, s_lon)) for _, s_lat, s_lon in STOPS.values())
+        if nearest <= NEAR_STOP_M:
+            place = Place(name=text.strip(), lat=lat, lon=lon)
+        log_event("INFO", "place_searched", place=text, found=found[0].get("display_name", "")[:120],
+                  nearest_stop_m=round(nearest), covered=place is not None)
+    else:
+        log_event("INFO", "place_searched", place=text, found=None)
+    places_found[key] = place
+    return place
 
 
 # Gives the straight-line distance in metres between two (latitude, longitude) points, accurate enough over a few km.

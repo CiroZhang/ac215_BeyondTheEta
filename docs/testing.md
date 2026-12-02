@@ -11,7 +11,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Service | Cases | Faked | Run |
 | --- | --- | --- | --- |
-| `src/api` | 148 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
+| `src/api` | 153 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
 | `src/data` | 32 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 10 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
@@ -53,6 +53,10 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_mbta_down_still_recommends_walking_and_says_why` | 1 | The MBTA is down: the buses are unavailable, walking still shows, and Gemini is told to open with that. |
 | `test_mbta_and_gemini_down_names_the_missing_buses` | 1 | The MBTA and Gemini are both down: walking still shows, and the fallback reply names the buses that are missing. |
 | `test_no_routes_and_no_reply_says_the_assistant_is_down` | 1 | Gemini reads the message but there is no route to show (e.g. small talk) and the reply fails: the assistant is down. |
+| `test_a_place_not_in_the_list_is_found_by_its_address` | 1 | a place not in the list is found by its address |
+| `test_a_place_not_found_or_far_from_our_buses_is_not_covered` | 2 | Not found, or found but far from every stop of ours (here: Logan Airport): the reply says the place isn't covered. |
+| `test_address_search_down_is_tried_again_next_time` | 1 | The address search is down: not covered for now, and not remembered, so the next question searches again. |
+| `test_a_place_is_searched_only_once` | 1 | The same place is searched once; later questions reuse the answer (the search allows one request a second). |
 
 #### `src/api/tests/test_chat.py` (Unit)
 

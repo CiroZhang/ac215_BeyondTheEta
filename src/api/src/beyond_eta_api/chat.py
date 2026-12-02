@@ -10,7 +10,7 @@ from typing import NamedTuple
 from google import genai
 from google.genai import types
 
-from .places import BusOption, Transfer, bus_options, find_place, transfer_options
+from .places import BusOption, Transfer, bus_options, find_place, search_place, transfer_options
 from .rag import construction_notices
 from .reliability import BOSTON, hhmm, log_event, ranked_routes, service_day, to_minute
 from .schemas import ChatResponse, Notice, Place, Route, Trip, TripPlan, TripRequest, Turn
@@ -20,6 +20,7 @@ MODEL = "gemini-3.5-flash-lite"
 
 READ = """You read one message sent to a Boston-area transit app and fill in the trip fields.
 - origin, destination: the start and the final destination, each exactly as named in the list of places below. Match what the user wrote to the closest place in the list, including nicknames and a place right next to a listed one. A place the list doesn't cover is "other". Take them from the new message; a place it doesn't name comes from the trip in the conversation. If there is none, or the user's place could mean several places in the list (like "the hospital"), use null.
+- origin_as_written, destination_as_written: the start and the final destination exactly as the user wrote them (like "Canaday Hall" or "1 Oxford St"), whether or not they are in the list; null when not given.
 - stops: places the user wants to go through on the way, in order, named the same way (for "A to B to C", B), else an empty list.
 - leave_at: the leave time as 24-hour "HH:MM" from the new message, else from the trip in the conversation, else null.
 - route: "Bus 1", "Bus 66", "Bus 70", "Bus 86" or "Walk" if the message asks about one of them, else null.
@@ -193,7 +194,10 @@ def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple
 
     names = [trip_request.origin, *trip_request.stops, trip_request.destination]
     labels = ["start", *[f"stop {n}" for n in range(1, len(trip_request.stops) + 1)], "destination"]
-    places = [find_place(name) for name in names]
+    # A place not in our list ("other") is looked up by what the user wrote, e.g. a dorm or a street address.
+    written = [trip_request.origin_as_written, *[None] * len(trip_request.stops), trip_request.destination_as_written]
+    places = [find_place(name) or (search_place(text) if name == "other" and text else None)
+              for name, text in zip(names, written, strict=True)]
     not_covered = [label for label, place in zip(labels, places, strict=True) if place is None]
     if not_covered:
         return [], {"not_covered": not_covered}

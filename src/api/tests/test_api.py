@@ -12,7 +12,7 @@ from conftest import SEC, WIDENER
 from fastapi.testclient import TestClient
 
 from beyond_eta_api import app as app_module
-from beyond_eta_api import chat, rag, reliability
+from beyond_eta_api import chat, places, rag, reliability
 from beyond_eta_api.app import app
 from beyond_eta_api.chat import ROUTES_ONLY, UNAVAILABLE
 from beyond_eta_api.schemas import TripRequest
@@ -346,3 +346,45 @@ def test_no_routes_and_no_reply_says_the_assistant_is_down(gemini):
     gemini.reply = None
     data = client.post("/chat", json={"message": "hi"}).json()
     assert (data["reply"], data["trips"]) == (UNAVAILABLE, [])
+
+
+# Canaday Hall (a Harvard Yard dorm, near Widener) isn't in our list: Gemini marks it "other" with the name as written,
+# and the address search finds it, so the trip is planned from its coordinates like a listed place.
+CANADAY = [{"lat": "42.37508", "lon": "-71.11607", "display_name": "Canaday Hall, Harvard Yard, Cambridge"}]
+
+
+def test_a_place_not_in_the_list_is_found_by_its_address(gemini, services):
+    gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None,
+                              origin_as_written="Canaday Hall", destination_as_written="the SEC")
+    services.geo["Canaday Hall"] = CANADAY
+    data = client.post("/chat", json={"message": "Canaday Hall to the SEC at 8am"}).json()
+    assert data["trips"][0]["trip"]["origin"] == "Canaday Hall"
+    assert data["trips"][0]["routes"]  # buses and walking, as for a listed place
+    assert [u for u in services.urls() if u.startswith(places.GEOCODER_URL)] != []
+
+
+# Not found, or found but far from every stop of ours (here: Logan Airport): the reply says the place isn't covered.
+@pytest.mark.parametrize("answer", [[], [{"lat": "42.3656", "lon": "-71.0096", "display_name": "Logan Airport"}]])
+def test_a_place_not_found_or_far_from_our_buses_is_not_covered(answer, gemini, services):
+    gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None, origin_as_written="Somewhere")
+    services.geo["Somewhere"] = answer
+    data = client.post("/chat", json={"message": "Somewhere to the SEC"}).json()
+    assert data["trips"] == [] and gemini.facts()["not_covered"] == ["start"]
+
+
+# The address search is down: not covered for now, and not remembered, so the next question searches again.
+def test_address_search_down_is_tried_again_next_time(gemini, services):
+    gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None, origin_as_written="Canaday Hall")
+    services.geo["Canaday Hall"] = CANADAY
+    services.fail["geo"] = 1
+    assert client.post("/chat", json={"message": "Canaday Hall to the SEC"}).json()["trips"] == []
+    assert client.post("/chat", json={"message": "Canaday Hall to the SEC"}).json()["trips"] != []
+
+
+# The same place is searched once; later questions reuse the answer (the search allows one request a second).
+def test_a_place_is_searched_only_once(gemini, services):
+    gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None, origin_as_written="Canaday Hall")
+    services.geo["Canaday Hall"] = CANADAY
+    for _ in range(2):
+        client.post("/chat", json={"message": "Canaday Hall to the SEC"})
+    assert sum(u.startswith(places.GEOCODER_URL) for u in services.urls()) == 1

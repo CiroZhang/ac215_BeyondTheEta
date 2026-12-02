@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from beyond_eta_api import chat, rag, reliability
+from beyond_eta_api import chat, places, rag, reliability
 from beyond_eta_api.places import bus_options, find_place, meters, walk_minutes
 from beyond_eta_api.schemas import TripRequest
 from beyond_eta_api.stops_table import PLACES
@@ -56,6 +56,7 @@ class Services:
         self.schedule = {bus: list(times) for bus, times in SCHEDULE.items()}  # None = a bus ending its trip
         self.arrival = dict(ARRIVAL)
         self.fail = {}
+        self.geo = {}  # what the address search answers, by search text: [] (nothing) unless a test adds a place
         self.requests = []
         self.timeouts = []
 
@@ -64,11 +65,14 @@ class Services:
         self.timeouts.append(timeout)
         url = getattr(request, "full_url", request)  # a plain URL, or a Request with a body (the model call)
         service = ("mbta" if "mbta.com" in url else "model" if url == reliability.MODEL_URL
-                   else "walk" if url.startswith(reliability.WALK_ROUTER_URL) else "rag")
+                   else "walk" if url.startswith(reliability.WALK_ROUTER_URL)
+                   else "geo" if url.startswith(places.GEOCODER_URL) else "rag")
         if self.fail.get(service, 0) > 0:
             self.fail[service] -= 1
             raise URLError(f"{service} is down")
         query = parse_qs(urlsplit(url).query)
+        if service == "geo":
+            return io.BytesIO(json.dumps(self.geo.get(query["q"][0], [])).encode())
         if url.startswith("https://api-v3.mbta.com/schedules") and "filter[trip]" in query:
             bus = query["filter[trip]"][0].split("-")[0]  # trip IDs here are "<bus>-<n>"
             body = {"data": [{"attributes": {"arrival_time": TIMETABLE[bus]}}]}
@@ -127,6 +131,8 @@ def services(monkeypatch):
     monkeypatch.setattr(reliability, "sleep", lambda seconds: None)  # no real 1-second wait before a retry
     monkeypatch.setattr(rag, "today", lambda: TODAY)  # which construction reports count as recent
     monkeypatch.setattr(reliability, "walks_found", {})  # no walk remembered from an earlier test
+    monkeypatch.setattr(places, "sleep", lambda seconds: None)  # no real wait between address searches
+    monkeypatch.setattr(places, "places_found", {})  # no address search remembered from an earlier test
     monkeypatch.setattr(reliability, "PARALLEL", 1)  # one bus at a time, so the requests come in a fixed order
     monkeypatch.setattr(urllib.request, "urlopen", fake.urlopen)  # reliability.py
     monkeypatch.setattr(rag, "urlopen", fake.urlopen)
