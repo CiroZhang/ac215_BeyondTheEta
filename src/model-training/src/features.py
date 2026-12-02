@@ -36,7 +36,13 @@ def load_snapshot(data_dir: Path) -> tuple[str, pd.DataFrame]:
     df["hour_cos"] = np.cos(2 * np.pi * df["sched_min"] / 1440)
     df["local_hour"] = local.dt.hour
     df["month"] = local.dt.month
-    df["day_of_week"] = df["day_of_week"].astype(str)
+    # The model service sends the weekday as "0" to "6" (predict.features()). A snapshot may store it as a float
+    # (2.0), which as text would be "2.0", a category the service never sends: the model would then treat every
+    # weekday as unknown. So it is made a whole number first, and checked.
+    df["day_of_week"] = df["day_of_week"].round().astype("int64").astype(str)
+    unexpected = set(df["day_of_week"].unique()) - {str(d) for d in range(7)}
+    if unexpected:
+        raise ValueError(f"day_of_week must be 0-6, got {sorted(unexpected)}")
     return snapshot_id, df
 
 

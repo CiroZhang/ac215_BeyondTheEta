@@ -122,3 +122,19 @@ def test_lookups_from_the_snapshot(tmp_path):
     # timepoints are 10 min apart in the timetable; the first trip leaves timepoint 1 at 7:10 Boston time
     assert rides["1|Inbound|1-1|1-4"]["all"] == 30.0 and rides["1|Inbound|1-1|1-4"]["by_hour"]["7"] == 30.0
     assert "1|Inbound|1-4|1-1" not in rides  # only forward along the trip
+
+
+# The weekday must reach the model as the same text the model service sends ("0" to "6"). The Nov 2025 - Oct 2026
+# snapshot stores it as a float (2.0); as text that was "2.0", so the model served from Nov 28 saw every weekday as
+# unknown. load_snapshot() now gives "0" to "6" whatever the snapshot's type.
+def test_weekday_is_the_text_the_service_sends(tmp_path):
+    from features import load_snapshot
+    fake_snapshot(tmp_path)
+    path = tmp_path / "processed" / "snap1" / "stop_events.parquet"
+    df = pd.read_parquet(path)
+    df["day_of_week"] = df["day_of_week"].astype("float64")  # like the real snapshot
+    df.to_parquet(path)
+    _, loaded = load_snapshot(tmp_path)
+    assert set(loaded["day_of_week"]) <= {"0", "1", "2", "3", "4", "5", "6"}
+    serving = pd.Series(pd.to_datetime(["2026-03-02 08:00"])).dt.dayofweek.astype(str)  # as predict.features() does
+    assert serving[0] in set(loaded["day_of_week"])
