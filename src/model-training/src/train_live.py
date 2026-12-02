@@ -31,7 +31,7 @@ from quantile_forest import RandomForestQuantileRegressor
 from sklearn.preprocessing import OrdinalEncoder
 
 import lookups
-from features import CATEGORICAL, NUMERIC, live_features, load_snapshot
+from features import CATEGORICAL, FEATURES_VERSION, NUMERIC, live_features, load_snapshot
 
 TRIP_LIVE = ["live_trip_delay", "live_trip_age_min", "live_trip_stops_ago"]  # what the MBTA live API can give
 HORIZONS = [5, 15, 30]   # served forests; beyond 30 min the forest without live data answers
@@ -211,16 +211,21 @@ def main() -> None:
         print(f"live model ({current_dir}): {current_scores}")
     comparable = {n: s.get("same_days_as_live", s) | {"cover_%": s["cover_%"]} for n, s in new_scores.items()}
     decision = gate(comparable, current_scores)
-    if current is not None and current[0].get("snapshot_id") == snapshot_id:
-        decision["promote"] = False  # MBTA published nothing new: same data as the live model, nothing to switch
-        decision["checks"].append({"forest": "all", "ok": False, "reasons": ["same data snapshot as the live model"]})
+    # MBTA published nothing new and the training code is the same: the new model would be the live one again. A model
+    # without a features_version predates it (version 1).
+    if (current is not None and current[0].get("snapshot_id") == snapshot_id
+            and current[0].get("features_version", 1) == FEATURES_VERSION):
+        decision["promote"] = False
+        decision["checks"].append({"forest": "all", "ok": False,
+                                   "reasons": ["same data snapshot and training code as the live model"]})
 
     out = Path(args.models_root) / snapshot_id / "live_model" / args.run_id
     out.mkdir(parents=True, exist_ok=True)
     encoder_meta = {"categorical": CATEGORICAL, "numeric": NUMERIC, "live": TRIP_LIVE}
     for name, model in forests.items():
         joblib.dump({"model": model, "encoder": encoder}, out / f"live_forest_{name}.joblib", compress=3)
-    meta = {"snapshot_id": snapshot_id, "run_id": args.run_id, "trained_through": f"{df['service_date'].max():%Y-%m-%d}",
+    meta = {"snapshot_id": snapshot_id, "run_id": args.run_id, "features_version": FEATURES_VERSION,
+            "trained_through": f"{df['service_date'].max():%Y-%m-%d}",
             "level": LEVEL, "quantiles": QUANTILES, "params": PARAMS, "missing": MISSING, **encoder_meta,
             "horizons": HORIZONS, "no_live_after_min": NO_LIVE_AFTER, "shift": shifts}
     (out / "live_forest.json").write_text(json.dumps(meta, indent=2))

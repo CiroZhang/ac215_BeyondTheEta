@@ -6,6 +6,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# Bumped whenever the way inputs are built changes, so a model trained on the same data with fixed code may replace
+# the live one (train_live.py's same-data guard compares both). 2: weekday as "0"-"6", not "0.0"-"6.0".
+FEATURES_VERSION = 2
 CATEGORICAL = ["route", "direction_id", "stop_id", "standard_type", "point_type", "day_of_week"]
 NUMERIC = ["time_point_order", "hour_sin", "hour_cos", "sched_min"]
 BASE = CATEGORICAL + NUMERIC

@@ -111,6 +111,19 @@ def test_train_live_end_to_end_and_same_data_is_never_switched(tmp_path, monkeyp
     second = run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run2", current=str(folder))
     assert not second["promote"]
     assert any("same data snapshot" in r for c in second["checks"] for r in c["reasons"])
+    assert json.loads((folder / "live_forest.json").read_text())["features_version"] == 2
+
+
+# Same data but fixed training code (the live model has an older features_version): the guard lets it through.
+def test_same_data_with_fixed_training_code_may_replace_the_live_model(tmp_path, monkeypatch):
+    fake_snapshot(tmp_path / "data")
+    run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run1")
+    folder = tmp_path / "models" / "snap1" / "live_model" / "run1"
+    meta = json.loads((folder / "live_forest.json").read_text())
+    del meta["features_version"]  # like the model trained before the weekday fix
+    (folder / "live_forest.json").write_text(json.dumps(meta))
+    second = run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run2", current=str(folder))
+    assert not any("same data snapshot" in r for c in second["checks"] for r in c.get("reasons", []))
 
 
 def test_lookups_from_the_snapshot(tmp_path):
