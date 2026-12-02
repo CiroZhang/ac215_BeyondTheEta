@@ -195,3 +195,64 @@ def test_places_lists_every_place_the_api_knows(site, page):
     sync_api.expect(page.locator("#placeCount")).to_have_text(str(len(PLACES)))
     page.get_by_role("button", name="Back to chat").click()
     sync_api.expect(page.locator("#chat")).to_be_visible()
+
+
+# "Need to be there by": each route says whether it makes it, from its usual and latest arrival, and the summary names
+# the safest route. Leaving at 8:00, Bus 66 arrives 8:18-8:25, Walk 8:25-8:27, Bus 86 8:21-8:28 (conftest.py).
+def test_be_there_by_marks_each_route(site, page):
+    page.goto(site)
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    page.locator(".deadline input").fill("08:26")
+    page.locator(".deadline input").dispatch_event("change")
+    sync_api.expect(page.locator(".tl-row", has_text="Bus 66").locator(".verdict")).to_have_text("Makes it · 1 min to spare")
+    sync_api.expect(page.locator(".tl-row", has_text="Walk").locator(".verdict")).to_have_text("Usually makes it · up to 1 min late")
+    sync_api.expect(page.locator(".tl-row", has_text="Bus 86").locator(".verdict")).to_contain_text("Usually makes it")
+    sync_api.expect(page.locator(".dl-note")).to_contain_text("Bus 66 gets you there by 8:25 AM even when it runs late")
+    sync_api.expect(page.locator(".tl-row.selected")).to_contain_text("Bus 66")  # the selection is kept
+    page.locator(".deadline input").fill("06:00")  # 10 hours after leaving: not taken
+    page.locator(".deadline input").dispatch_event("change")
+    sync_api.expect(page.locator(".dl-note")).to_have_text("Pick a time within 3 hours after you leave (8:00 AM).")
+    sync_api.expect(page.locator(".verdict")).to_have_count(0)
+
+
+# The follow-up buttons under the answer send a follow-up question; the trip is remembered on the start screen.
+def test_follow_ups_and_recent_trips(site, page):
+    page.goto(site)
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    sync_api.expect(page.locator(".follow button")).to_have_count(3)
+    page.get_by_role("button", name="Trip back").click()
+    sync_api.expect(page.locator(".msg.user").last).to_have_text(
+        "And the trip back from Widener Library to Harvard Science and Engineering Complex?")
+    page.get_by_role("button", name="New chat").click()
+    sync_api.expect(page.locator(".shortcut")).to_have_count(1)
+    sync_api.expect(page.locator(".shortcut")).to_contain_text("Harvard Science and Engineering Complex → Widener Library")
+
+
+# A shared link asks its question as soon as the page opens.
+def test_shared_link_asks_its_question(site, page):
+    page.goto(f"{site}?q=SEC%20to%20Widener%20at%208am")
+    sync_api.expect(page.locator(".msg.user")).to_have_text("SEC to Widener at 8am")
+    sync_api.expect(page.locator(".tl-row")).to_have_count(3)
+
+
+# The race puts a dot on the map for every route plus the selected route's "latest" dot, and labels each on arrival.
+def test_race_the_routes(site, page):
+    page.emulate_media(reduced_motion="reduce")  # the race jumps to the end
+    page.goto(site)
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    page.get_by_role("button", name="Show map").click()
+    page.get_by_role("button", name="Race the routes").click()
+    sync_api.expect(page.locator(".racer")).to_have_count(4)  # Bus 66, Walk, Bus 86, and Bus 66 if it runs late
+    sync_api.expect(page.locator(".finish li")).to_have_count(4)
+    sync_api.expect(page.locator(".finish li").first).to_contain_text("Bus 66")  # first to arrive, 8:18
+    sync_api.expect(page.locator(".finish li").last).to_contain_text("8:25 AM")
+    sync_api.expect(page.locator(".race-clock")).to_have_text("8:25 AM")  # the last to arrive: walking, and Bus 66 when late
+
+
+# Details shows the journey with the clock time of each step and the arrival range.
+def test_details_journey_times(site, page):
+    page.goto(site)
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    page.locator(".pick button").click()
+    sync_api.expect(page.locator("#dLegs .leg time").first).to_have_text("8:00")
+    sync_api.expect(page.locator("#dLegs .leg.end")).to_contain_text("9 in 10 trips by 8:25 AM")
