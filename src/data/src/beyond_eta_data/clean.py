@@ -90,19 +90,21 @@ def raw_clock(month: str) -> str:
 def check_clock(df: pd.DataFrame, label: str) -> None:
     """Stop a month whose times came out on the wrong clock, before it reaches a snapshot.
 
-    Uses the median first scheduled departure on weekdays, in Boston time: our routes start
-    around 04:30-05:30, so a month read on the wrong clock lands hours away. Skipped for samples
-    with fewer than 5 weekdays.
+    Uses each route's median first scheduled departure on weekdays, in Boston time, and then the
+    median across routes: our routes typically start around 04:30-05:30, so a month read on the
+    wrong clock (every route shifted by hours) lands far outside the window, while one route that
+    starts unusually early can't trip it. Skipped for samples with fewer than 5 weekdays.
     """
     # minutes since midnight of the service day (late-night buses count towards the day they started)
     rows = df[df["scheduled"].notna()]
     day_start = rows["service_date"].dt.tz_localize(LOCAL_TZ)
     minutes = (rows["scheduled"].dt.tz_convert(LOCAL_TZ) - day_start).dt.total_seconds() / 60
-    first = minutes.groupby(rows["service_date"]).min()
-    first = first[first.index.dayofweek < 5]
-    if len(first) < 5:
+    route = rows["route"] if "route" in rows else pd.Series("all", index=rows.index)
+    first = minutes.groupby([route, rows["service_date"]]).min()
+    first = first[first.index.get_level_values(1).dayofweek < 5]
+    if first.index.get_level_values(1).nunique() < 5:
         return
-    median = int(first.median())
+    median = int(first.groupby(level=0).median().median())
     lo, hi = FIRST_BUS_LOCAL_MIN
     if not lo <= median <= hi:
         raise ValueError(

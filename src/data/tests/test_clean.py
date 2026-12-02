@@ -151,3 +151,14 @@ def test_apply_rules_keeps_early_buses_and_rows_with_blanked_gaps():
     assert len(trip_c) == 1 and math.isnan(trip_c["headway_min"].iloc[0])  # row kept, gap blanked
     assert df.loc[df["half_trip_id"] == "D", "headway_min"].iloc[0] == 75  # schedule gap kept
     assert len(df[df["half_trip_id"] == "A"]) == 2  # early stop kept
+
+
+# With many routes, one that starts unusually early (03:00) mustn't stop a month on the right clock: the check uses
+# the median across routes of each route's first weekday bus.
+def test_check_clock_uses_the_typical_route_not_the_earliest():
+    early = weekday_firsts("03:00").assign(route="109")
+    usual = [weekday_firsts("04:37").assign(route=r) for r in ("1", "66", "70")]
+    check_clock(pd.concat([early, *usual], ignore_index=True), "2025-10")
+    wrong = pd.concat([weekday_firsts("09:37").assign(route=r) for r in ("1", "66", "70")], ignore_index=True)
+    with pytest.raises(ValueError, match="09:37"):
+        check_clock(wrong, "2026-01")

@@ -35,6 +35,9 @@ RUNS = f"{GCS}/pipeline-runs"         # each run's decision, evaluation and prom
 SERVICE = "projects/beyond-the-eta/locations/us-east4/services/model"
 SERVICE_MODELS = "/models"            # where the model service sees gs://beyond-the-eta-ml/models
 WANDB_SECRET = "projects/beyond-the-eta/secrets/wandb-api-key/versions/latest"  # W&B key in Secret Manager
+# The 30 bus routes the model covers (since Dec 2026; it was 1, 66, 70 and 86): every route into Harvard Square, and
+# the ones serving Allston, Brighton, Longwood, the Fenway, Back Bay, Central Square, MIT, Somerville and the Arboretum.
+ROUTES = "1,8,15,19,38,39,43,44,47,57,60,64,65,66,68,69,70,71,73,74,75,77,78,83,85,86,87,91,96,109"
 SCHEDULE = "TZ=America/New_York 0 6 8 * *"  # MBTA publishes the previous month early in the month
 
 
@@ -189,12 +192,12 @@ def pipeline():
     run_dir = f"{RUNS}/{dsl.PIPELINE_JOB_NAME_PLACEHOLDER}"
     current = live_model_dir(service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS)
     snapshot = (data().set_env_variable("DATA_DIR", DATA_DIR).set_env_variable("WINDOW_MONTHS", "12")
-                .set_cpu_limit("4").set_memory_limit("16G"))
+                .set_env_variable("ROUTES", ROUTES).set_cpu_limit("8").set_memory_limit("32G"))
     trained = (train_live(current_dir=current.output, run_id=run_id, run_dir=run_dir).after(snapshot)
                .set_env_variable("WANDB_SECRET", WANDB_SECRET)  # only the secret's name: the job never holds the key
-               .set_cpu_limit("8").set_memory_limit("32G"))
+               .set_cpu_limit("16").set_memory_limit("64G"))  # 30 routes: ~8x the rows of the first 4
     (evaluate_live(current_dir=current.output, out=f"{run_dir}/live_eval.json").after(snapshot)
-     .set_env_variable("WANDB_SECRET", WANDB_SECRET).set_cpu_limit("4").set_memory_limit("16G"))
+     .set_env_variable("WANDB_SECRET", WANDB_SECRET).set_cpu_limit("8").set_memory_limit("32G"))
     promote(run_dir=run_dir, service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).after(trained)
 
 

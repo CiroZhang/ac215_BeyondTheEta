@@ -89,11 +89,11 @@ def test_message_without_a_trip_we_cover_gets_a_reply_only(origin, destination, 
     assert services.requests == []
 
 
-# Kendall Square and Waltham Center are both covered, but no bus (or two with one change) goes from one to the other,
-# and walking takes over an hour
+# The Museum of Fine Arts and Waltham Center are both covered, but on the first four routes no bus (or two with one
+# change) goes from one to the other, and walking takes over an hour
 def test_places_no_bus_connects_get_a_reply_saying_so(gemini, services):
-    gemini.trip = TripRequest(origin="Kendall Square", destination="Waltham Center", leave_at="08:00", route=None)
-    data = client.post("/chat", json={"message": "Kendall Square to Waltham Center"}).json()
+    gemini.trip = TripRequest(origin="Museum of Fine Arts", destination="Waltham Center", leave_at="08:00", route=None)
+    data = client.post("/chat", json={"message": "Museum of Fine Arts to Waltham Center"}).json()
     assert data["trips"] == []
     assert gemini.facts()["trips"][0]["no_bus_nearby"] is True
     assert gemini.facts()["trips"][0]["routes"] == []

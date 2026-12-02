@@ -285,7 +285,7 @@ def test_weather_alerts_and_route_lines(site, page):
     import json as json_module
     page.route(WEATHER, lambda route: route.fulfill(json=fake_forecast()))
     alert = {"data": [{"attributes": {"effect": "STOP_MOVE", "header": "N Harvard St @ S Campus Dr will move.",
-                                      "informed_entity": [{"route": "66"}, {"route": "86"}, {"route": "39"}]}}]}
+                                      "informed_entity": [{"route": "66"}, {"route": "86"}, {"route": "39"}, {"route": "11"}]}}]}
     page.route(ALERTS, lambda route: route.fulfill(body=json_module.dumps(alert), content_type="application/json"))
     page.goto(site)
     sync_api.expect(page.locator("#wxTemp")).to_have_text("34°F")
@@ -295,7 +295,7 @@ def test_weather_alerts_and_route_lines(site, page):
     sync_api.expect(page.locator("#wxSay")).to_have_text(
         "Heavy snow right now ❄️ Buses tend to run late in this and the sidewalks will be slow going, so I'd leave a bit "
         "earlier just in case.")
-    sync_api.expect(page.locator(".alert .kind")).to_have_text("6686Stop move")  # signs for 66 and 86 only, then the effect
+    sync_api.expect(page.locator(".alert .kind")).to_have_text("668639Stop move")  # signs for our routes in it, then the effect
     page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
     sync_api.expect(page.locator(".wx-chip")).to_have_text("🌨️ 33°F")
     sync_api.expect(page.locator("#wxTrip")).to_contain_text("Heavy snow then, so leave a little early")

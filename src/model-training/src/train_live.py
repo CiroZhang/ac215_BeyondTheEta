@@ -39,6 +39,12 @@ NO_LIVE_AFTER = 30
 LEVEL = 0.8
 QUANTILES = [0.1, 0.5, 0.9]
 PARAMS = dict(n_estimators=100, min_samples_leaf=10, max_samples=0.2)  # intervals.ipynb, section 3
+# With many routes (30 since Dec 2026, about 8x the rows of the first 4), each tree still learns from at most this many
+# rows, so a forest stays about the size it was (~90 MB) and the model service still fits in 2 GiB. And calibration and
+# scoring use a random sample of at most this many rows, which is plenty for the shift and the scores and keeps the
+# (slow) quantile predictions bounded.
+MAX_ROWS_PER_TREE = 250_000
+MAX_SCORE_ROWS = 600_000
 MISSING = -999.0
 MAE_TOLERANCE = 0.05     # minutes a new forest may be worse than the live one and still go live
 COVERAGE_OK = (77.0, 83.0)  # % of test buses inside the 80% range
@@ -81,6 +87,18 @@ def matrix(df: pd.DataFrame, encoder, live: pd.DataFrame | None, meta: dict | No
 def conformal_shift(lo: np.ndarray, hi: np.ndarray, y: np.ndarray, level: float = LEVEL) -> float:
     s = np.maximum(lo - y, y - hi)
     return float(np.quantile(s, min(1.0, np.ceil((len(s) + 1) * level) / len(s))))
+
+
+# What it does: Keeps a random sample of at most `limit` of the rows a mask selects (all of them if fewer), the same
+#   sample every run (fixed seed).
+# In the project: main() uses it so calibration and scoring take bounded time whatever the number of routes.
+def capped(mask: np.ndarray, limit: int, seed: int = 2) -> np.ndarray:
+    rows = np.flatnonzero(mask)
+    if len(rows) <= limit:
+        return mask
+    keep = np.zeros_like(mask)
+    keep[np.random.default_rng(seed).choice(rows, size=limit, replace=False)] = True
+    return keep
 
 
 # What it does: Predicts the 10th, 50th and 90th percentile for a set of buses, applies the shift, and returns the MAE
@@ -176,13 +194,15 @@ def main() -> None:
     live = {h: live_features(df, h)[TRIP_LIVE] for h in HORIZONS}
     inputs = {str(h): live[h] for h in HORIZONS} | {"none": None}
 
+    params = PARAMS | {"max_samples": min(PARAMS["max_samples"], MAX_ROWS_PER_TREE / max(int(is_fit.sum()), 1))}
+    cal, test = capped(is_cal, MAX_SCORE_ROWS, seed=2), capped(is_test, MAX_SCORE_ROWS, seed=3)
     forests, shifts, new_scores = {}, {}, {}
     for name, live_cols in inputs.items():
         X = matrix(df, encoder, live_cols)
-        model = RandomForestQuantileRegressor(**PARAMS, n_jobs=-1, random_state=0).fit(X[is_fit], y[is_fit])
-        q = model.predict(X[is_cal], quantiles=QUANTILES)
-        shifts[name] = conformal_shift(q[:, 0], q[:, 2], y[is_cal])
-        new_scores[name] = score(model, shifts[name], X[is_test], y[is_test])
+        model = RandomForestQuantileRegressor(**params, n_jobs=-1, random_state=0).fit(X[is_fit], y[is_fit])
+        q = model.predict(X[cal], quantiles=QUANTILES)
+        shifts[name] = conformal_shift(q[:, 0], q[:, 2], y[cal])
+        new_scores[name] = score(model, shifts[name], X[test], y[test])
         forests[name] = model
         print(f"forest {name}: {new_scores[name]} (shift {shifts[name]:+.3f}) [{time.time() - t0:.0f}s]")
 
@@ -196,6 +216,7 @@ def main() -> None:
         if after is None:
             print("live model has no 'trained_through' date; comparing on all test days (may favour it)")
         unseen = is_test & (df["service_date"] > after).to_numpy() if after is not None else is_test
+        unseen = capped(unseen, MAX_SCORE_ROWS, seed=4)
         current_scores = {} if unseen.sum() >= 1000 else None
         if current_scores is None:
             print(f"only {unseen.sum()} test buses after the live model's training data; no comparison")
@@ -226,7 +247,7 @@ def main() -> None:
         joblib.dump({"model": model, "encoder": encoder}, out / f"live_forest_{name}.joblib", compress=3)
     meta = {"snapshot_id": snapshot_id, "run_id": args.run_id, "features_version": FEATURES_VERSION,
             "trained_through": f"{df['service_date'].max():%Y-%m-%d}",
-            "level": LEVEL, "quantiles": QUANTILES, "params": PARAMS, "missing": MISSING, **encoder_meta,
+            "level": LEVEL, "quantiles": QUANTILES, "params": params, "missing": MISSING, **encoder_meta,
             "horizons": HORIZONS, "no_live_after_min": NO_LIVE_AFTER, "shift": shifts}
     (out / "live_forest.json").write_text(json.dumps(meta, indent=2))
     lookups.write(df, out)  # stop details and ride times from the same data, so they switch together with the forests
@@ -244,7 +265,7 @@ def main() -> None:
     print(("PROMOTE" if decision["promote"] else "KEEP the live model") + f": {out}")
     for c in decision["checks"]:
         print(f"  {c['forest']}: {'ok' if c['ok'] else '; '.join(c['reasons'])}")
-    log_to_wandb({"snapshot_id": snapshot_id, "run_id": args.run_id, "params": PARAMS, "rows": metrics["rows"]},
+    log_to_wandb({"snapshot_id": snapshot_id, "run_id": args.run_id, "params": params, "rows": metrics["rows"]},
                  {"decision": decision, "metrics": metrics})
 
 

@@ -47,17 +47,18 @@ def stop_lookup(df: pd.DataFrame) -> dict:
 #   stop, which is the scheduled time of the arrival prediction.
 def ride_times(df: pd.DataFrame) -> dict:
     trip = ["service_date", "route", "direction_id", "half_trip_id"]
-    t = df[trip + ["stop_id", "time_point_order", "scheduled"]]
-    pairs = t.merge(t, on=trip, suffixes=("_a", "_b"))
-    pairs = pairs[pairs["time_point_order_a"] < pairs["time_point_order_b"]]
-    pairs = pairs.assign(minutes=(pairs["scheduled_b"] - pairs["scheduled_a"]).dt.total_seconds() / 60,
-                         hour=pairs["scheduled_a"].dt.tz_convert(TZ).dt.hour)
     out = {}
-    for (route, direction, a, b), x in pairs.groupby(["route", "direction_id", "stop_id_a", "stop_id_b"]):
-        out[f"{route}|{direction}|{a}|{b}"] = {
-            "all": float(x["minutes"].median()),
-            "by_hour": {str(h): float(y["minutes"].median()) for h, y in x.groupby("hour")},
-        }
+    # One route at a time: pairing every two stops of every trip grows fast, so all routes at once wouldn't fit.
+    for _, t in df[trip + ["stop_id", "time_point_order", "scheduled"]].groupby("route", sort=False):
+        pairs = t.merge(t, on=trip, suffixes=("_a", "_b"))
+        pairs = pairs[pairs["time_point_order_a"] < pairs["time_point_order_b"]]
+        pairs = pairs.assign(minutes=(pairs["scheduled_b"] - pairs["scheduled_a"]).dt.total_seconds() / 60,
+                             hour=pairs["scheduled_a"].dt.tz_convert(TZ).dt.hour)
+        for (route, direction, a, b), x in pairs.groupby(["route", "direction_id", "stop_id_a", "stop_id_b"]):
+            out[f"{route}|{direction}|{a}|{b}"] = {
+                "all": float(x["minutes"].median()),
+                "by_hour": {str(h): float(y["minutes"].median()) for h, y in x.groupby("hour")},
+            }
     return out
 
 

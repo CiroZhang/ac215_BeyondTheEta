@@ -58,7 +58,7 @@
   .rd svg { display: block; }
   .rd-to { color: var(--muted); font-size: 13px; }
 
-  /* The start screen: a headline, the four routes as signs, your saved and recent trips, then example questions. */
+  /* The start screen: a headline, your saved and recent trips, then example questions. */
   .intro { padding: 26px 2px 6px; }
   .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--crimson); }
   .intro h2 { margin: 8px 0 10px; font-size: 32px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; }
@@ -299,7 +299,7 @@
       <div class="hello"><span id="greeting">Hi there</span> <span class="wave" aria-hidden="true">👋</span></div>
       <h2>Where are you headed?</h2>
       <div class="muted">Tell me where you're going and when. I'll show when each bus usually gets you there, and how late it can run, from a year of real MBTA arrivals.</div>
-      <div class="muted small" style="margin-top: 8px">I know buses 1, 66, 70 and 86 around Harvard, Allston, Brighton, Brookline, Longwood, Back Bay, Central Square, MIT, Roxbury, Watertown and Waltham.</div>
+      <div class="muted small" style="margin-top: 8px">I know 30 MBTA bus routes: every bus into Harvard Square, and Cambridge, Somerville, Allston, Brighton, Brookline, Longwood, the Fenway, Back Bay, the South End, Roxbury, Jamaica Plain, Watertown, Belmont, Arlington and Waltham.</div>
       <div class="label">Try asking</div>
       <button class="chip" data-q="How do I get from the SEC to Widener Library?"><span class="ico" aria-hidden="true">🏛️</span><span class="q">How do I get from the SEC to Widener Library?</span></button>
       <button class="chip" data-q="Harvard Square to MIT at 5pm"><span class="ico" aria-hidden="true">🎓</span><span class="q">Harvard Square to MIT at 5pm</span></button>
@@ -361,7 +361,7 @@
   <section id="places" class="hidden">
     <button class="link back">&larr; Back to chat</button>
     <h2 style="margin-top: 16px">Places the app covers</h2>
-    <div class="muted"><span id="placeCount"></span> places near MBTA buses 1, 66, 70 and 86. Use any of them as a start, a stop on the way or a destination, or name any other building or street address near these buses (a dorm, an office, "1 Oxford St").</div>
+    <div class="muted"><span id="placeCount"></span> places near our 30 MBTA bus routes. Use any of them as a start, a stop on the way or a destination, or name any other building or street address near these buses (a dorm, an office, "1 Oxford St").</div>
     <div class="card area">
       <div class="label">Harvard Square and Harvard Yard</div>
       <ul><li>Harvard Square</li><li>Harvard Yard</li><li>Widener Library</li><li>Harvard Science Center</li><li>Memorial Hall</li><li>Smith Campus Center</li><li>Harvard Law School</li><li>Harvard Kennedy School</li><li>Harvard Art Museums</li><li>Harvard Museum of Natural History</li><li>Harvard Graduate School of Design</li><li>Harvard Divinity School</li><li>Cambridge Common</li><li>The Charles Hotel</li></ul>
@@ -431,7 +431,7 @@
     <div id="wxWarn"></div>
   </div>
   <div class="card" id="alertCard">
-    <div class="side-title"><span>Service alerts · 1, 66, 70, 86</span><span class="count hidden" id="alertCount"></span></div>
+    <div class="side-title"><span>Service alerts · our 30 bus routes</span><span class="count hidden" id="alertCount"></span></div>
     <div id="alerts" class="small muted" style="margin-top: 10px">Checking the MBTA…</div>
   </div>
   <div class="card hidden" id="mine">
@@ -1248,10 +1248,10 @@
       { leave: block.leave, best: block.routes[0] });
   }
 
-  // ---- MBTA service alerts for our four routes (detours, stop moves, delays), fetched by the browser every 5 minutes. ----
-  const ALERTS_URL = "https://api-v3.mbta.com/alerts?filter%5Broute%5D=1,66,70,86&filter%5Bdatetime%5D=NOW"
+  // ---- MBTA service alerts for our 30 routes (detours, stop moves, delays), fetched by the browser every 5 minutes. ----
+  const ALERTS_URL = "https://api-v3.mbta.com/alerts?filter%5Broute%5D=1,8,15,19,38,39,43,44,47,57,60,64,65,66,68,69,70,71,73,74,75,77,78,83,85,86,87,91,96,109&filter%5Bdatetime%5D=NOW"
     + "&fields%5Balert%5D=header,effect,informed_entity";
-  const OURS = ["1", "66", "70", "86"];
+  const OURS = ["1", "8", "15", "19", "38", "39", "43", "44", "47", "57", "60", "64", "65", "66", "68", "69", "70", "71", "73", "74", "75", "77", "78", "83", "85", "86", "87", "91", "96", "109"];
   async function loadAlerts() {
     let data;
     try {

@@ -95,3 +95,15 @@ def test_connections_when_no_single_bus_fits():
     first, second = transfers[0].first, transfers[0].second
     assert (first.walk_from_end, first.walk_from_path, second.walk_to_start, second.walk_to_path) == (0, [], 0, [])
     assert transfers[0].stops == first.stops + second.stops
+
+
+# The whole generated table (make_stops_table.py): 30 routes, every trip's stops known with a town, a street path for
+# every route, every route in the schema Gemini answers with, and every listed place still near at least one stop.
+def test_the_30_route_table_fits_together():
+    from beyond_eta_api.schemas import ROUTES
+    from beyond_eta_api.stops_table import PLACES, RIDES, SHAPES, STOPS, TOWNS
+    assert len(ROUTES) == 30 and {r for r, _ in RIDES} == set(ROUTES)
+    assert {s for pairs in RIDES.values() for pair in pairs for s in pair} <= set(STOPS) == set(TOWNS)
+    assert set(ROUTES) <= set(SHAPES) and all(SHAPES[r] for r in ROUTES)
+    assert all(m > 0 for pairs in RIDES.values() for m in pairs.values())
+    assert all(places.walks_near(places.find_place(name)) for name in PLACES)

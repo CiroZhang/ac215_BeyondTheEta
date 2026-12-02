@@ -11,8 +11,8 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Service | Cases | Faked | Run |
 | --- | --- | --- | --- |
-| `src/api` | 153 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
-| `src/data` | 32 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
+| `src/api` | 155 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
+| `src/data` | 33 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 10 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
 | `src/rag` | 22 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
@@ -31,7 +31,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_reverse_trip_uses_the_stops_for_that_direction` | 1 | reverse trip uses the stops for that direction |
 | `test_asked_route_is_shown_and_searched_for_construction` | 1 | asked route is shown and searched for construction |
 | `test_message_without_a_trip_we_cover_gets_a_reply_only` | 3 | Small talk; one place missing ("how do I get to Widener?"); a place we don't cover ("Logan Airport to Widener") |
-| `test_places_no_bus_connects_get_a_reply_saying_so` | 1 | Kendall Square and Waltham Center are both covered, but no bus (or two with one change) goes from one to the other, and walking takes over an hour |
+| `test_places_no_bus_connects_get_a_reply_saying_so` | 1 | The Museum of Fine Arts and Waltham Center are both covered, but on the first four routes no bus (or two with one change) goes from one to the other, and walking takes over an hour |
 | `test_unreadable_message_gives_the_fixed_message` | 2 | Gemini can't be reached, or answers in a shape that doesn't fit TripRequest |
 | `test_routes_still_show_if_gemini_fails_to_write` | 2 | Gemini can't be reached for the reply (like the 10/22 outage), or answers with empty text |
 | `test_late_night_leaves_out_buses_that_stopped_and_tells_gemini` | 1 | Leave 1:40 AM, reach the stop 1:45: Bus 66 still has a 1:50 trip, Bus 86 is done for the night Bus 66: walk 5, wait 5, ride 1:50 -> 1:59 (latest 2:06) = 9 (16), walk 5: usual 24, latest 31, behind walking (25, 27) |
@@ -87,6 +87,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_every_trip_uses_known_stops_and_every_nickname_a_listed_place` | 1 | every trip uses known stops and every nickname a listed place |
 | `test_walks_to_and_from_stops_follow_the_streets` | 1 | The walks to and from the bus follow the streets (WALKS), from the place to the stop; a pair that isn't saved falls back to the straight-line estimate. |
 | `test_connections_when_no_single_bus_fits` | 1 | No single bus connects Longwood and Central Square: the two quickest connections are the 66 then the 70 (changing at N Harvard St @ Western Ave, a 1-minute walk to Western Ave @ Travis St) and the 66 then Bus 1 at Nubian. |
+| `test_the_30_route_table_fits_together` | 1 | The whole generated table (make_stops_table.py): 30 routes, every trip's stops known with a town, a street path for every route, every route in the schema Gemini answers with, and every listed place still near at least one stop. |
 
 #### `src/api/tests/test_rag.py` (Unit)
 
@@ -139,6 +140,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_a_tight_connection_says_so_and_is_rated_low` | 1 | If the 70 left at 8:48, a late 66 (8:49, plus the 1-minute walk) would miss it: the connection is tight. |
 | `test_a_connection_with_no_more_buses_is_finished` | 2 | With no more first buses that night, or no second bus after the first arrives, the connection is finished for the night. |
 | `test_a_connection_is_unavailable_when_the_mbta_fails` | 1 | The MBTA failing during a connection leaves it unavailable, like a single bus. |
+| `test_mbta_key_is_sent_only_when_set` | 1 | With an MBTA key set (MBTA_API_KEY, from Secret Manager on Cloud Run), the schedule lookups send it; without, they don't. |
 
 #### `src/api/tests/test_system.py` (System)
 
@@ -177,6 +179,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_add_times_converts_headway_to_minutes_and_keeps_early_buses_negative` | 1 | add times converts headway to minutes and keeps early buses negative |
 | `test_apply_rules_counts_every_rule` | 1 | apply rules counts every rule |
 | `test_apply_rules_keeps_early_buses_and_rows_with_blanked_gaps` | 1 | apply rules keeps early buses and rows with blanked gaps |
+| `test_check_clock_uses_the_typical_route_not_the_earliest` | 1 | With many routes, one that starts unusually early (03:00) mustn't stop a month on the right clock: the check uses the median across routes of each route's first weekday bus. |
 
 #### `src/data/tests/test_ingest.py` (Unit)
 

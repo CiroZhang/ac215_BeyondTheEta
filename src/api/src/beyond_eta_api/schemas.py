@@ -4,7 +4,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, StringConstraints
 
-from .stops_table import PLACES
+from .stops_table import PLACES, RIDES
+
+# The bus routes the app covers, from its trip table (RIDES in stops_table.py), in number order: "1", "8", ..., "CT3".
+ROUTES = sorted({route for route, _ in RIDES}, key=lambda r: (not r.isdigit(), int(r) if r.isdigit() else 0, r))
 
 # A place name Gemini may give: one from our list, or "other" for a place we don't cover.
 PlaceName = Literal[tuple(PLACES) + ("other",)]
@@ -68,7 +71,7 @@ class TripRequest(BaseModel):
     stops: list[PlaceName] = []  # places to go through on the way, in order ("MIT to Widener to the SEC": Widener)
     destination: PlaceName | None
     leave_at: str | None  # The requested clock time, expected as "HH:MM".
-    route: Literal["Bus 1", "Bus 66", "Bus 70", "Bus 86", "Walk"] | None
+    route: Literal[tuple(f"Bus {r}" for r in ROUTES) + ("Walk",)] | None
     # The start and destination as the user wrote them ("Canaday Hall", "1 Oxford St"). When a place isn't in our list
     # (origin or destination is "other"), plan_trip() looks this text up by address instead.
     origin_as_written: str | None = None

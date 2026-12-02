@@ -13,7 +13,7 @@ import pytest
 from beyond_eta_api import chat, places, rag, reliability
 from beyond_eta_api.places import bus_options, find_place, meters, walk_minutes
 from beyond_eta_api.schemas import TripRequest
-from beyond_eta_api.stops_table import PLACES
+from beyond_eta_api.stops_table import PLACES, RIDES
 
 # The trip most tests use. Between these two places the code finds Bus 66 and Bus 86, both from N Harvard St @
 # Western Ave (2561) to Harvard (76123), with a 5-minute walk at each end (WALKS); walking the whole way takes 25.
@@ -131,6 +131,9 @@ def services(monkeypatch):
     monkeypatch.setattr(reliability, "sleep", lambda seconds: None)  # no real 1-second wait before a retry
     monkeypatch.setattr(rag, "today", lambda: TODAY)  # which construction reports count as recent
     monkeypatch.setattr(reliability, "walks_found", {})  # no walk remembered from an earlier test
+    # The behaviour tests are written around the first four routes (the fake MBTA below has their timetables), so they
+    # plan trips with those routes' part of the trip table; test_places.py checks the whole 30-route table.
+    monkeypatch.setattr(places, "RIDES", {k: v for k, v in RIDES.items() if k[0] in ("1", "66", "70", "86")})
     monkeypatch.setattr(places, "sleep", lambda seconds: None)  # no real wait between address searches
     monkeypatch.setattr(places, "places_found", {})  # no address search remembered from an earlier test
     monkeypatch.setattr(reliability, "PARALLEL", 1)  # one bus at a time, so the requests come in a fixed order

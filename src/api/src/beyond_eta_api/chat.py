@@ -13,7 +13,7 @@ from google.genai import types
 from .places import BusOption, Transfer, bus_options, find_place, search_place, transfer_options
 from .rag import construction_notices
 from .reliability import BOSTON, hhmm, log_event, ranked_routes, service_day, to_minute
-from .schemas import ChatResponse, Notice, Place, Route, Trip, TripPlan, TripRequest, Turn
+from .schemas import ROUTES, ChatResponse, Notice, Place, Route, Trip, TripPlan, TripRequest, Turn
 from .stops_table import NICKNAMES, PLACES
 
 MODEL = "gemini-3.5-flash-lite"
@@ -23,16 +23,16 @@ READ = """You read one message sent to a Boston-area transit app and fill in the
 - origin_as_written, destination_as_written: the start and the final destination exactly as the user wrote them (like "Canaday Hall" or "1 Oxford St"), whether or not they are in the list; null when not given.
 - stops: places the user wants to go through on the way, in order, named the same way (for "A to B to C", B), else an empty list.
 - leave_at: the leave time as 24-hour "HH:MM" from the new message, else from the trip in the conversation, else null.
-- route: "Bus 1", "Bus 66", "Bus 70", "Bus 86" or "Walk" if the message asks about one of them, else null.
+- route: "Bus <number>" (one of """ + ", ".join(ROUTES) + """) or "Walk" if the message asks about one of them, else null.
 
 Places: """ + "; ".join(PLACES) + """
 Nicknames: """ + "; ".join(f"{nickname} = {name}" for nickname, name in NICKNAMES.items())
 
-WRITE = """You write the reply for Beyond the ETA, an app that compares how reliable bus and walking routes are for trips around Cambridge, Allston and Boston, using MBTA buses 1, 66, 70 and 86.
+WRITE = """You write the reply for Beyond the ETA, an app that compares how reliable bus and walking routes are for trips around Cambridge, Allston and Boston, using """ + str(len(ROUTES)) + """ MBTA bus routes (""" + ", ".join(ROUTES) + """).
 Use only the facts in the JSON you're given. Never invent times, routes or delays.
 Answer the new message using the conversation. Don't repeat the last answer. If the message isn't about the trip, reply briefly and kindly, then offer to help with the trip.
 If missing is given, ask for those places (the start, the destination). If the message named a place that could mean several, ask which one.
-If not_covered is given, say the app doesn't cover that place (the start, a stop, the destination) yet. It covers places near buses 1, 66, 70 and 86: Harvard Square and the Harvard campus, Allston, Brighton, Brookline, Longwood, Mission Hill, Roxbury, Back Bay, Central Square, MIT, Watertown and Waltham.
+If not_covered is given, say the app doesn't cover that place (the start, a stop, the destination) yet. It covers places near its bus routes: Harvard Square and the whole Harvard campus, Cambridge, Somerville, Allston, Brighton, Brookline, Longwood, the Fenway, Mission Hill, Jamaica Plain, Roxbury, Back Bay, Central Square, MIT, Watertown, Belmont, Arlington and Waltham.
 If trips is empty and none of these apply, there is no trip to show. Say in a friendly way what the app can do.
 The Places button at the top of the page lists every place the app covers. Point to it when a place isn't covered or the user asks which places are covered, and if the user says a place is nearby, suggest they name a place from that list instead.
 trips lists the legs of the trip in order: one leg for a simple trip, more when the user stops on the way. Each later leg starts when you'd usually arrive by the recommended route of the leg before.

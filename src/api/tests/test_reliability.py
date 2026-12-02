@@ -292,3 +292,13 @@ def test_a_connection_is_unavailable_when_the_mbta_fails(services):
     origin, destination = find_place("Longwood Medical Area"), find_place("Central Square")
     _, unavailable, _ = trip_routes(origin, destination, transfer_options(origin, destination)[:1], 480, SERVICE_DAY)
     assert unavailable == ["Bus 66 → Bus 70"]
+
+
+# With an MBTA key set (MBTA_API_KEY, from Secret Manager on Cloud Run), the schedule lookups send it; without, they don't.
+def test_mbta_key_is_sent_only_when_set(services, monkeypatch):
+    monkeypatch.setattr(reliability, "MBTA_KEY", "")
+    departures("2561", "66", to_minute("08:00"), SERVICE_DAY)
+    assert isinstance(services.requests[-1], str)
+    monkeypatch.setattr(reliability, "MBTA_KEY", "test-key")
+    departures("2561", "66", to_minute("08:00"), SERVICE_DAY)
+    assert services.requests[-1].get_header("X-api-key") == "test-key"
