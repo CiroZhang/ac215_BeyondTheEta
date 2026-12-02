@@ -1,5 +1,7 @@
 # Checks how PDFs become searchable chunks: chunk size and overlap, the report details kept with each chunk,
 # and that reruns skip unchanged reports and replace changed ones without duplicates.
+import json
+
 import chromadb
 import pytest
 from conftest import words
@@ -60,3 +62,45 @@ def test_pdf_without_text_exits(data_dir, add_report):
     add_report("blank", [""])
     with pytest.raises(SystemExit, match="No extractable text"):
         ingest.main()
+
+
+# The index version ID ignores PDF order but changes with a new or changed report or different chunk settings.
+def test_index_version_is_stable_and_changes_with_any_input(monkeypatch):
+    base = ingest.index_version(["a", "b"])
+    assert len(base) == 12
+    assert ingest.index_version(["b", "a"]) == base  # the order of the PDFs doesn't matter
+    assert ingest.index_version(["a", "c"]) != base  # a new or changed report
+    monkeypatch.setattr(ingest, "CHUNK_WORDS", 200)
+    assert ingest.index_version(["a", "b"]) != base  # different chunk settings
+
+
+# ingest writes index_manifest.json with the version ID, report and chunk counts, and the newest report.
+def test_ingest_writes_the_index_manifest(data_dir, add_report):
+    add_report("a", [words(250)], year=2024, label="Week of June 3")
+    add_report("b", ["lane closure on Mount Auburn Street"], year=2025, label="Week of May 12")
+    ingest.main()
+    built = json.loads((data_dir / "chroma" / ingest.MANIFEST).read_text())
+    raw = json.loads((data_dir / "raw" / "manifest.json").read_text())
+    assert built["index_version"] == ingest.index_version([r["sha256"] for r in raw["reports"].values()])
+    assert (built["reports"], built["chunks"]) == (2, 4)
+    assert built["newest_report"] == "2025 Week of May 12" and built["report_years"] == [2024, 2025]
+
+
+# Adding a report and re-ingesting gives a new index version.
+def test_a_new_report_gives_a_new_index_version(data_dir, add_report):
+    add_report("a", [words(250)])
+    ingest.main()
+    first = json.loads((data_dir / "chroma" / ingest.MANIFEST).read_text())["index_version"]
+    add_report("b", ["sewer repairs on Massachusetts Avenue"], label="Week of July 21")
+    ingest.main()
+    assert json.loads((data_dir / "chroma" / ingest.MANIFEST).read_text())["index_version"] != first
+
+
+# A report whose PDF was removed from raw/ is dropped from the index, so the version matches what is searchable.
+def test_a_removed_report_leaves_the_index(data_dir, add_report):
+    add_report("a", [words(250)])
+    gone = add_report("b", ["sewer repairs on Massachusetts Avenue"])
+    ingest.main()
+    (data_dir / "raw" / gone).unlink()
+    ingest.main()
+    assert {m["filename"] for m in stored(data_dir).get(include=["metadatas"])["metadatas"]} == {"2025-a.pdf"}

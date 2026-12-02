@@ -51,8 +51,26 @@ def test_search_without_a_question_is_422(client, params):
     assert client.get("/search", params=params).status_code == 422
 
 
+# GET /health answers once the index is open, with the index's version ID.
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok"}
+    health = client.get("/health").json()
+    assert health["status"] == "ok" and len(health["index_version"]) == 12
+
+
+# GET /version returns the index manifest: version, report count, newest report, chunk and embedding settings.
+def test_version_says_what_the_index_was_built_from(client):
+    built = client.get("/version").json()
+    assert built["index_version"] == client.get("/health").json()["index_version"]
+    assert (built["reports"], built["newest_report"]) == (2, "2025 Week of July 21")
+    assert built["chunk_words"] == 120 and built["embedding_model"] == "all-MiniLM-L6-v2"
+
+
+# An index built before versioning still serves, with no version on /health and a 404 on /version.
+def test_index_without_a_manifest_has_no_version(client, data_dir):
+    (data_dir / "chroma" / ingest.MANIFEST).unlink()  # an index built before versioning
+    with TestClient(serve.app) as fresh:
+        assert fresh.get("/health").json()["index_version"] is None
+        assert fresh.get("/version").status_code == 404
 
 
 def test_interactive_docs_list_search(client):

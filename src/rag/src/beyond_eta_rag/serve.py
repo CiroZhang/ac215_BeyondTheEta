@@ -1,23 +1,28 @@
 """Serve GET /search?q=... so the api can look up construction passages (FastAPI; interactive docs at /docs)."""
 
+import json
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 import chromadb
 import uvicorn
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .config import COLLECTION, DATA
+from .ingest import MANIFEST
 
 N_RESULTS = 3
 
 
 # Opens the Chroma index once when the server starts; a missing index stops the server here, before it takes requests.
-# The collection is kept on app.state so every /search request reuses it.
+# The collection is kept on app.state so every /search request reuses it, along with the index's manifest
+# (index_manifest.json from ingest.py; None for an index built before versioning).
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.collection = chromadb.PersistentClient(path=str(DATA / "chroma")).get_collection(COLLECTION)
+    manifest_path = DATA / "chroma" / MANIFEST
+    app.state.manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else None
     yield
 
 
@@ -37,11 +42,21 @@ class Passage(BaseModel):
     url: str = Field(description="The source PDF on cambridgema.gov")
 
 
-# GET /health: answers once the server is up and the index is open.
+# GET /health: answers once the server is up and the index is open, with the index's version.
 # Docker Compose waits for it before starting the api.
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok"}
+    manifest = app.state.manifest or {}
+    return {"status": "ok", "index_version": manifest.get("index_version")}
+
+
+# GET /version: what the running index was built from: its version ID, when it was built, how many reports and
+# chunks it holds, the newest report, and the chunk and embedding settings. 404 for an index built before versioning.
+@app.get("/version")
+def version() -> dict:
+    if app.state.manifest is None:
+        raise HTTPException(status_code=404, detail="This index has no index_manifest.json; rebuild it with ingest")
+    return app.state.manifest
 
 
 # GET /search: the closest passages to the question, closest first.

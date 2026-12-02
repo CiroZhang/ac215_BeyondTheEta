@@ -15,7 +15,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `src/data` | 32 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 10 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
-| `src/rag` | 22 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
+| `src/rag` | 28 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
 | `.github` | 6 | nothing (pure function) | `uvx pytest .github` |
 
 ## All tests
@@ -305,6 +305,10 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_changed_report_replaces_its_old_chunks` | 1 | changed report replaces its old chunks |
 | `test_no_pdfs_exits_with_a_hint` | 1 | no pdfs exits with a hint |
 | `test_pdf_without_text_exits` | 1 | pdf without text exits |
+| `test_index_version_is_stable_and_changes_with_any_input` | 1 | The index version ID ignores PDF order but changes with a new or changed report or different chunk settings. |
+| `test_ingest_writes_the_index_manifest` | 1 | ingest writes index_manifest.json with the version ID, report and chunk counts, and the newest report. |
+| `test_a_new_report_gives_a_new_index_version` | 1 | Adding a report and re-ingesting gives a new index version. |
+| `test_a_removed_report_leaves_the_index` | 1 | A report whose PDF was removed from raw/ is dropped from the index, so the version matches what is searchable. |
 
 #### `src/rag/tests/test_pipeline.py` (Integration)
 
@@ -320,7 +324,9 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_query_before_ingest_exits` | 1 | query before ingest exits |
 | `test_search_answers_in_the_shape_the_api_reads` | 1 | search answers in the shape the api reads |
 | `test_search_without_a_question_is_422` | 2 | search without a question is 422 |
-| `test_health` | 1 | health |
+| `test_health` | 1 | GET /health answers once the index is open, with the index's version ID. |
+| `test_version_says_what_the_index_was_built_from` | 1 | GET /version returns the index manifest: version, report count, newest report, chunk and embedding settings. |
+| `test_index_without_a_manifest_has_no_version` | 1 | An index built before versioning still serves, with no version on /health and a 404 on /version. |
 | `test_interactive_docs_list_search` | 1 | interactive docs list search |
 | `test_server_does_not_start_without_an_index` | 1 | server does not start without an index |
 
