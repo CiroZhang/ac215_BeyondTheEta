@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from urllib.error import URLError
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 from conftest import SEC, WIDENER
@@ -390,7 +390,7 @@ def test_a_place_is_searched_only_once(gemini, services):
     assert sum(u.startswith(places.GEOCODER_URL) for u in services.urls()) == 1
 
 
-# A typo the address search can't find ("connant hall"): Gemini's corrected full address is searched next, and the
+# A typo ("connant hall"): Gemini's corrected full address is searched (first, before the words as written), and the
 # trip is planned from it, still named as the user wrote it.
 def test_gemini_best_guess_address_is_searched_when_the_wording_isnt_found(gemini, services):
     gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None, origin_as_written="connant hall",
@@ -399,6 +399,8 @@ def test_gemini_best_guess_address_is_searched_when_the_wording_isnt_found(gemin
     data = client.post("/chat", json={"message": "connant hall to the SEC at 8"}).json()
     assert data["trips"][0]["trip"]["origin"] == "connant hall" and data["trips"][0]["routes"]
     assert "approximated" not in gemini.facts() and "not_covered" not in gemini.facts()
+    assert [parse_qs(urlsplit(u).query)["q"][0] for u in services.urls() if u.startswith(places.GEOCODER_URL)] == [
+        "Conant Hall, 36 Oxford St, Cambridge, MA"]  # found, so the typo itself isn't searched
 
 
 # Neither search finds it, but Gemini knows the closest listed place: the trip is planned from there, and Gemini is told

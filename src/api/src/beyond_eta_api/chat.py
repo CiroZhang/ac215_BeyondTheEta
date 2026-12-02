@@ -206,9 +206,10 @@ def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple
 
     names = [trip_request.origin, *trip_request.stops, trip_request.destination]
     labels = ["start", *[f"stop {n}" for n in range(1, len(trip_request.stops) + 1)], "destination"]
-    # A place not in our list ("other") is looked up by what the user wrote, e.g. a dorm or a street address.
-    # If that isn't found, Gemini's best guess at its full address is searched, and as a last resort the listed place
-    # Gemini says is closest is used (the reply then says so).
+    # A place not in our list ("other"), e.g. a dorm or a street address, is looked up with the address search.
+    # Gemini's full, corrected address is searched first (a bare "thayer" would find Thayer St in the South End, not
+    # Thayer Hall), then the words as written; as a last resort the listed place Gemini says is closest is used (the
+    # reply then says so).
     blank = [None] * len(trip_request.stops)
     written = [trip_request.origin_as_written, *blank, trip_request.destination_as_written]
     guessed = [trip_request.origin_search, *blank, trip_request.destination_search]
@@ -217,7 +218,7 @@ def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple
     for name, text, guess, near in zip(names, written, guessed, nearby, strict=True):
         place = find_place(name)
         if place is None and name == "other":
-            for query in dict.fromkeys(q for q in (text, guess) if q):  # each different text once
+            for query in dict.fromkeys(q for q in (guess, text) if q):  # each different text once
                 place = search_place(query)
                 if place is not None:
                     place = place.model_copy(update={"name": text or query})
