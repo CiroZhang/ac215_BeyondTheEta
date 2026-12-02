@@ -153,7 +153,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_a_trip_with_a_stop_shows_one_block_per_leg` | 1 | A trip with a stop shows one results block per leg, each labeled and with its own map. |
 | `test_a_connection_shows_both_buses_on_the_map` | 1 | A two-bus trip draws both bus parts on its map: the walking line, two bus lines, and the start and end circles. |
 | `test_new_chat_while_waiting_cancels_the_question` | 1 | New chat works while a question is still being answered: it clears at once, and the late answer never appears. |
-| `test_places_lists_every_place_the_api_knows` | 1 | The Places button opens the list of every place the api knows, each once; Back returns to the chat. |
+| `test_coverage_lists_every_route_the_api_offers` | 1 | The Coverage button opens the areas we serve; every route the api offers appears there and no other, and the count at the top matches. Back returns to the chat. |
 | `test_be_there_by_marks_each_route` | 1 | "Need to be there by": each route says whether it makes it, from its usual and latest arrival, and the summary names the safest route. Leaving at 8:00, Bus 66 arrives 8:18-8:25, Walk 8:25-8:27, Bus 86 8:21-8:28 (conftest.py). |
 | `test_follow_ups_and_recent_trips` | 1 | The follow-up buttons under the answer send a follow-up question; the trip is remembered on the start screen. |
 | `test_shared_link_asks_its_question` | 1 | A shared link asks its question as soon as the page opens. |

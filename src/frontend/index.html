@@ -187,11 +187,14 @@
   /* Follow-up questions under the latest answer, sent as chat messages. */
   .follow { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 22px; }
   .follow button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
-  /* The Places screen: one card per area, each place a small pill. */
+  /* The Coverage screen: one card per region, a row per area with the bus routes that stop there. */
   .area { margin-top: 12px; }
   .area .label { margin: 0; }
   .area ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
-  .area li { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); font-size: 13px; }
+  .area ul { flex-direction: column; gap: 0; }
+  .area li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .area li:first-child { border-top: 0; }
+  .area .rds { flex-wrap: wrap; margin: 0; vertical-align: 0; }
   /* A route in Details as a journey: the clock time on the left, then a dot per step joined by a line (solid for a bus). */
   .leg { position: relative; display: grid; grid-template-columns: 64px 1fr; padding: 0 0 18px; }
   .leg time { padding-top: 1px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -289,7 +292,7 @@
 <div class="top">
   <span class="logo"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span>
   <h1>Beyond the ETA</h1>
-  <button class="btn" id="showPlaces">Places</button>
+  <button class="btn" id="showPlaces">Coverage</button>
   <button class="btn" id="newChat">New chat</button>
 </div>
 <div class="layout">
@@ -357,46 +360,64 @@
     <div class="muted small" style="margin-top: 8px">Google Maps shows its own options, including transfers and other lines.</div>
   </section>
 
-  <!-- Every place the api knows (PLACES in stops_table.py), by area; a test checks that the two lists match. -->
+  <!-- The areas our buses serve, each with the routes that stop there (within about 900 m of the area's middle, from the
+       timepoint stops in stops_table.py); a test checks that every route the api offers is listed. -->
   <section id="places" class="hidden">
     <button class="link back">&larr; Back to chat</button>
-    <h2 style="margin-top: 16px">Places the app covers</h2>
-    <div class="muted"><span id="placeCount"></span> places near our 30 MBTA bus routes. Use any of them as a start, a stop on the way or a destination, or name any other building or street address near these buses (a dorm, an office, "1 Oxford St").</div>
+    <h2 style="margin-top: 16px">Where we cover</h2>
+    <div class="muted"><span id="routeCount"></span> MBTA bus routes across Cambridge, Boston and nearby towns. Ask about any place, building or street address in these areas: a dorm, an office, "1 Oxford St".</div>
     <div class="card area">
-      <div class="label">Harvard Square and Harvard Yard</div>
-      <ul><li>Harvard Square</li><li>Harvard Yard</li><li>Widener Library</li><li>Harvard Science Center</li><li>Memorial Hall</li><li>Smith Campus Center</li><li>Harvard Law School</li><li>Harvard Kennedy School</li><li>Harvard Art Museums</li><li>Harvard Museum of Natural History</li><li>Harvard Graduate School of Design</li><li>Harvard Divinity School</li><li>Cambridge Common</li><li>The Charles Hotel</li></ul>
+      <div class="label">Harvard</div>
+      <ul>
+        <li><span class="area-name">Harvard Square and Harvard Yard</span><span class="rds"><span class="rd">1</span><span class="rd">66</span><span class="rd">68</span><span class="rd">69</span><span class="rd">71</span><span class="rd">73</span><span class="rd">74</span><span class="rd">75</span><span class="rd">77</span><span class="rd">78</span><span class="rd">86</span><span class="rd">96</span><span class="rd">109</span></span></li>
+        <li><span class="area-name">Harvard in Allston (SEC, HBS, Stadium)</span><span class="rds"><span class="rd">64</span><span class="rd">66</span><span class="rd">70</span><span class="rd">86</span></span></li>
+        <li><span class="area-name">Observatory Hill and the Center for Astrophysics</span><span class="rds"><span class="rd">71</span><span class="rd">73</span><span class="rd">74</span><span class="rd">75</span><span class="rd">77</span><span class="rd">78</span><span class="rd">96</span></span></li>
+      </ul>
     </div>
     <div class="card area">
-      <div class="label">Harvard Houses</div>
-      <ul><li>Eliot House</li><li>Kirkland House</li><li>Winthrop House</li><li>Lowell House</li><li>Adams House</li><li>Quincy House</li><li>Leverett House</li><li>Mather House</li><li>Dunster House</li></ul>
+      <div class="label">Cambridge and Somerville</div>
+      <ul>
+        <li><span class="area-name">Porter Square and North Cambridge</span><span class="rds"><span class="rd">77</span><span class="rd">83</span><span class="rd">96</span></span></li>
+        <li><span class="area-name">Central Square and Cambridgeport</span><span class="rds"><span class="rd">1</span><span class="rd">47</span><span class="rd">64</span><span class="rd">68</span><span class="rd">70</span><span class="rd">83</span><span class="rd">91</span></span></li>
+        <li><span class="area-name">Kendall Square and MIT</span><span class="rds"><span class="rd">1</span><span class="rd">64</span><span class="rd">68</span><span class="rd">85</span></span></li>
+        <li><span class="area-name">East Cambridge and Lechmere</span><span class="rds"><span class="rd">69</span><span class="rd">87</span></span></li>
+        <li><span class="area-name">Inman and Union Square, Somerville</span><span class="rds"><span class="rd">68</span><span class="rd">69</span><span class="rd">83</span><span class="rd">85</span><span class="rd">87</span><span class="rd">91</span><span class="rd">109</span></span></li>
+        <li><span class="area-name">Davis Square and Tufts</span><span class="rds"><span class="rd">77</span><span class="rd">87</span><span class="rd">96</span></span></li>
+        <li><span class="area-name">Sullivan Square and Charlestown</span><span class="rds"><span class="rd">85</span><span class="rd">91</span><span class="rd">109</span></span></li>
+      </ul>
     </div>
     <div class="card area">
-      <div class="label">Harvard in Allston</div>
-      <ul><li>Harvard Science and Engineering Complex</li><li>Harvard Business School</li><li>Harvard Stadium</li><li>Barry's Corner</li><li>Harvard Innovation Labs</li><li>Harvard Ed Portal</li></ul>
+      <div class="label">Boston</div>
+      <ul>
+        <li><span class="area-name">Back Bay and Copley</span><span class="rds"><span class="rd">1</span><span class="rd">39</span><span class="rd">43</span></span></li>
+        <li><span class="area-name">Fenway and Kenmore</span><span class="rds"><span class="rd">1</span><span class="rd">8</span><span class="rd">19</span><span class="rd">57</span><span class="rd">60</span><span class="rd">65</span><span class="rd">85</span></span></li>
+        <li><span class="area-name">Longwood Medical Area and Mission Hill</span><span class="rds"><span class="rd">8</span><span class="rd">19</span><span class="rd">39</span><span class="rd">47</span><span class="rd">60</span><span class="rd">65</span><span class="rd">66</span><span class="rd">85</span></span></li>
+        <li><span class="area-name">South End and Boston Medical Center</span><span class="rds"><span class="rd">1</span><span class="rd">8</span><span class="rd">19</span><span class="rd">43</span><span class="rd">47</span></span></li>
+        <li><span class="area-name">Nubian Square and Roxbury</span><span class="rds"><span class="rd">1</span><span class="rd">8</span><span class="rd">15</span><span class="rd">19</span><span class="rd">44</span><span class="rd">47</span><span class="rd">66</span></span></li>
+        <li><span class="area-name">Jamaica Plain and Forest Hills</span><span class="rds"><span class="rd">38</span><span class="rd">39</span></span></li>
+        <li><span class="area-name">Downtown and Park Square</span><span class="rds"><span class="rd">43</span></span></li>
+        <li><span class="area-name">Dorchester and Fields Corner</span><span class="rds"><span class="rd">15</span><span class="rd">19</span></span></li>
+        <li><span class="area-name">West Roxbury and Roslindale</span><span class="rds"><span class="rd">38</span></span></li>
+      </ul>
     </div>
     <div class="card area">
-      <div class="label">Cambridge, Central Square and MIT</div>
-      <ul><li>Cambridge Public Library</li><li>Cambridge City Hall</li><li>Cambridge Rindge and Latin School</li><li>Central Square</li><li>University Park</li><li>Cambridgeport</li><li>MIT</li><li>MIT Stata Center</li><li>MIT Media Lab</li><li>Kresge Auditorium</li><li>Kendall Square</li></ul>
+      <div class="label">Brookline and west</div>
+      <ul>
+        <li><span class="area-name">Coolidge Corner and Brookline Village</span><span class="rds"><span class="rd">60</span><span class="rd">65</span><span class="rd">66</span></span></li>
+        <li><span class="area-name">Allston and Brighton</span><span class="rds"><span class="rd">57</span><span class="rd">64</span><span class="rd">65</span><span class="rd">86</span></span></li>
+        <li><span class="area-name">Watertown</span><span class="rds"><span class="rd">57</span><span class="rd">70</span><span class="rd">71</span></span></li>
+        <li><span class="area-name">Newton</span><span class="rds"><span class="rd">57</span></span></li>
+        <li><span class="area-name">Waltham</span><span class="rds"><span class="rd">70</span></span></li>
+        <li><span class="area-name">Belmont</span><span class="rds"><span class="rd">74</span><span class="rd">75</span></span></li>
+      </ul>
     </div>
     <div class="card area">
-      <div class="label">Back Bay and Fenway</div>
-      <ul><li>Back Bay</li><li>Newbury Street</li><li>Hynes Convention Center</li><li>Berklee College of Music</li><li>Symphony Hall</li><li>Christian Science Plaza</li><li>Prudential Center</li><li>Boston Public Library</li><li>Massachusetts Avenue Station</li><li>Fenway Park</li><li>Northeastern University</li><li>Museum of Fine Arts</li><li>Isabella Stewart Gardner Museum</li></ul>
-    </div>
-    <div class="card area">
-      <div class="label">Longwood and Mission Hill</div>
-      <ul><li>Longwood Medical Area</li><li>Brigham and Women's Hospital</li><li>Boston Children's Hospital</li><li>Harvard Medical School</li><li>Beth Israel Deaconess Medical Center</li><li>Dana-Farber Cancer Institute</li><li>Simmons University</li><li>Massachusetts College of Art and Design</li><li>Emmanuel College</li><li>Boston Latin School</li><li>Wentworth Institute of Technology</li><li>Mission Hill</li></ul>
-    </div>
-    <div class="card area">
-      <div class="label">Roxbury and the South End</div>
-      <ul><li>Roxbury Crossing</li><li>Roxbury Community College</li><li>Nubian Square</li><li>Boston Medical Center</li></ul>
-    </div>
-    <div class="card area">
-      <div class="label">Brookline, Allston and Brighton</div>
-      <ul><li>Coolidge Corner</li><li>Coolidge Corner Theatre</li><li>Brookline Village</li><li>Allston Village</li><li>Union Square, Allston</li><li>Brighton Music Hall</li><li>Brighton Center</li><li>St. Elizabeth's Medical Center</li><li>Boston Landing</li><li>Cleveland Circle</li><li>Chestnut Hill Reservoir</li></ul>
-    </div>
-    <div class="card area">
-      <div class="label">Watertown and Waltham</div>
-      <ul><li>Watertown Square</li><li>Watertown Free Public Library</li><li>Waltham Center</li><li>Waltham Station</li></ul>
+      <div class="label">North</div>
+      <ul>
+        <li><span class="area-name">Arlington</span><span class="rds"><span class="rd">77</span><span class="rd">87</span></span></li>
+        <li><span class="area-name">Medford Square</span><span class="rds"><span class="rd">96</span></span></li>
+        <li><span class="area-name">Everett and Malden</span><span class="rds"><span class="rd">109</span></span></li>
+      </ul>
     </div>
   </section>
 </main>
@@ -1061,7 +1082,7 @@
     renderWeather();
   }
 
-  // Leaves the chat for another screen (a route's details, or the list of places); Back returns to the same place in the chat.
+  // Leaves the chat for another screen (a route's details, or the areas we cover); Back returns to the same place in the chat.
   let chatScroll = 0;
   function leaveChat(id) {
     chatScroll = scrollY;
@@ -1287,7 +1308,7 @@
 
   document.querySelectorAll(".back").forEach((b) => b.onclick = () => { show("chat"); scrollTo(0, chatScroll); });
   $("showPlaces").onclick = () => leaveChat("places");
-  $("placeCount").textContent = document.querySelectorAll("#places li").length;
+  $("routeCount").textContent = new Set([...document.querySelectorAll("#places .rd")].map((e) => e.textContent)).size;
   document.querySelectorAll(".chip").forEach((c) => c.onclick = () => send(c.dataset.q ?? c.textContent));
   $("newChat").onclick = newChat;
   $("msg").oninput = () => $("send").classList.toggle("ready", $("msg").value.trim().length > 0);

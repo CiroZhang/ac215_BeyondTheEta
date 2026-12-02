@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from beyond_eta_api import app as app_module
 from beyond_eta_api import chat
 from beyond_eta_api.app import app
-from beyond_eta_api.stops_table import PLACES
+from beyond_eta_api.schemas import ROUTES as ALL_ROUTES
 
 sync_api = pytest.importorskip("playwright.sync_api")
 PAGE = Path(__file__).resolve().parents[2] / "frontend" / "index.html"
@@ -196,12 +196,14 @@ def test_new_chat_while_waiting_cancels_the_question(site, page, gemini, monkeyp
     sync_api.expect(page.locator(".results")).to_have_count(0)
 
 
-# The Places button opens the list of every place the api knows, each once; Back returns to the chat.
-def test_places_lists_every_place_the_api_knows(site, page):
+# The Coverage button opens the areas we serve; every route the api offers appears there and no other, and the count
+# at the top matches. Back returns to the chat.
+def test_coverage_lists_every_route_the_api_offers(site, page):
     page.goto(site)
-    page.get_by_role("button", name="Places", exact=True).click()
-    assert sorted(page.locator("#places li").all_text_contents()) == sorted(PLACES)
-    sync_api.expect(page.locator("#placeCount")).to_have_text(str(len(PLACES)))
+    page.get_by_role("button", name="Coverage", exact=True).click()
+    shown = set(page.locator("#places .rd").all_text_contents())
+    assert shown == set(ALL_ROUTES)
+    sync_api.expect(page.locator("#routeCount")).to_have_text(str(len(ALL_ROUTES)))
     page.get_by_role("button", name="Back to chat").click()
     sync_api.expect(page.locator("#chat")).to_be_visible()
 
