@@ -4,6 +4,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, StringConstraints
 
+from .stops_table import PLACES
+
+# A place name Gemini may give: one from our list, or "other" for a place we don't cover.
+PlaceName = Literal[tuple(PLACES) + ("other",)]
+
 
 # One part of a route, such as the walk to the stop or the bus ride, with its usual and latest minutes.
 # reliability.py makes the legs, and score() adds them up into a Route.
@@ -13,25 +18,33 @@ class Leg(BaseModel):
     p90: int  # latest minutes (90th percentile)
 
 
-# One way to make the trip (Bus 66, Bus 86 or walking), with its legs, total times and reliability level.
+# One way to make the trip (a bus, two buses with a change, or walking), with its legs, totals, reliability level and
+# line on the map.
 # Built by score() in reliability.py, sorted by ranked_routes(), and drawn by the page.
 class Route(BaseModel):
     name: str
-    bus: list[int] | None  # Start and end indexes of the bus section on the map line.
+    path: list[list[float]]  # [latitude, longitude] points along the streets: start, walk, bus(es), walk, destination.
+    bus: list[list[int]] | None  # [start, end] indexes in path of each bus part (two with a change; None for walking).
     departures: list[str]  # Scheduled departures displayed as "HH:MM".
     legs: list[Leg]
     med: int
     p90: int
-    level: Literal["High", "Medium", "Low"]
+    level: Literal["High", "Medium", "Low"] | None  # None: the model couldn't be reached, so times are the MBTA timetable's.
 
 
-# The trip being planned: where from, where to, when you leave, and the line to draw on the map.
-# Built at the end of chat_reply() in chat.py and sent to the page.
+# A place from our list with its coordinates. find_place() in places.py builds these for the start and the destination.
+class Place(BaseModel):
+    name: str
+    lat: float
+    lon: float
+
+
+# The trip being planned: where from, where to, and when you leave. Each route carries its own line for the map.
+# Built by plan_trip() in chat.py and sent to the page.
 class Trip(BaseModel):
     origin: str
     destination: str
     leave_at: str
-    path: list[list[float]]
 
 
 # One earlier message in the conversation, written by the user or by the app.
@@ -48,13 +61,14 @@ class ChatRequest(BaseModel):
     history: list[Turn] = []  # Previous messages supplied by the browser.
 
 
-# The trip details Gemini reads out of a message: the places, the leave time and the route asked about.
-# chat_reply() asks Gemini to answer in exactly this shape, then uses it to build the routes.
+# The trip details Gemini reads out of a message: the places (with any stops on the way), the leave time and the route
+# asked about. chat_reply() asks Gemini to answer in exactly this shape, then plan_trip() looks the places up.
 class TripRequest(BaseModel):
-    origin: Literal["SEC", "Widener", "other"] | None
-    destination: Literal["SEC", "Widener", "other"] | None
+    origin: PlaceName | None  # None when no start was given, or it could mean several places.
+    stops: list[PlaceName] = []  # places to go through on the way, in order ("MIT to Widener to the SEC": Widener)
+    destination: PlaceName | None
     leave_at: str | None  # The requested clock time, expected as "HH:MM".
-    route: Literal["Bus 66", "Bus 86", "Walk"] | None
+    route: Literal["Bus 1", "Bus 66", "Bus 70", "Bus 86", "Walk"] | None
 
 
 # One passage from a past Cambridge construction report, with the report's name, page and link.
@@ -66,11 +80,17 @@ class Notice(BaseModel):
     url: str  # The source report's PDF address.
 
 
-# Everything /chat sends back to the page: the reply, the trip, the ranked routes and the notices.
-# chat_reply() builds it. Reply-only responses retain empty lists and nulls for the page.
+# One leg of a trip with its ranked routes and the route the page should highlight (a trip with stops has several legs).
+# plan_trip() in chat.py builds one per leg that has routes.
+class TripPlan(BaseModel):
+    trip: Trip
+    routes: list[Route]
+    focus: str  # The route name the page should highlight.
+
+
+# Everything /chat sends back to the page: the reply, each leg's trip and ranked routes, and the notices.
+# chat_reply() builds it. A reply without routes (small talk, a missing place) has an empty trips list.
 class ChatResponse(BaseModel):
     reply: str
-    trip: Trip | None = None
-    routes: list[Route] = []
-    focus: str | None = None  # The route name the page should highlight.
+    trips: list[TripPlan] = []
     notices: list[Notice] = []

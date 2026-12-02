@@ -11,11 +11,15 @@ server {
     proxy_ssl_server_name on;
 
     # /app loads the same page as /. The browser runs its JavaScript after receiving it.
+    # no-cache makes the browser check for a newer page each time (it keeps using its copy if nothing changed), so
+    # after a redeploy nobody runs an old page against the new API.
     location = /app {
+        add_header Cache-Control "no-cache";
         try_files /index.html =404;
     }
 
     location / {
+        add_header Cache-Control "no-cache";
         try_files $uri $uri/ =404;
     }
 
@@ -24,6 +28,11 @@ server {
     location = /chat {
         proxy_pass ${API_UPSTREAM};
         proxy_read_timeout 180s;
+    }
+
+    # The page calls /warm when it opens, so the API wakes the model and rag before the first question.
+    location = /warm {
+        proxy_pass ${API_UPSTREAM};
     }
 
     # This checks whether the API can answer through nginx; it does not check its dependencies.

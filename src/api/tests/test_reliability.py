@@ -7,22 +7,22 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from conftest import SEC, SERVICE_DAY, WIDENER, trip_between
 
 from beyond_eta_api import rag, reliability
+from beyond_eta_api.places import find_place, transfer_options
 from beyond_eta_api.reliability import (
     bus_arrival,
     departures,
     hhmm,
-    monday,
     ranked_routes,
     score,
+    service_day,
     service_minutes,
     to_minute,
     trip_routes,
 )
 from beyond_eta_api.schemas import Leg
-
-SERVICE_DAY = date(2026, 11, 2)
 
 
 # Makes legs with the given (usual, latest) minutes for the scoring tests.
@@ -32,43 +32,90 @@ def legs(*minutes):
 
 def test_score_adds_usual_times_and_combines_spreads():
     # usual 4 + 9 + 3 = 16; latest 16 + sqrt(1² + 7² + 1²) = 16 + 7.1 -> 23; gap 7 -> Medium
-    route = score("Bus 66", [1, 5], [484], legs((4, 5), (9, 16), (3, 4)))
+    route = score("Bus 66", [], [[1, 2]], [484], legs((4, 5), (9, 16), (3, 4)))
     assert (route.med, route.p90, route.level, route.departures) == (16, 23, "Medium", ["08:04"])
     # latest 0 + sqrt(5² + 6²) = 7.8, rounded to 8 -> Low
-    rounded = score("Walk", None, [], legs((0, 5), (0, 6)))
+    rounded = score("Walk", [], None, [], legs((0, 5), (0, 6)))
     assert (rounded.p90, rounded.level) == (8, "Low")
 
 
 @pytest.mark.parametrize("gap, level", [(3, "High"), (4, "Medium"), (7, "Medium"), (8, "Low")])
 def test_level_follows_the_gap_between_usual_and_latest(gap, level):
-    assert score("Walk", None, [], legs((10, 10 + gap))).level == level
+    assert score("Walk", [], None, [], legs((10, 10 + gap))).level == level
 
 
-# Leave the SEC at 8:00 and reach the stop at 8:04 (484); the model says Bus 66 arrives 8:13 (493), latest 8:20 (500)
-def test_bus_route_takes_the_next_bus_and_counts_the_wait_in_the_ride(services):
-    route = trip_routes("SEC", "Widener", 480)[0]
-    assert [(leg.label, leg.med, leg.p90) for leg in route.legs] == [
-        ("Walk to N Harvard St @ Western Ave", 4, 5),
-        ("Bus 66 to Harvard Upper Busway", 9, 16),
-        ("Walk to Widener Library", 3, 4)]
-    assert (route.name, route.bus, route.departures) == ("Bus 66", [1, 5], ["08:04", "08:14", "08:24"])
+# Leave the SEC at 8:00 and reach the stop at 8:05 (485); the model says Bus 66 arrives 8:13 (493), latest 8:20 (500).
+# Bus 66 leaves at 8:05, so there is no wait; Bus 86 leaves at 8:09, so a 4-minute wait, then 8:09 -> 8:16 (latest 8:23).
+def test_bus_route_takes_the_next_bus_and_shows_the_wait_and_the_ride(services):
+    bus_66, bus_86, _ = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)[0]
+    assert [(leg.label, leg.med, leg.p90) for leg in bus_66.legs] == [
+        ("Walk to N Harvard St @ Western Ave", 5, 6),
+        ("Bus 66 to Harvard", 8, 15),
+        ("Walk to Widener Library", 5, 6)]
+    assert [(leg.label, leg.med, leg.p90) for leg in bus_86.legs[1:3]] == [("Wait for Bus 86", 4, 4), ("Bus 86 to Harvard", 7, 14)]
+    assert (bus_86.med, bus_86.p90) == (21, 28)
+    assert (bus_66.name, bus_66.departures) == ("Bus 66", ["08:05", "08:15", "08:25"])
     # the MBTA is asked for buses at the start stop after reaching it, the model about the first of them
     mbta = parse_qs(urlsplit(services.urls()[0]).query)
-    assert (mbta["filter[stop]"][0], mbta["filter[min_time]"][0]) == ("2561", "08:04")
+    assert (mbta["filter[stop]"][0], mbta["filter[min_time]"][0]) == ("2561", "08:05")
     assert json.loads(services.requests[1].data) == {
-        "route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-02T08:04"}
+        "route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-02T08:05"}
 
 
-def test_ranked_by_latest_arrival_then_usual(monkeypatch):
-    routes = [score("A", None, [], legs((20, 25))), score("B", None, [], legs((18, 25))),
-              score("C", None, [], legs((24, 24)))]
-    monkeypatch.setattr(reliability, "trip_routes", lambda *args: routes)
-    assert [r.name for r in ranked_routes("SEC", "Widener", 480)] == ["C", "B", "A"]
+def test_ranked_by_latest_arrival_then_usual_with_unpredicted_buses_last(monkeypatch):
+    routes = [score("A", [], None, [], legs((20, 25))), score("B", [], None, [], legs((18, 25))),
+              score("C", [], None, [], legs((24, 24))), score("D", [], None, [], legs((10, 10)), predicted=False)]
+    monkeypatch.setattr(reliability, "trip_routes", lambda *args: (routes, ["Bus 86"], ["Bus 1"]))
+    assert ranked_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY) == (
+        [routes[2], routes[1], routes[0], routes[3]], ["Bus 86"], ["Bus 1"])
 
 
-def test_trip_we_dont_cover_has_no_routes_and_asks_nothing(services):
-    assert ranked_routes("SEC", "other", 480) == []
-    assert services.requests == []
+# The model gets 30 s (a sleeping model takes about 30 s to start); timing the buses at once gives the same routes in order.
+def test_model_gets_30_seconds_and_parallel_timing_keeps_the_order(services, monkeypatch):
+    one_at_a_time = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
+    assert services.timeouts[:2] == [5, 30]  # the MBTA schedule, then the model
+    monkeypatch.setattr(reliability, "PARALLEL", 4)
+    assert trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY) == one_at_a_time
+
+
+# The requests below are the MBTA schedule and the model call for Bus 66, then for Bus 86.
+def test_a_failed_call_is_tried_once_more(services):
+    services.fail["model"] = 1
+    routes, unavailable, _ = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
+    assert (routes[0].name, routes[0].level, unavailable) == ("Bus 66", "Medium", [])
+    assert [url.split("?")[0] for url in services.urls()[:3]] == [
+        "https://api-v3.mbta.com/schedules", reliability.MODEL_URL, reliability.MODEL_URL]
+
+
+# Reach the stop at 8:05 (485); the timetable has Bus 66 at the Upper Busway at 8:12 (492) and Bus 86 at 8:15 (495)
+def test_model_down_times_each_bus_by_the_timetable(services, capsys):
+    services.fail["model"] = 4  # both tries, for both buses
+    routes, unavailable, _ = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
+    # Bus 66 leaves as you reach the stop (no wait); Bus 86 leaves at 8:09, so a 4-minute wait, then the ride
+    assert [(r.name, [(leg.label, leg.med, leg.p90) for leg in r.legs[1:-1]], r.level) for r in routes[:2]] == [
+        ("Bus 66", [("Bus 66 to Harvard", 7, 7)], None),
+        ("Bus 86", [("Wait for Bus 86", 4, 4), ("Bus 86 to Harvard", 6, 6)], None)]
+    assert unavailable == []
+    timetable = parse_qs(urlsplit(services.urls()[3]).query)
+    assert {key: value[0] for key, value in timetable.items()} == {
+        "filter[trip]": "66-0", "filter[stop]": "76123", "filter[date]": "2026-11-02"}
+    events = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
+    assert events == ["retry", "model_failed", "retry", "model_failed"]
+
+
+def test_mbta_down_leaves_walking_and_lists_the_buses_as_unavailable(services, capsys):
+    services.fail["mbta"] = 4
+    routes, unavailable, finished = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
+    assert [r.name for r in routes] == ["Walk"]
+    assert (unavailable, finished) == (["Bus 66", "Bus 86"], [])
+    errors = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"ERROR"' in line]
+    assert [(e["event"], e["bus"]) for e in errors] == [("mbta_failed", "Bus 66"), ("mbta_failed", "Bus 86")]
+
+
+# No bus connects Kendall Square and Waltham Center, and walking takes well over the 60-minute cap
+def test_no_bus_and_a_long_walk_give_no_routes_and_ask_nothing(services):
+    assert ranked_routes(*trip_between("Kendall Square", "Waltham Center"), 480, SERVICE_DAY) == ([], [], [])
+    assert [url.startswith(reliability.WALK_ROUTER_URL) for url in services.urls()] == [True]  # only the walk is asked
 
 
 @pytest.mark.parametrize("clock, minute", [("08:00", 480), ("14:24", 864), ("03:00", 180),
@@ -88,42 +135,47 @@ def test_service_times_keep_the_date(timestamp, minutes):
     assert service_minutes(timestamp, SERVICE_DAY) == minutes
 
 
-def test_departures_ask_for_the_monday_timetable_after_midnight(services):
+def test_departures_ask_for_the_service_day_timetable_after_midnight(services):
     services.schedule["66"] = ["2026-11-03T00:37:00-05:00", "2026-11-03T00:50:00-05:00", None]
-    assert departures("2561", "66", to_minute("00:34"), SERVICE_DAY) == [1477, 1490]
+    assert departures("2561", "66", to_minute("00:34"), SERVICE_DAY) == [(1477, "66-0"), (1490, "66-1")]
     query = parse_qs(urlsplit(services.urls()[0]).query)
     assert {key: value[0] for key, value in query.items()} == {
         "filter[stop]": "2561", "filter[route]": "66", "filter[date]": "2026-11-02",
         "filter[min_time]": "24:34", "sort": "departure_time", "page[limit]": "3"}
 
 
-def test_model_gets_the_trip_and_tuesday_date_after_midnight(services):
+def test_model_gets_the_trip_and_next_date_after_midnight(services):
     services.arrival["66"] = ("2026-11-03T00:21-05:00", "2026-11-03T00:28-05:00")
     assert bus_arrival("66", "2561", "76123", to_minute("00:12"), SERVICE_DAY) == (1461, 1468)
     assert json.loads(services.requests[0].data) == {
         "route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-03T00:12"}
 
 
-# Monday 10 PM in Boston is already Tuesday in UTC, so a wrong time zone would pick the next week's Monday
-# Without a time zone the fake clock gives UTC, like a Cloud Run server
-@pytest.mark.parametrize("utc_now, expected", [
-    (datetime(2026, 11, 3, 3, 0), date(2026, 11, 2)),   # Monday 10 PM in Boston
-    (datetime(2026, 11, 4, 14, 0), date(2026, 11, 9)),  # Wednesday
-    (datetime(2026, 11, 8, 15, 0), date(2026, 11, 9)),  # Sunday
+# Boston time decides the day: 10 PM Monday in Boston is already Tuesday in UTC.
+# Without a time zone the fake clock gives UTC, like a Cloud Run server. Times are UTC; Boston is UTC-5 in November.
+@pytest.mark.parametrize("utc_now, leave_at, expected", [
+    (datetime(2026, 11, 4, 14, 0), "09:00", (date(2026, 11, 4), "today")),     # Wednesday 9 AM, leaving now
+    (datetime(2026, 11, 4, 14, 0), "08:45", (date(2026, 11, 4), "today")),     # 15 minutes ago still counts as today
+    (datetime(2026, 11, 4, 14, 0), "08:00", (date(2026, 11, 5), "tomorrow")),  # an hour ago means tomorrow
+    (datetime(2026, 11, 7, 15, 0), "10:00", (date(2026, 11, 7), "today")),     # Saturday gets Saturday's timetable
+    (datetime(2026, 11, 3, 3, 0), "23:30", (date(2026, 11, 2), "today")),      # Monday 10 PM, later that evening
+    (datetime(2026, 11, 3, 3, 0), "01:00", (date(2026, 11, 2), "tomorrow")),   # Monday 10 PM, 1 AM that night
+    (datetime(2026, 11, 3, 6, 30), "01:45", (date(2026, 11, 2), "today")),     # 1:30 AM Tuesday is still Monday's service
+    (datetime(2026, 11, 3, 6, 30), "08:00", (date(2026, 11, 3), "today")),     # 1:30 AM, asking about 8 AM this morning
 ])
-def test_schedules_use_the_coming_monday_in_boston(monkeypatch, utc_now, expected):
+def test_service_day_follows_the_boston_clock(monkeypatch, utc_now, leave_at, expected):
     utc_now = utc_now.replace(tzinfo=UTC)
     clock = SimpleNamespace(now=lambda tz=None: utc_now.astimezone(tz) if tz else utc_now)
     monkeypatch.setattr(reliability, "datetime", clock)
-    assert monday() == expected
+    assert service_day(to_minute(leave_at)) == expected
 
 
-def test_one_date_is_used_for_every_request_in_a_trip(monkeypatch, services):
-    later_dates = iter([date(2026, 11, 2), date(2026, 11, 9)])  # a second call would give next week
-    monkeypatch.setattr(reliability, "monday", lambda: next(later_dates))
-    trip_routes("SEC", "Widener", 480)
-    assert parse_qs(urlsplit(services.urls()[2]).query)["filter[date]"] == ["2026-11-02"]  # Bus 86's schedule
-    assert json.loads(services.requests[3].data)["scheduled"] == "2026-11-02T08:08"  # Bus 86's prediction
+def test_the_given_date_is_used_for_every_request_in_a_trip(services):
+    trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
+    schedules = [url for url in services.urls() if "mbta.com" in url]
+    model_calls = [r for r in services.requests if getattr(r, "full_url", "") == reliability.MODEL_URL]
+    assert [parse_qs(urlsplit(url).query)["filter[date]"] for url in schedules] == [["2026-11-02"]] * 2
+    assert [json.loads(r.data)["scheduled"][:10] for r in model_calls] == ["2026-11-02"] * 2
 
 
 # MODEL_URL and RAG_URL are read when the files load, so they are reloaded here
@@ -137,3 +189,106 @@ def test_model_and_rag_addresses_come_from_settings(monkeypatch):
     monkeypatch.delenv("RAG_URL")
     assert importlib.reload(reliability).MODEL_URL == "http://model:8001/predict"
     assert importlib.reload(rag).RAG_URL == "http://rag:8001"
+
+
+# Each kind of bad MBTA answer is caught: an HTTP error (like its 429 when we go over its keyless limit), an answer that
+# isn't JSON, and JSON without the fields we read. The bus is listed as unavailable, and the failure is logged.
+@pytest.mark.parametrize("bad_answer", ["http 429", "not json", "missing fields"])
+def test_every_kind_of_bad_mbta_answer_leaves_the_bus_unavailable(bad_answer, services, monkeypatch, capsys):
+    import io
+    from urllib.error import HTTPError
+
+    answer_for_others = services.urlopen
+
+    def mbta_breaks(request, timeout=None):
+        url = getattr(request, "full_url", request)
+        if "mbta.com" not in url:
+            return answer_for_others(request, timeout)
+        if bad_answer == "http 429":
+            raise HTTPError(url, 429, "Too Many Requests", {}, io.BytesIO(b'{"errors": []}'))
+        if bad_answer == "not json":
+            return io.BytesIO(b"<html>Service Unavailable</html>")
+        return io.BytesIO(b'{"data": [{"attributes": {}}]}')  # no departure_time
+
+    monkeypatch.setattr(reliability.urllib.request, "urlopen", mbta_breaks)
+    routes, unavailable, _ = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
+    assert [r.name for r in routes] == ["Walk"]
+    assert unavailable == ["Bus 66", "Bus 86"]
+    events = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
+    assert events.count("mbta_failed") == 2
+
+
+# Walking the whole way comes from the walking router (25 min between the SEC and Widener in the fake), along its path,
+# and is asked for only once per pair of places; the walk back comes from the same answer.
+def test_whole_walk_comes_from_the_router_and_is_asked_once(services):
+    sec, widener = trip_between(SEC, WIDENER)[:2]
+    assert reliability.walk_route(sec, widener)[0] == 25
+    assert reliability.walk_route(widener, sec)[0] == 25
+    assert [url.startswith(reliability.WALK_ROUTER_URL) for url in services.urls()] == [True]
+
+
+# Without the router, the straight-line estimate (23 min) and a straight line; it's asked again next time.
+def test_whole_walk_falls_back_to_the_estimate_when_the_router_is_down(services, capsys):
+    services.fail["walk"] = 2
+    sec, widener = trip_between(SEC, WIDENER)[:2]
+    assert reliability.walk_route(sec, widener) == (23, [[sec.lat, sec.lon], [widener.lat, widener.lon]])
+    assert [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()] == ["retry", "walk_router_failed"]
+    assert reliability.walk_route(sec, widener)[0] == 25  # the router answers this time
+
+
+# Longwood -> Central Square at 8:00 has no single bus; the 66 to N Harvard St then the 70 is one of the two connections.
+# Worked by hand from these fake times: reach Tremont St @ Huntington Ave at 8:11 (an 11-minute walk), wait 4 for the
+# 8:15 Bus 66, ride to 8:41 (latest 8:49), walk 1 to Western Ave @ Travis St (8:42), wait 8 for the 8:50 Bus 70, ride to
+# 9:01 (latest 9:12), walk 1. Usual 62, latest 62 + sqrt(1 + 8² + 1 + 11² + 1) = 75.7 -> 76, gap 14 -> Low.
+def connection_times(services, bus_70_leaves="08:50"):
+    services.schedule.update({"66": ["2026-11-02T08:15:00-05:00"], "70": [f"2026-11-02T{bus_70_leaves}:00-05:00"],
+                              "1": ["2026-11-02T08:55:00-05:00"]})
+    services.arrival.update({"66": ("2026-11-02T08:41-05:00", "2026-11-02T08:49-05:00"),
+                             "70": ("2026-11-02T09:01-05:00", "2026-11-02T09:12-05:00"),
+                             "1": ("2026-11-02T09:30-05:00", "2026-11-02T09:40-05:00")})
+    origin, destination = find_place("Longwood Medical Area"), find_place("Central Square")
+    routes, _, _ = trip_routes(origin, destination, transfer_options(origin, destination), 480, SERVICE_DAY)
+    return next(route for route in routes if route.name == "Bus 66 → Bus 70")
+
+
+def test_a_connection_is_timed_bus_by_bus(services):
+    route = connection_times(services)
+    assert [(leg.label, leg.med, leg.p90) for leg in route.legs] == [
+        ("Walk to Tremont St @ Huntington Ave", 11, 12),
+        ("Wait for Bus 66", 4, 4),
+        ("Bus 66 to N Harvard St @ Western Ave", 26, 34),
+        ("Walk to Western Ave @ Travis St", 1, 2),
+        ("Wait for Bus 70", 8, 8),
+        ("Bus 70 to Massachusetts Ave @ Pearl St", 11, 22),
+        ("Walk to Central Square", 1, 2)]
+    assert (route.med, route.p90, route.level) == (62, 76, "Low")
+    (first_start, first_end), (second_start, second_end) = route.bus  # two bus parts, the change walk between them
+    assert first_start < first_end < second_start < second_end < len(route.path) - 1
+    # the second bus is asked for after the first one usually arrives plus the walk: 8:41 + 1 = 8:42
+    bus_70_asked = [url for url in services.urls() if "filter%5Broute%5D=70" in url][0]
+    assert "filter%5Bmin_time%5D=08%3A42" in bus_70_asked
+
+
+# If the 70 left at 8:48, a late 66 (8:49, plus the 1-minute walk) would miss it: the connection is tight.
+def test_a_tight_connection_says_so_and_is_rated_low(services):
+    route = connection_times(services, bus_70_leaves="08:48")
+    assert ("Wait for Bus 70 (a late Bus 66 can miss it)", 6, 6) in [(leg.label, leg.med, leg.p90) for leg in route.legs]
+    assert route.level == "Low"
+
+
+# With no more first buses that night, or no second bus after the first arrives, the connection is finished for the night.
+@pytest.mark.parametrize("no_more", ["66", "70"])
+def test_a_connection_with_no_more_buses_is_finished(no_more, services):
+    services.schedule.update({"66": ["2026-11-02T08:15:00-05:00"], "70": ["2026-11-02T08:50:00-05:00"],
+                              "1": ["2026-11-02T08:55:00-05:00"], no_more: []})
+    origin, destination = find_place("Longwood Medical Area"), find_place("Central Square")
+    _, _, finished = trip_routes(origin, destination, transfer_options(origin, destination)[:1], 480, SERVICE_DAY)
+    assert finished == ["Bus 66 → Bus 70"]
+
+
+# The MBTA failing during a connection leaves it unavailable, like a single bus.
+def test_a_connection_is_unavailable_when_the_mbta_fails(services):
+    services.fail["mbta"] = 2  # both tries for the first bus
+    origin, destination = find_place("Longwood Medical Area"), find_place("Central Square")
+    _, unavailable, _ = trip_routes(origin, destination, transfer_options(origin, destination)[:1], 480, SERVICE_DAY)
+    assert unavailable == ["Bus 66 → Bus 70"]

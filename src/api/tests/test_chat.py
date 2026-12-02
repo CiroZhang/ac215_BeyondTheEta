@@ -4,18 +4,21 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from conftest import SEC, WIDENER
 
 from beyond_eta_api import chat
 from beyond_eta_api.chat import (
     MODEL,
+    PlannedLeg,
     ask_gemini,
     build_reply_facts,
     format_clock_time,
 )
 from beyond_eta_api.reliability import score
-from beyond_eta_api.schemas import Leg, Notice, TripRequest
+from beyond_eta_api.schemas import Leg, Notice, Trip, TripRequest
 
-TRIP = TripRequest(origin="SEC", destination="Widener", leave_at="08:00", route=None)
+TRIP = TripRequest(origin=SEC, destination=WIDENER, leave_at="08:00", route=None)
+PLANNED = Trip(origin=SEC, destination=WIDENER, leave_at="08:00")
 NOTICE = Notice(
     text="Lane closure …",
     report="2025 Week of June 9",
@@ -27,23 +30,27 @@ NOTICE = Notice(
 # Makes a one-leg route with the given usual and latest minutes for the facts tests below.
 def route(name, typical_minutes, latest_minutes, departures=()):
     leg = Leg(label=f"{name} leg", med=typical_minutes, p90=latest_minutes)
-    return score(name=name, bus=None, times=list(departures), legs=[leg])
+    return score(name=name, path=[], bus=None, times=list(departures), legs=[leg])
+
+
+# A planned leg of the SEC -> Widener trip leaving at 8:00, with the given routes and bus problems.
+def planned(routes, unavailable=(), finished=()):
+    return PlannedLeg(PLANNED, list(routes), list(unavailable), list(finished), False, 480)
+
+
+# The facts for a one-leg trip, with only the routes and bus problems changing between tests.
+def facts_for(*legs, notices=(), problems=None):
+    return build_reply_facts(conversation="", message="SEC to Widener at 8am", trip_request=TRIP, leave_day="tomorrow",
+                             legs=list(legs), notices=list(notices), problems=problems or {})
 
 
 def test_reply_facts_include_computed_clock_times_and_notices():
-    bus_route = route("Bus 66", 16, 23, departures=[484, 494])
-    reply_facts = build_reply_facts(
-        conversation="",
-        message="SEC to Widener at 8am",
-        trip_request=TRIP,
-        leave_minutes=480,
-        routes=[bus_route],
-        notices=[NOTICE],
-    )
-
-    assert reply_facts["leave_at"] == "8:00 AM"
-    assert reply_facts["trip"] == "Science and Engineering Complex to Widener Library"
-    assert reply_facts["routes"] == [{
+    reply_facts = facts_for(planned([route("Bus 66", 16, 23, departures=[484, 494])], finished=["Bus 86"]),
+                            notices=[NOTICE])
+    assert reply_facts["leave_day"] == "tomorrow"
+    leg = reply_facts["trips"][0]
+    assert (leg["trip"], leg["leave_at"]) == ("Harvard Science and Engineering Complex to Widener Library", "8:00 AM")
+    assert leg["routes"] == [{
         "name": "Bus 66",
         "usual_min": 16,
         "latest_min": 23,
@@ -52,28 +59,41 @@ def test_reply_facts_include_computed_clock_times_and_notices():
         "arrive_latest": "8:23 AM",
         "next_bus": "8:04 AM",
         "steps": ["Bus 66 leg"],
+        "role": "recommended",
     }]
     assert reply_facts["construction_passages"] == [NOTICE.model_dump()]
-    assert reply_facts["no_more_buses"] == ["Bus 86"]
+    assert leg["no_more_buses"] == ["Bus 86"]
     json.dumps(reply_facts)  # The Vertex request must accept these facts as ordinary JSON.
 
 
-def test_faster_alternative_only_when_the_fastest_is_not_first():
+def test_unavailable_buses_are_named_and_not_called_finished_for_the_night():
+    timetable_bus = score(name="Bus 66", path=[], bus=[[1, 2]], times=[484],
+                          legs=[Leg(label="Bus 66 leg", med=8, p90=8)], predicted=False)
+    leg = facts_for(planned([route("Walk", 31, 33), timetable_bus], unavailable=["Bus 86"]))["trips"][0]
+    assert leg["unavailable"] == ["Bus 86"]
+    assert "no_more_buses" not in leg
+    assert leg["routes"][1]["reliability"] == "timetable only"
+
+
+def test_roles_mark_the_recommended_and_the_faster_but_riskier_route():
     steady_walk = route("Walk", 20, 21)
     quicker_bus = route("Bus 66", 15, 25)
     slower_walk = route("Walk", 31, 33)
+    walk_first = facts_for(planned([steady_walk, quicker_bus]))["trips"][0]["routes"]
+    assert [route.get("role") for route in walk_first] == ["recommended", "usually faster but riskier"]
+    # The quickest route is already first: no route is called faster
+    bus_first = facts_for(planned([quicker_bus, slower_walk]))["trips"][0]["routes"]
+    assert [route.get("role") for route in bus_first] == ["recommended", None]
 
-    walk_recommended = build_reply_facts(
-        conversation="", message="", trip_request=TRIP, leave_minutes=480,
-        routes=[steady_walk, quicker_bus], notices=[],
-    )
-    bus_recommended = build_reply_facts(
-        conversation="", message="", trip_request=TRIP, leave_minutes=480,
-        routes=[quicker_bus, slower_walk], notices=[],
-    )
 
-    assert walk_recommended["faster_alternative"] == "Bus 66"
-    assert "faster_alternative" not in bus_recommended
+# A trip with a stop has one entry per leg, each with its own start time; problems sit at the top level.
+def test_each_leg_has_its_own_facts_and_problems_stay_on_top():
+    second = PlannedLeg(Trip(origin=WIDENER, destination=SEC, leave_at="08:17"), [], [], [], True, 497)
+    reply_facts = facts_for(planned([route("Bus 66", 17, 24)]), second, problems={"missing": ["start"]})
+    assert [(leg["trip"], leg["leave_at"]) for leg in reply_facts["trips"]] == [
+        (f"{SEC} to {WIDENER}", "8:00 AM"), (f"{WIDENER} to {SEC}", "8:17 AM")]
+    assert reply_facts["trips"][1]["no_bus_nearby"] is True
+    assert reply_facts["missing"] == ["start"]
 
 
 @pytest.mark.parametrize("minutes, expected", [

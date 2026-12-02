@@ -5,18 +5,11 @@ import os
 import threading
 import time
 from collections import deque
-from datetime import datetime
 
-from .reliability import BOSTON
+from .reliability import today
 
 PER_MINUTE = int(os.environ.get("CHAT_LIMIT_PER_MINUTE", "20"))
 PER_DAY = int(os.environ.get("CHAT_LIMIT_PER_DAY", "500"))
-
-
-# Gives today's date in Boston, so the daily count starts again at midnight there.
-# Called by ChatLimit.allow(); the tests replace it with a fake day.
-def today():
-    return datetime.now(BOSTON).date()
 
 
 # Remembers when recent chats arrived and how many came in today (Boston time).

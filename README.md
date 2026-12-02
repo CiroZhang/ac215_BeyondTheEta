@@ -4,8 +4,9 @@ A reliability-aware campus travel assistant for Harvard (Cambridge and Allston).
 time; we measure how far MBTA buses actually stray from their schedules and show a typical and a bad-case
 time for each option, so students can pick the trip least likely to make them late.
 
-We don't build a trip planner. The app compares fixed options for preset trips (the Science and Engineering
-Complex ↔ Widener Library by bus 66, bus 86 or on foot); later milestones plug into existing planners. Our value
+We don't build a trip planner. The app compares the direct bus options and walking for trips between 84 places
+along MBTA routes 1, 66, 70 and 86 (Harvard, Allston, Brighton, Brookline, Longwood, Roxbury, Back Bay, Central
+Square, MIT, Watertown, Waltham); later milestones plug into existing planners. Our value
 is the data: a year of MBTA scheduled vs. actual bus times and Cambridge construction reports.
 
 **Live app:** https://frontend-229039346162.us-east4.run.app/app
@@ -117,7 +118,7 @@ Submitted on branch `milestone3`.
                                ▼
    api  (FastAPI on :8000, POST /chat)  ── also calls the MBTA V3 schedules API and Gemini (Vertex AI)
                                ▲
-                               │ nginx forwards /chat and /health to api:8000
+                               │ nginx forwards /chat, /warm and /health to api:8000
    frontend  (nginx on container port 80, reached at localhost:8080)
                                ▲
                                │ the browser loads /app and sends messages to /chat
@@ -129,7 +130,7 @@ Submitted on branch `milestone3`.
   fails, `api` starts anyway and replies without construction notices.
 - **How containers talk:** Compose puts every service on one network, and they call each other by service
   name (for example, `api` calls `http://model:8001/predict` and `http://rag:8001/search`).
-- **How the page calls the API:** nginx serves `/app` (and `/`) and forwards `/chat` and `/health`
+- **How the page calls the API:** nginx serves `/app` (and `/`) and forwards `/chat`, `/warm` and `/health`
   to the API. The browser calls relative `/chat`, so requests and replies use the same website address.
   `src/frontend/default.conf.template` defines the routes. The frontend settings default to `PORT=80`
   and `API_UPSTREAM=http://api:8000`. On Cloud Run, each container is its own
@@ -190,6 +191,11 @@ service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
+**Before the first run (one time).** Two steps, both needing access to our Google Cloud project `beyond-the-eta`:
+log in for Gemini ([Setup → Credentials](#setup)), and download a model folder (below). Everything else
+starts with `docker compose up --build`. They can't be avoided: Gemini runs and is billed in our project, so it
+needs a Google identity instead of a key in the repo, and the model folder (about 360 MB) is too large for git.
+
 From the repo root, first get a live model folder: the four forests (about 90 MB each), their `live_forest.json`, and
 the stop details and ride times built from the same data (`stop_lookup.json`, `ride_times.json`), none of which are in
 git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
@@ -201,8 +207,10 @@ Without them the `model` container stops at startup, so the `api` never starts. 
 ```bash
 docker compose up --build
 ```
-Then open http://localhost:8080/app and ask about a trip, for example "How do I get from SEC to Widener at
-8:30?". The api's interactive docs are at http://localhost:8000/docs.
+Then open http://localhost:8080/app and ask about a trip, for example "How do I get from the SEC to Widener at
+8:30?", "Longwood to Central Square at 9am" (two buses with a change) or "MIT to Widener to the SEC" (a trip with a
+stop). The app covers 84 places along MBTA buses 1, 66, 70 and 86 ([`src/api/README.md`](src/api/README.md)).
+The api's interactive docs are at http://localhost:8000/docs.
 
 What happens, in order:
 
@@ -278,7 +286,7 @@ A service only needs the address of what it calls, so they are deployed in this 
 | `model` | https://model-229039346162.us-east4.run.app | MBTA (only for a bus due within 30 min), Open-Meteo weather | port 8001; 2 GiB memory for the live forests |
 | `rag` | https://rag-229039346162.us-east4.run.app | nothing | port 8001; search index built into the image |
 | `api` | https://api-229039346162.us-east4.run.app | model, MBTA, Gemini (Vertex AI), rag | port 8000, `GOOGLE_CLOUD_PROJECT`, `MODEL_URL`, `RAG_URL` |
-| `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat` and `/health`) | `API_UPSTREAM` |
+| `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat`, `/warm` and `/health`) | `API_UPSTREAM` |
 
 rag's image builds the search index (download + ingest) at build time, so the service starts ready; if rag
 can't be reached, the chat replies without construction notices. The api runs as the project's default
@@ -345,8 +353,8 @@ needs rebuilding when the service's code changes.
   `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
 
 The api needs no change: it reads the same fields (`predicted`, `range`) from the same address, and gets the new
-ranges at once. It does not get live data yet, though: live data is used only for a bus due today within 30 minutes,
-and the api asks about next Monday's schedule (`monday()` in `src/api/src/beyond_eta_api/reliability.py`).
+ranges at once. Live data is used only for a bus due today within 30 minutes; the api asks about today's schedule
+(`service_day()` in `src/api/src/beyond_eta_api/reliability.py`), so a trip leaving soon gets it.
 
 ### Use the API directly
 ```bash
@@ -647,8 +655,10 @@ Deployed as its own Cloud Run service with the index built into the image ([`src
 A single page, `src/frontend/index.html`, served by nginx, talks to the FastAPI backend:
 
 1. The page sends the chat message to `POST /chat`.
-2. Gemini reads the message into structured fields: origin, destination, leave time, route.
-3. The api builds each option: the next scheduled buses from the MBTA V3 API, the predicted arrival and its
+2. Gemini reads the message into structured fields: origin, destination (names from our list of 84 places),
+   leave time, route.
+3. The api finds the buses that connect the two places (stops within walking distance; `src/api/README.md`) and
+   builds each option: the next scheduled buses from the MBTA V3 API, the predicted arrival and its
    range from the model, walking legs, and construction notices from RAG.
 4. The api combines the legs into a usual and a latest trip time, rates reliability High / Medium / Low, and
    ranks the options.
@@ -662,11 +672,12 @@ The page shows the reply, the ranked options and a map.
 - **Rating existing predictions.** The app shows only our own predictions. Next: log the MBTA's live
   predictions and score them against actual arrivals, the project's core goal.
 - **Model.** The live model is deployed (since Nov 12; [Deploying the live model](#deploying-the-live-model)).
-  It uses live data only for a bus due today within 30 minutes, and the api asks about next Monday's schedule, so the app
-  gets the new ranges but not live data until the api uses today's date. Next: log the day's arrivals to add the
+  It uses live data only for a bus due today within 30 minutes; the api asks about today's schedule, so trips
+  leaving soon get it. Next: log the day's arrivals to add the
   previous-bus and route features, and serve the pipeline's newest models instead of hand-copied weights.
 - **RAG.** No date filtering, and streets aren't mapped to bus routes yet.
-- **Scope.** Four routes and preset trips; real trip options will come from existing planners.
+- **Scope.** Four routes, 84 places along them, direct buses only (no transfers); real trip options will come
+  from existing planners.
 - **Data freezing.** The manifest detects a changed source, but doesn't keep the old files.
 
 ## Milestone 2 (archive)

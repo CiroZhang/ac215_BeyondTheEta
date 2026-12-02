@@ -23,7 +23,17 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
+    "playwright>=1.65.2",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
 ]
 
+
+# Lint settings for `uv run ruff check` (run in CI): the default checks plus import order, bugbear and pyupgrade.
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]  # long lines are fine: Gemini's instructions are one string each, and some comments run long

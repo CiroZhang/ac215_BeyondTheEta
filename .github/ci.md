@@ -24,7 +24,7 @@ All tests run offline: outside services are replaced by fakes, so CI needs no Go
 
 | Service | Package | Tests | Fakes |
 | --- | --- | --- | --- |
-| api | `beyond_eta_api` | 63 | Gemini, MBTA, the model and rag (`tests/conftest.py`) |
+| api | `beyond_eta_api` | 148 | Gemini, MBTA, the model, rag and the walking router (`tests/conftest.py`); 16 of them drive the page in Chrome, with the weather and MBTA alerts faked too |
 | data | `beyond_eta_data` | 32 | the MBTA download, using small sample CSVs |
 | model-deploy | `beyond_eta_model` | 37 | MBTA live data and weather (including failures and the pause after repeated failures); a stand-in model folder (`tests/fixtures/model/` + small forests) when a real one (~360 MB, in Cloud Storage) isn't in `weights/` |
 | model-training | `src` (the pipeline's scripts) | 6 | a small made-up snapshot, for the gate, calibration, grading, lookups and a full `train_live.py` run |
