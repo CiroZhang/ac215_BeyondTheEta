@@ -48,7 +48,7 @@ All tests run offline: outside services are replaced by fakes, so CI needs no Go
 | data | `beyond_eta_data` | 32 | the MBTA download, using small sample CSVs |
 | model-deploy | `beyond_eta_model` | 37 | MBTA live data and weather (including failures and the pause after repeated failures); a stand-in model folder (`tests/fixtures/model/` + small forests) when a real one (~360 MB, in Cloud Storage) isn't in `weights/` |
 | model-training | `src` (the pipeline's scripts) | 10 | a small made-up snapshot, for the gate, calibration, grading, the alert rules, lookups, the weekday encoding and a full `train_live.py` run |
-| rag | `beyond_eta_rag` | 18 | the city website; a small offline embedding in place of Chroma's ~80 MB model; PDFs generated in the test |
+| rag | `beyond_eta_rag` | 22 | the city website; a small offline embedding in place of Chroma's ~80 MB model; PDFs generated in the test |
 
 Tools: [pytest](https://docs.pytest.org/) and [pytest-cov](https://pytest-cov.readthedocs.io/) (dev dependencies in
 each service's `pyproject.toml`), [ruff](https://docs.astral.sh/ruff/), [ESLint](https://eslint.org/).
