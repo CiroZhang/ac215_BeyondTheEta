@@ -1,4 +1,5 @@
-# Lint, test (with coverage) and build every service on each push and pull request.
+# Lint everything, then test (with coverage) and build each service whose files changed, on each push and pull request.
+# Which services: .github/changed_services.py (a change in src/<service>/ tests and builds only that service).
 name: CI
 
 on:
@@ -17,6 +18,29 @@ defaults:
     shell: bash  # with pipefail, so a failing command in a pipe fails the step
 
 jobs:
+  # Works out which services this push or pull request touched, for the test and build matrices below.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      test: ${{ steps.pick.outputs.test }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the history, to compare with the base
+      - name: Services changed
+        id: pick
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 .github/changed_services.py --all >> "$GITHUB_OUTPUT"  # new branch or unknown base: everything
+          else
+            git diff --name-only "$BASE" "$GITHUB_SHA" | python3 .github/changed_services.py >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -37,24 +61,19 @@ jobs:
           npm run lint
       - name: docker-compose.yml is valid
         run: docker compose config --quiet
+      - name: Which services CI runs (tests for changed_services.py)
+        run: uvx pytest@9.1.1 -q .github
 
   test:
     name: Test (${{ matrix.service }})
+    needs: changes
+    if: needs.changes.outputs.test != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - service: api
-            package: beyond_eta_api
-          - service: data
-            package: beyond_eta_data
-          - service: model-deploy  # builds a small stand-in model folder (tests/conftest.py)
-            package: beyond_eta_model
-          - service: model-training  # the pipeline's scripts: gate, calibration, grading, lookups, a full train_live run
-            package: src
-          - service: rag  # offline stand-in embedding and tiny generated PDFs (tests/conftest.py)
-            package: beyond_eta_rag
+        # each entry: {service, package}; all of them are api, data, model-deploy, model-training (package src) and rag
+        include: ${{ fromJSON(needs.changes.outputs.test) }}
     defaults:
       run:
         working-directory: src/${{ matrix.service }}
@@ -91,11 +110,13 @@ jobs:
 
   build:
     name: Build (${{ matrix.service }})
+    needs: changes
+    if: needs.changes.outputs.build != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        service: [data, model-training, model-deploy, rag, api, frontend]
+        service: ${{ fromJSON(needs.changes.outputs.build) }}
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3

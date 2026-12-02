@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from evaluate_live import match, read_logs, summarize
+from evaluate_live import alerts, match, read_logs, summarize
 from train_live import conformal_shift, gate
 
 
@@ -151,3 +151,25 @@ def test_weekday_is_the_text_the_service_sends(tmp_path):
     assert set(loaded["day_of_week"]) <= {"0", "1", "2", "3", "4", "5", "6"}
     serving = pd.Series(pd.to_datetime(["2026-03-02 08:00"])).dt.dayofweek.astype(str)  # as predict.features() does
     assert serving[0] in set(loaded["day_of_week"])
+
+
+def graded(predictions, cover, mae, mean_error=0.0):
+    return {"predictions": predictions, "buses": predictions, "mae_min": mae, "cover_%": cover, "width_min": 8.0,
+            "mean_error_min": mean_error}
+
+
+# The live model behaves as it promised on its test days: no alert.
+def test_no_alert_when_the_live_model_keeps_its_promise():
+    report = {"promised_on_test_days": {"15": {"mae_min": 2.8}, "none": {"mae_min": 4.0}},
+              "by_forest": {"15": graded(500, 78.0, 3.1), "none": graded(900, 79.5, 4.2)}, "overall": graded(1400, 79, 3.8, -0.4)}
+    assert alerts(report) == []
+
+
+# Coverage far under 80%, MAE well above what was promised, and predictions leaning early: each raises its alert.
+# (The weekday bug of Nov 28 would have shown as all three.) Too few graded stops are not judged.
+def test_alerts_when_predictions_get_worse():
+    report = {"promised_on_test_days": {"15": {"mae_min": 2.8}, "none": {"mae_min": 4.0}},
+              "by_forest": {"15": graded(500, 61.0, 4.6), "none": graded(900, 79.0, 4.1), "5": graded(20, 10.0, 9.0)},
+              "overall": graded(1420, 70.0, 4.3, -3.4)}
+    found = {(a["forest"], a["rule"]) for a in alerts(report)}
+    assert found == {("15", "coverage"), ("15", "mae"), ("all", "bias")}

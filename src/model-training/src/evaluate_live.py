@@ -76,6 +76,34 @@ def summarize(g: pd.DataFrame) -> dict:
 #   the live model promised, and writes the report.
 # In the project: What the pipeline's evaluate_live step runs each month, alongside training. live_eval.json shows
 #   whether the served model does as well on real buses as it did on its test days.
+# When the live model is getting worse on real buses: the rules alerts() checks, on forests with enough graded stops.
+MIN_GRADED = 200       # fewer graded stops than this: too few to judge
+MIN_COVER = 70.0       # % of real buses inside the 80% range (it promised about 80)
+MAE_SLACK_MIN = 1.0    # minutes the MAE may exceed what the model scored on its test days
+MAX_BIAS_MIN = 2.0     # minutes the mean error may lean early or late
+
+
+# What it does: Compares the graded predictions with the alert rules above: per forest, coverage under 70% or MAE more
+#   than 1 min worse than promised on its test days; overall, predictions leaning more than 2 min early or late.
+# In the project: main() adds the result to live_eval.json and logs each alert as an ERROR line ("live_model_alert"),
+#   which a Cloud Monitoring log-based alert emails on; an empty list means the live model behaves as promised.
+def alerts(report: dict) -> list[dict]:
+    found = []
+    promised = report.get("promised_on_test_days", {})
+    for forest, s in report.get("by_forest", {}).items():
+        if s["predictions"] < MIN_GRADED:
+            continue
+        if s["cover_%"] < MIN_COVER:
+            found.append({"forest": forest, "rule": "coverage", "value": s["cover_%"], "limit": MIN_COVER})
+        mae_limit = (promised.get(forest) or {}).get("mae_min")
+        if mae_limit is not None and s["mae_min"] > mae_limit + MAE_SLACK_MIN:
+            found.append({"forest": forest, "rule": "mae", "value": s["mae_min"], "limit": round(mae_limit + MAE_SLACK_MIN, 3)})
+    overall = report.get("overall")
+    if overall and overall["predictions"] >= MIN_GRADED and abs(overall["mean_error_min"]) > MAX_BIAS_MIN:
+        found.append({"forest": "all", "rule": "bias", "value": overall["mean_error_min"], "limit": MAX_BIAS_MIN})
+    return found
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "../../data"))
@@ -104,6 +132,10 @@ def main() -> None:
         test = json.loads(metrics_path.read_text()).get("test", {})
         report["promised_on_test_days"] = {k: {m: v.get(m) for m in ("mae_min", "cover_%", "width_min")}
                                            for k, v in test.items()}
+
+    report["alerts"] = alerts(report)
+    for a in report["alerts"]:  # one line per alert, for the Cloud Logging alert policy
+        print(json.dumps({"severity": "ERROR", "event": "live_model_alert", **a}, default=float))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
