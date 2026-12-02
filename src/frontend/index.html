@@ -19,13 +19,20 @@
   .High { --c: var(--ok); } .Medium { --c: var(--maybe); } .Low { --c: var(--late); }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--soft); color: var(--fg); font: 15px/1.5 "Product Sans", "Google Sans", "Outfit", system-ui, sans-serif; }
-  main { max-width: 600px; margin: 0 auto; padding: 0 16px 112px; }
-  @media (min-width: 900px) { main { max-width: 720px; } }
+  /* The page: the chat, and next to it on wide screens a sidebar with the weather, MBTA alerts and your trips. On phones
+     the sidebar shows under the start screen and hides while you chat. */
+  .layout { max-width: 640px; margin: 0 auto; }
+  main { padding: 0 16px 112px; }
+  #work { padding: 0 16px 120px; }
+  #side { display: grid; gap: 14px; align-content: start; }
+  #workEmpty, .view-routes { display: none; }
+  body:not(.chatting) main { padding-bottom: 20px; }
+  @media (max-width: 1099px) { body.chatting #side { display: none; } }
   h1 { font-size: 18px; font-weight: 600; margin: 0; }
   h2 { font-size: 26px; font-weight: 600; line-height: 1.2; margin: 36px 0 8px; }
   .num { font-variant-numeric: tabular-nums; }
   /* The header stays at the top while you scroll, over a blurred page. */
-  .top { position: sticky; top: 0; z-index: 1050; display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: 12px 16px;
+  .top { position: sticky; top: 0; z-index: 1050; display: flex; align-items: center; gap: 8px; padding: 12px max(16px, calc(50% - 304px));
          background: color-mix(in srgb, var(--soft) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .top h1 { flex: 1; white-space: nowrap; }
   .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--crimson); }
@@ -64,6 +71,32 @@
   .chip::after { content: "\2192"; color: var(--muted); }
   .chip:active, .shortcut:active { transform: scale(0.99); }
   .shortcut .when { font-size: 12px; color: var(--muted); }
+  #side .shortcut { margin-top: 6px; padding: 9px 11px; border-radius: 12px; font-size: 13.5px; }
+  /* Sidebar cards */
+  .side-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .side-title .count { padding: 0 7px; border-radius: 999px; background: var(--late); color: #fff; font-size: 11px; letter-spacing: 0; }
+  .wx-now { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+  .wx-icon { font-size: 44px; line-height: 1; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.12)); }
+  .wx-temp { font-size: 34px; font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .wx-hours { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; font-size: 11.5px; }
+  .wx-hours div { display: grid; gap: 2px; padding: 4px 0; border-radius: 10px; }
+  .wx-hours .e { font-size: 18px; line-height: 1.2; }
+  .wx-hours .t { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .wx-hours .p { color: #2b7bd6; font-size: 10.5px; min-height: 13px; }
+  .wx-hours .trip-hour { background: color-mix(in srgb, var(--crimson) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--crimson) 35%, transparent); }
+  .wx-trip { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 13px; }
+  .wx-trip b { font-weight: 600; }
+  .wx-fact { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .wx-warn { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #2b7bd6 12%, transparent); color: var(--fg); font-size: 12.5px; }
+  .wx-chip { flex: none; margin-left: auto; padding: 2px 10px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .alert { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+  .alert:first-of-type { border-top: 0; padding-top: 0; }
+  .alert .kind { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .alert .kind .rds { margin-right: 2px; }
+  .alert .kind .rd { min-width: 20px; height: 20px; font-size: 10.5px; }
+  .alert p { margin: 4px 0 0; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+  .alert p.open { -webkit-line-clamp: unset; }
+  .all-clear { margin-top: 10px; color: var(--ok); font-weight: 500; font-size: 13.5px; }
   .shortcut .star { color: #d4a300; }
   .mine-grid { display: grid; grid-template-columns: 1fr; gap: 0 10px; }
   @media (min-width: 640px) { .mine-grid { grid-template-columns: 1fr 1fr; } }
@@ -81,7 +114,7 @@
   /* z-index keeps the typing bar above the map, whose layers sit at 400 to 1000. 16px text stops phones zooming in on the box. */
   #ask { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100; padding: 16px 16px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--soft) 65%, transparent); }
   #ask div { display: flex; gap: 6px; max-width: 568px; margin: 0 auto; padding: 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1); }
-  @media (min-width: 900px) { #ask div { max-width: 688px; } }
+  @media (min-width: 1100px) { #ask div { max-width: 700px; margin-left: max(0px, calc(50% - 534px)); } }
   #ask div:focus-within { border-color: var(--crimson); }
   #msg { flex: 1; min-width: 0; padding: 8px 12px; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: 16px; }
   #send { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--crimson); color: #fff; cursor: pointer; }
@@ -137,6 +170,9 @@
   .tl-axis span.dl { color: var(--crimson); font-weight: 600; top: 14px; }
   .tl-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 14px 0 0 10px; font-size: 12px; color: var(--muted); }
   .tl-legend i { position: static; display: inline-block; vertical-align: middle; margin: 0 6px 0 0; box-shadow: none; animation: none; }
+  /* The assistant's line about each route, under its bar, worked out on the page from the route's numbers. */
+  .say { display: flex; align-items: flex-start; gap: 7px; margin-top: 7px; font-size: 13px; color: var(--fg); }
+  .say::before { content: ""; flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 6px; background: var(--crimson) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='M12 9v3l2 1.5'/%3E%3C/svg%3E") center / 13px no-repeat; }
   .verdict { display: inline-block; margin-top: 6px; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .verdict.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
   .verdict.maybe { background: color-mix(in srgb, var(--maybe) 14%, transparent); color: var(--maybe); }
@@ -169,33 +205,76 @@
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .fade { animation: fade 0.35s ease-out; }
   @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .fade, .thinking span, .tl-bar, .skeleton i { animation: none; } }
+  /* Wide screens: the chat in a column on the left (its typing box at the bottom), and on the right a workspace with
+     the latest answer's routes, then the weather, alerts and your trips. Each column scrolls on its own. */
+  @media (min-width: 1100px) {
+    body { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+    .top { position: static; flex: none; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+    .layout { flex: 1; min-height: 0; max-width: none; margin: 0; display: grid; grid-template-columns: 460px minmax(0, 1fr); }
+    main, body:not(.chatting) main { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 0 20px; border-right: 1px solid var(--line); background: var(--card); }
+    #chat:not(.hidden) { display: flex; flex-direction: column; flex: 1; }
+    #thread { flex: 1; }
+    #ask { position: sticky; bottom: 0; margin-top: auto; padding: 12px 0 16px; background: linear-gradient(to top, var(--card) 70%, transparent); }
+    #ask div { max-width: none; margin: 0; background: var(--soft); box-shadow: none; }
+    .msg { max-width: 92%; }
+    .bot { background: var(--soft); }
+    #work { overflow-y: auto; padding: 22px 28px 40px; }
+    #resultsArea .results { margin: 0 0 18px; }
+    #workEmpty { display: block; margin-bottom: 18px; padding: 28px; border: 2px dashed var(--line); border-radius: 18px; text-align: center; color: var(--muted); }
+    #workEmpty b { display: block; color: var(--fg); font-size: 17px; margin-bottom: 4px; }
+    body.has-results #workEmpty { display: none; }
+    #side { grid-template-columns: 1fr 1fr; }
+    #side #wxCard { grid-row: span 2; }
+    .view-routes { display: inline-block; margin: -6px 0 10px; }
+  }
+  /* Small motions that make the page feel alive. All of them stop if the system asks for less motion. */
+  .logo svg path { transform-origin: 12px 12px; }
+  body.busy .logo svg path { animation: spin 1.1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .msg.user.fade { animation: in-right 0.32s cubic-bezier(.2, .8, .2, 1); }
+  .msg.bot.fade { animation: in-left 0.32s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes in-right { from { opacity: 0; transform: translateX(14px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes in-left { from { opacity: 0; transform: translateX(-14px) scale(0.98); } to { opacity: 1; transform: none; } }
+  .tl-row { animation: rise 0.45s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+  .tl-row:hover { transform: translateY(-1px); box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.18); }
+  .tl-row.selected:hover { box-shadow: inset 3px 0 0 var(--crimson), 0 4px 14px -6px rgba(0, 0, 0, 0.18); }
+  .tl-row { transition: background 0.15s, transform 0.15s, box-shadow 0.15s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .btn, .chip, .shortcut, .follow button, #send { transition: transform 0.12s, background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+  .btn:active, .follow button:active, #send:active { transform: scale(0.94); }
+  .follow button { animation: rise 0.4s cubic-bezier(.2, .8, .2, 1) both; }
+  .follow button:nth-child(2) { animation-delay: 70ms; } .follow button:nth-child(3) { animation-delay: 140ms; }
+  .badge.rec { background: linear-gradient(100deg, var(--crimson) 40%, color-mix(in srgb, var(--crimson) 55%, #fff) 50%, var(--crimson) 60%) 0 0 / 300% 100%; animation: shine 3.2s ease-in-out infinite; }
+  @keyframes shine { 0%, 60% { background-position: 100% 0; } 100% { background-position: -50% 0; } }
+  .wx-icon { animation: float 4s ease-in-out infinite; display: inline-block; }
+  @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+  .verdict, .count, .wx-chip { animation: pop 0.35s cubic-bezier(.3, 1.6, .5, 1) both; }
+  @keyframes pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+  .tl-dl { animation: drop 0.4s ease-out both; }
+  @keyframes drop { from { opacity: 0; transform: scaleY(0); } to { opacity: 1; transform: none; } }
+  #send.ready:not(:disabled) { box-shadow: 0 0 0 4px color-mix(in srgb, var(--crimson) 20%, transparent); transform: scale(1.05); }
+  .card { transition: box-shadow 0.2s, transform 0.2s; }
+  #side .card:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05), 0 14px 30px -14px rgba(0, 0, 0, 0.2); }
+  .alert { animation: rise 0.4s ease-out both; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
+<div class="top">
+  <span class="logo"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span>
+  <h1>Beyond the ETA</h1>
+  <button class="btn" id="showPlaces">Places</button>
+  <button class="btn" id="newChat">New chat</button>
+</div>
+<div class="layout">
 <main>
   <section id="chat">
-    <div class="top">
-      <span class="logo"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span>
-      <h1>Beyond the ETA</h1>
-      <button class="btn" id="showPlaces">Places</button>
-      <button class="btn" id="newChat">New chat</button>
-    </div>
     <div id="examples">
-      <div class="intro">
-        <div class="eyebrow">MBTA bus reliability</div>
-        <h2>Know when you'll <em>actually</em> get there.</h2>
-        <div class="muted">Ask about a trip to see when each bus usually arrives and how late it can run, from past MBTA arrivals and, for buses due soon, where the bus is right now.</div>
-        <div class="strip">
-          <span class="rd">1</span><span class="rd">66</span><span class="rd">70</span><span class="rd">86</span>
-          <span><b id="stripPlaces"></b> places on four MBTA bus routes</span>
-        </div>
-        <div class="muted small" style="margin-top: 6px">Around Harvard, Allston, Brighton, Brookline, Longwood, Back Bay, Central Square, MIT, Roxbury, Watertown and Waltham.</div>
-      </div>
-      <div id="mine" class="hidden">
-        <div class="label">Your trips</div>
-        <div class="mine-grid" id="mineList"></div>
-      </div>
+      <h2>How reliable is your bus trip?</h2>
+      <div class="muted">Ask about a trip to see when each bus usually arrives and how late it can run, based on past MBTA arrivals.</div>
+      <div class="muted small" style="margin-top: 8px">Covers MBTA buses 1, 66, 70 and 86 around Harvard, Allston, Brighton, Brookline, Longwood, Back Bay, Central Square, MIT, Roxbury, Watertown and Waltham.</div>
       <div class="label">Try asking</div>
       <button class="chip">How do I get from the SEC to Widener Library?</button>
       <button class="chip">Harvard Square to MIT at 5pm</button>
@@ -207,6 +286,7 @@
       <div class="results card fade">
         <div class="res-head">
           <div class="small trip"></div>
+          <span class="wx-chip hidden"></span>
           <div class="actions">
             <button class="btn ghost save" title="Save this trip" aria-label="Save this trip">&#9734;</button>
             <button class="btn ghost share" title="Copy a link to this trip" aria-label="Share this trip">Share</button>
@@ -294,6 +374,33 @@
     </div>
   </section>
 </main>
+
+<!-- The workspace: on wide screens the latest answer's routes show here, next to the chat; then the side cards. -->
+<div id="work">
+<div id="workEmpty"><b>Your routes will show up here</b>Ask about a trip on the left, or tap one of the examples.</div>
+<div id="resultsArea"></div>
+<!-- Live from the browser, not from our api: the Open-Meteo forecast and MBTA service alerts, plus your saved trips. -->
+<aside id="side" aria-label="Weather, service alerts and your trips">
+  <div class="card" id="wxCard">
+    <div class="side-title"><span>Weather · Cambridge</span><span class="muted" id="wxUpdated" style="text-transform: none; letter-spacing: 0; font-weight: 400"></span></div>
+    <div class="wx-now"><span class="wx-icon" id="wxIcon" aria-hidden="true">&#127777;&#65039;</span>
+      <div><div class="wx-temp" id="wxTemp">0°F</div><div class="muted small" id="wxText">Loading the forecast…</div></div></div>
+    <div class="wx-hours" id="wxHours"></div>
+    <div class="wx-trip hidden" id="wxTrip"></div>
+    <div id="wxWarn"></div>
+    <div class="wx-fact">Weather isn't a model input: in our tests it made predictions worse, since a bus's live delay already reflects it.</div>
+  </div>
+  <div class="card" id="alertCard">
+    <div class="side-title"><span>Service alerts · 1, 66, 70, 86</span><span class="count hidden" id="alertCount"></span></div>
+    <div id="alerts" class="small muted" style="margin-top: 10px">Checking the MBTA…</div>
+  </div>
+  <div class="card hidden" id="mine">
+    <div class="side-title"><span>Your trips</span></div>
+    <div id="mineList"></div>
+  </div>
+</aside>
+</div>
+</div>
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -306,7 +413,8 @@
   const WALK = { color: dark ? "#a0a5ad" : "#5f6368", weight: 4, dashArray: "2 8" }, BUS = { color: "#a51c30", weight: 5 };
   const TILES = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${dark ? "Dark" : "Light"}_Gray_Base/MapServer/tile/{z}/{y}/{x}`;
   const $ = (id) => document.getElementById(id);
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;  // no typing, racing or smooth scrolling if the user turned motion off
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wide = () => matchMedia("(min-width: 1100px)").matches;  // routes go to the workspace on the right  // no typing, racing or smooth scrolling if the user turned motion off
 
   const fmt = (min) => {
     const h = Math.floor(min / 60) % 24, m = ((Math.round(min) % 60) + 60) % 60;
@@ -438,6 +546,7 @@
   // ready again, except on a touch screen, where that would open the keyboard over the answer.
   function setBusy(on) {
     $("send").disabled = on;
+    document.body.classList.toggle("busy", on);
     if (!on && matchMedia("(pointer: fine)").matches) $("msg").focus();
   }
 
@@ -654,7 +763,7 @@
     const rows = routes.map((r, i) => {
       const v = verdict(r, block);
       return `
-      <button class="tl-row ${r.level ?? ""}" data-name="${esc(r.name)}" title="Usually ${fmt(leave + r.med)}; 9 in 10 trips arrive by ${fmt(leave + r.p90)}">
+      <button class="tl-row ${r.level ?? ""}" style="--d: ${block.animated ? 0 : i * 90}ms" data-name="${esc(r.name)}" title="Usually ${fmt(leave + r.med)}; 9 in 10 trips arrive by ${fmt(leave + r.p90)}">
         <span class="tl-head">
           <span class="tl-name">${signs(r.name)}${esc(r.name)}${i === 0 ? '<span class="badge rec">Recommended</span>' : ""}</span>
           <span class="tl-range">${short(leave + r.med)} – ${short(leave + r.p90)}<span class="badge">${reliability(r)}</span></span>
@@ -665,6 +774,7 @@
           <i class="tl-end" style="left: ${pct(leave + r.p90)}"></i>
           ${deadline == null ? "" : `<i class="tl-dl" style="left: ${pct(deadline)}"></i>`}
         </span>
+        <span class="say">${esc(routeSay(r, i, block))}</span>
         ${v ? `<span class="verdict ${v.cls}">${v.text}</span>` : ""}
       </button>`;
     }).join("");
@@ -683,6 +793,28 @@
         <span><i class="tl-end"></i>Latest arrival (9 in 10 trips)</span>
       </div>`;
     block.querySelectorAll(".tl-row").forEach((row) => row.onclick = () => select(block, row.dataset.name));
+    block.animated = true;  // only the first drawing staggers the rows in; a redraw (e.g. a "be there by" time) doesn't
+  }
+
+  // The assistant's line about one route, from its numbers: the pick and why, how the others compare with it (faster or
+  // slower, steadier or less predictable), the bus to catch, or that times are the timetable's. Never names another
+  // route, so each row reads on its own.
+  function routeSay(r, i, block) {
+    const best = block.routes[0], leave = block.leave, spread = r.p90 - r.med;
+    const catchBus = r.departures.length ? `catch the ${fmt(toMinute(r.departures[0]))} bus` : "";
+    if (r.bus && !r.level) return `No prediction right now: these are the MBTA timetable's times, so they may be off${catchBus ? `. You'd ${catchBus}` : ""}.`;
+    if (i === 0) {
+      if (!r.bus) return `My pick: about ${r.med} min on foot, and walking doesn't run late. You're there by ${fmt(leave + r.p90)}.`;
+      return `My pick: ${catchBus || "take this bus"}, and even when it runs late you're there by ${fmt(leave + r.p90)}.`;
+    }
+    if (!r.bus) {
+      const d = r.med - best.med;
+      return `Steady: ${r.med} min whatever the buses do${d > 0 ? `, but usually ${d} min slower than my pick` : d < 0 ? `, and usually ${-d} min faster than my pick` : ""}.`;
+    }
+    const d = r.med - best.med;
+    const speed = d < 0 ? `Usually ${-d} min faster than my pick` : d > 0 ? `Usually ${d} min slower than my pick` : "About as quick as my pick";
+    const risk = spread > best.p90 - best.med + 2 ? `, but less predictable: up to ${spread} min over` : spread <= 3 ? ", and very steady" : "";
+    return `${speed}${risk}${catchBus ? `. You'd ${catchBus}` : ""}.`;
   }
 
   // Highlights one route in a block, names it under the timeline with a Details link, and redraws an open map.
@@ -765,7 +897,8 @@
   // Each block keeps its own routes, leave time, selected route, "be there by" time and map.
   function showTrip(plan, legNumber, legCount, message) {
     const block = $("results-template").content.firstElementChild.cloneNode(true);
-    $("thread").appendChild(block);
+    (wide() ? $("resultsArea") : $("thread")).appendChild(block);
+    document.body.classList.add("has-results");
     Object.assign(block, { routes: plan.routes, leave: toMinute(plan.trip.leave_at), deadline: null, message, trip: plan.trip,
       label: `${plan.trip.origin} → ${plan.trip.destination}` });
     const leg = legCount > 1 ? `Leg ${legNumber} of ${legCount}: ` : "";
@@ -780,6 +913,7 @@
     block.querySelector(".share").onclick = () => share(block);
     renderTimeline(block);
     select(block, plan.focus);
+    if (legNumber === 1) tripWeather(block);
   }
 
   // Asks the api, then shows the reply, its sources, one results block per leg and the follow-up questions. If New chat
@@ -788,6 +922,7 @@
     if (!text.trim() || pending) return;
     setBusy(true);
     $("examples").classList.add("hidden");
+    document.body.classList.add("chatting");
     document.querySelectorAll(".follow").forEach((f) => f.remove());
     bubble("user", text);
     const reply = thinking();
@@ -813,6 +948,16 @@
       chatHistory.push({ role: "user", text }, { role: "app", text: data.reply });
       if (data.notices.length) sources(data.notices);
       // One results block per leg; a reply without routes (small talk, a missing or unknown place) adds none.
+      // On wide screens they replace the previous answer's routes on the right, and the reply gets a button to bring
+      // its routes back later.
+      if (data.trips.length && wide()) {
+        clearResults();
+        const view = document.createElement("button");
+        view.className = "btn view-routes";
+        view.textContent = "View these routes →";
+        view.onclick = () => { clearResults(); data.trips.forEach((plan, i) => showTrip(plan, i + 1, data.trips.length, text)); };
+        reply.after(view);
+      }
       data.trips.forEach((plan, i) => showTrip(plan, i + 1, data.trips.length, text));
       if (data.trips.length) {
         remember(text, `${data.trips[0].trip.origin} → ${data.trips.at(-1).trip.destination}`);
@@ -827,6 +972,12 @@
     }
   }
 
+  // Removes the routes shown in the workspace (stopping their races and freeing their maps).
+  function clearResults() {
+    $("resultsArea").querySelectorAll(".results").forEach((block) => { stopRace(block); block.map?.remove(); });
+    $("resultsArea").innerHTML = "";
+  }
+
   // Starts over at any time: cancels a question still being answered, clears the conversation and its results, and
   // shows the start screen again (with any saved or recent trips).
   function newChat() {
@@ -836,8 +987,13 @@
     chatHistory = [];
     document.querySelectorAll(".results").forEach((block) => { stopRace(block); block.map?.remove(); });  // lets the browser free the maps
     $("thread").innerHTML = "";
+    clearResults();
+    document.body.classList.remove("has-results");
     renderMine();
     $("examples").classList.remove("hidden");
+    document.body.classList.remove("chatting");
+    $("wxTrip").classList.add("hidden");
+    renderWeather();
   }
 
   // Leaves the chat for another screen (a route's details, or the list of places); Back returns to the same place in the chat.
@@ -913,12 +1069,136 @@
     toast("Calendar event downloaded");
   }
 
+  // ---- Weather: the Open-Meteo forecast for Cambridge (free, no key), fetched by the browser every 15 minutes. ----
+  const WX_URL = "https://api.open-meteo.com/v1/forecast?latitude=42.37&longitude=-71.12&timezone=America%2FNew_York&forecast_days=3"
+    + "&temperature_unit=fahrenheit&wind_speed_unit=mph&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m"
+    + "&hourly=temperature_2m,weather_code,precipitation_probability,snowfall,is_day";
+  const HEAVY_SNOW_CM_H = 0.5;  // above this, buses ran about twice as late in 2025 (research/model/improvements.ipynb)
+  // WMO weather codes: description, day icon, night icon (if different).
+  const SKY = { 0: ["Clear", "☀️", "🌙"], 1: ["Mostly clear", "🌤️", "🌙"], 2: ["Partly cloudy", "⛅", "☁️"], 3: ["Overcast", "☁️"],
+    45: ["Fog", "🌫️"], 48: ["Freezing fog", "🌫️"], 51: ["Light drizzle", "🌦️"], 53: ["Drizzle", "🌦️"], 55: ["Heavy drizzle", "🌧️"],
+    56: ["Freezing drizzle", "🌧️"], 57: ["Freezing drizzle", "🌧️"], 61: ["Light rain", "🌦️"], 63: ["Rain", "🌧️"], 65: ["Heavy rain", "🌧️"],
+    66: ["Freezing rain", "🌧️"], 67: ["Freezing rain", "🌧️"], 71: ["Light snow", "🌨️"], 73: ["Snow", "🌨️"], 75: ["Heavy snow", "❄️"],
+    77: ["Snow grains", "🌨️"], 80: ["Light showers", "🌦️"], 81: ["Showers", "🌧️"], 82: ["Heavy showers", "⛈️"], 85: ["Snow showers", "🌨️"],
+    86: ["Heavy snow showers", "❄️"], 95: ["Thunderstorm", "⛈️"], 96: ["Thunderstorm with hail", "⛈️"], 99: ["Thunderstorm with hail", "⛈️"] };
+  const sky = (code, day = 1) => { const [text, icon, night] = SKY[code] ?? ["", "🌡️"]; return { text, icon: !day && night ? night : icon }; };
+  let weather = null;
+
+  // The forecast hour ("2026-12-01T08:00") for a minute of the day, `days` after today in Boston.
+  function hourKey(days, minute) {
+    const now = boston(), d = new Date(Date.UTC(+now.ymd.slice(0, 4), +now.ymd.slice(4, 6) - 1, +now.ymd.slice(6, 8) + days + Math.floor(minute / 1440)));
+    const m = ((minute % 1440) + 1440) % 1440;
+    return `${d.toISOString().slice(0, 10)}T${String(Math.floor(m / 60)).padStart(2, "0")}:00`;
+  }
+
+  // Counts a number up (or down) to its new value over half a second, e.g. the temperature when the forecast arrives.
+  function countUp(el, to, suffix) {
+    const from = Number.parseInt(el.textContent, 10);
+    if (calm || Number.isNaN(from) || from === to) { el.textContent = `${to}${suffix}`; return; }
+    const start = performance.now();
+    const step = (now) => {
+      const f = Math.min((now - start) / 500, 1), eased = 1 - (1 - f) ** 3;
+      el.textContent = `${Math.round(from + (to - from) * eased)}${suffix}`;
+      if (f < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  async function loadWeather() {
+    try {
+      const res = await fetch(WX_URL);
+      if (!res.ok) throw new Error(res.status);
+      weather = await res.json();
+    } catch {
+      if (!weather) { $("wxText").textContent = "The forecast can't be reached right now."; $("wxIcon").textContent = "🌡️"; $("wxTemp").textContent = "--"; }
+      return;
+    }
+    renderWeather();
+  }
+
+  // Now, and the next 8 hours (the trip's hour outlined, if a trip is shown), plus a note if heavy snow is coming.
+  function renderWeather(tripKey = null) {
+    if (!weather) return;
+    const c = weather.current, s = sky(c.weather_code, c.is_day), h = weather.hourly;
+    $("wxIcon").textContent = s.icon;
+    countUp($("wxTemp"), Math.round(c.temperature_2m), "°F");
+    $("wxText").textContent = `${s.text} · feels like ${Math.round(c.apparent_temperature)}° · wind ${Math.round(c.wind_speed_10m)} mph`;
+    $("wxUpdated").textContent = `updated ${fmt(boston().minute)}`;
+    const start = Math.max(0, h.time.indexOf(hourKey(0, boston().minute)));
+    $("wxHours").innerHTML = h.time.slice(start, start + 8).map((t, i) => {
+      const j = start + i, hs = sky(h.weather_code[j], h.is_day[j]), p = h.precipitation_probability[j];
+      return `<div class="${t === tripKey ? "trip-hour" : ""}" title="${hs.text}"><span>${i ? fmt(toMinute(t.slice(11))).replace(":00", "") : "Now"}</span>`
+        + `<span class="e">${hs.icon}</span><span class="t">${Math.round(h.temperature_2m[j])}°</span><span class="p">${p >= 20 ? `${p}%` : ""}</span></div>`;
+    }).join("");
+    const snowy = h.time.slice(start, start + 12).some((t, i) => h.snowfall[start + i] >= HEAVY_SNOW_CM_H);
+    $("wxWarn").innerHTML = snowy ? '<div class="wx-warn">❄️ <b>Heavy snow in the next 12 hours.</b> In our 2025 data buses ran about twice as late while it snowed hard.</div>' : "";
+  }
+
+  // The forecast for when a trip leaves (today or tomorrow, the api's rule): a chip on the results card and a line in
+  // the sidebar, with the heavy-snow warning if it applies.
+  async function tripWeather(block) {
+    if (!weather) await loadWeather();
+    if (!weather || !block.isConnected) return;
+    const now = boston().minute, days = block.leave < now - 30 ? 1 : 0, key = hourKey(days, block.leave);
+    const j = weather.hourly.time.indexOf(key);
+    if (j < 0) return;
+    const h = weather.hourly, s = sky(h.weather_code[j], h.is_day[j]), temp = Math.round(h.temperature_2m[j]);
+    const chip = block.querySelector(".wx-chip");
+    chip.textContent = `${s.icon} ${temp}°F`;
+    chip.title = `${s.text} at ${fmt(block.leave)}`;
+    chip.classList.remove("hidden");
+    const snow = h.snowfall[j] >= HEAVY_SNOW_CM_H;
+    $("wxTrip").classList.remove("hidden");
+    $("wxTrip").innerHTML = `<b>Your trip, ${fmt(block.leave)}${days ? " tomorrow" : ""}:</b> ${s.icon} ${temp}°F · ${s.text}`
+      + `${h.precipitation_probability[j] >= 20 ? ` · ${h.precipitation_probability[j]}% chance of rain or snow` : ""}`
+      + (snow ? "<br>❄️ Heavy snow then: buses ran about twice as late in heavy snow in 2025." : "");
+    renderWeather(key);
+  }
+
+  // ---- MBTA service alerts for our four routes (detours, stop moves, delays), fetched by the browser every 5 minutes. ----
+  const ALERTS_URL = "https://api-v3.mbta.com/alerts?filter%5Broute%5D=1,66,70,86&filter%5Bdatetime%5D=NOW"
+    + "&fields%5Balert%5D=header,effect,informed_entity";
+  const OURS = ["1", "66", "70", "86"];
+  async function loadAlerts() {
+    let data;
+    try {
+      const res = await fetch(ALERTS_URL);
+      if (!res.ok) throw new Error(res.status);
+      data = (await res.json()).data;
+    } catch {
+      $("alerts").textContent = "MBTA alerts can't be reached right now.";
+      return;
+    }
+    $("alertCount").textContent = data.length;
+    $("alertCount").classList.toggle("hidden", !data.length);
+    if (!data.length) { $("alerts").innerHTML = '<div class="all-clear">✓ No alerts on these routes right now.</div>'; return; }
+    $("alerts").innerHTML = "";
+    data.forEach((a) => {
+      const routes = [...new Set(a.attributes.informed_entity.map((e) => e.route).filter((r) => OURS.includes(r)))];
+      const effect = a.attributes.effect.toLowerCase().replaceAll("_", " ");
+      const div = document.createElement("div"), p = document.createElement("p");
+      div.className = "alert";
+      const routeSigns = routes.map((r) => `<span class="rd">${r}</span>`).join("");  // side by side: an alert isn't a change of bus
+      div.innerHTML = `<div class="kind"><span class="rds" aria-label="Routes ${routes.join(", ")}">${routeSigns}</span><span>${esc(effect[0].toUpperCase() + effect.slice(1))}</span></div>`;
+      p.textContent = a.attributes.header;  // text from the MBTA: set as text, not HTML
+      p.title = "Show all";
+      p.onclick = () => p.classList.toggle("open");
+      div.append(p);
+      $("alerts").append(div);
+    });
+  }
+  loadWeather();
+  loadAlerts();
+  setInterval(loadWeather, 15 * 60 * 1000);
+  setInterval(loadAlerts, 5 * 60 * 1000);
+
   document.querySelectorAll(".back").forEach((b) => b.onclick = () => { show("chat"); scrollTo(0, chatScroll); });
   $("showPlaces").onclick = () => leaveChat("places");
-  $("placeCount").textContent = $("stripPlaces").textContent = document.querySelectorAll("#places li").length;
+  $("placeCount").textContent = document.querySelectorAll("#places li").length;
   document.querySelectorAll(".chip").forEach((c) => c.onclick = () => send(c.textContent));
   $("newChat").onclick = newChat;
-  $("ask").onsubmit = (e) => { e.preventDefault(); if (pending) return; send($("msg").value); $("msg").value = ""; };
+  $("msg").oninput = () => $("send").classList.toggle("ready", $("msg").value.trim().length > 0);
+  $("ask").onsubmit = (e) => { e.preventDefault(); if (pending) return; send($("msg").value); $("msg").value = ""; $("send").classList.remove("ready"); };
   renderMine();
   // A shared link (?q=...) asks its question as soon as the page opens, then tidies the address bar.
   const shared = new URLSearchParams(location.search).get("q");

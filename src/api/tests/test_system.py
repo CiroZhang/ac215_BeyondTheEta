@@ -40,12 +40,21 @@ def site(monkeypatch):
     server.should_exit = True
 
 
-# Opens Chrome (the installed Google Chrome, so no browser download is needed) with a fresh page.
+WEATHER = "https://api.open-meteo.com/**"
+ALERTS = "https://api-v3.mbta.com/alerts**"
+
+
+# Opens Chrome (the installed Google Chrome, so no browser download is needed) with a fresh page, 1280 px wide (the
+# two-column layout). The page's own calls to Open-Meteo and the MBTA alerts are refused, so tests stay offline and the
+# side cards show their fallback; a test can answer them instead with page.route().
 @pytest.fixture
 def page():
     with sync_api.sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
-        yield browser.new_page()
+        page = browser.new_page(viewport={"width": 1280, "height": 800})
+        page.route(WEATHER, lambda route: route.abort())
+        page.route(ALERTS, lambda route: route.abort())
+        yield page
         browser.close()
 
 
@@ -256,3 +265,46 @@ def test_details_journey_times(site, page):
     page.locator(".pick button").click()
     sync_api.expect(page.locator("#dLegs .leg time").first).to_have_text("8:00")
     sync_api.expect(page.locator("#dLegs .leg.end")).to_contain_text("9 in 10 trips by 8:25 AM")
+
+
+
+# A forecast for Cambridge (every hour from today 00:00 Boston time for 3 days) and one MBTA alert, as the browser gets them.
+def fake_forecast():
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    midnight = datetime.now(ZoneInfo("America/New_York")).replace(hour=0, minute=0, second=0, microsecond=0)
+    hours = [(midnight + timedelta(hours=i)).strftime("%Y-%m-%dT%H:00") for i in range(72)]
+    return {"current": {"temperature_2m": 34.2, "apparent_temperature": 27.9, "weather_code": 71, "is_day": 1, "wind_speed_10m": 9},
+            "hourly": {"time": hours, "temperature_2m": [33.0] * 72, "weather_code": [73] * 72,
+                       "precipitation_probability": [80] * 72, "snowfall": [0.8] * 72, "is_day": [1] * 72}}
+
+
+# The side cards: the weather now, the next hours, the trip's weather (with the heavy-snow note from our data), and the
+# MBTA alert for our routes. Each route also gets the assistant's line.
+def test_weather_alerts_and_route_lines(site, page):
+    import json as json_module
+    page.route(WEATHER, lambda route: route.fulfill(json=fake_forecast()))
+    alert = {"data": [{"attributes": {"effect": "STOP_MOVE", "header": "N Harvard St @ S Campus Dr will move.",
+                                      "informed_entity": [{"route": "66"}, {"route": "86"}, {"route": "39"}]}}]}
+    page.route(ALERTS, lambda route: route.fulfill(body=json_module.dumps(alert), content_type="application/json"))
+    page.goto(site)
+    sync_api.expect(page.locator("#wxTemp")).to_have_text("34°F")
+    sync_api.expect(page.locator("#wxText")).to_contain_text("Light snow")
+    sync_api.expect(page.locator("#wxHours > div")).to_have_count(8)
+    sync_api.expect(page.locator("#wxWarn")).to_contain_text("Heavy snow in the next 12 hours")
+    sync_api.expect(page.locator(".alert .kind")).to_have_text("6686Stop move")  # signs for 66 and 86 only, then the effect
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    sync_api.expect(page.locator(".wx-chip")).to_have_text("🌨️ 33°F")
+    sync_api.expect(page.locator("#wxTrip")).to_contain_text("Heavy snow then")
+    sync_api.expect(page.locator(".tl-row").first.locator(".say")).to_contain_text("My pick")
+    sync_api.expect(page.locator("#resultsArea .results")).to_have_count(1)  # on the right, next to the chat
+
+
+# The MBTA alerts and the forecast can't be reached: each card says so, and the chat still works.
+def test_side_cards_when_their_services_are_down(site, page):
+    page.goto(site)
+    sync_api.expect(page.locator("#wxText")).to_have_text("The forecast can't be reached right now.")
+    sync_api.expect(page.locator("#wxTemp")).to_have_text("--")
+    sync_api.expect(page.locator("#alerts")).to_have_text("MBTA alerts can't be reached right now.")
+    page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
+    sync_api.expect(page.locator(".tl-row")).to_have_count(3)
