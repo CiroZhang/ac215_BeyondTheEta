@@ -11,19 +11,12 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Service | Cases | Faked | Run |
 | --- | --- | --- | --- |
-| `src/api` | 63 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
+| `src/api` | 148 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
 | `src/data` | 32 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 10 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
 | `src/rag` | 22 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
 | `.github` | 6 | nothing (pure function) | `uvx pytest .github` |
-
-**Not merged yet:** the MS4 api and page (Yanyu's `ms4-api-frontend`, with Ciro's page work on `ciro/frontend-v2`)
-bring `src/api` to 148 cases, including 16 **system tests** in `src/api/tests/test_system.py`: Chrome opens the real
-page and chats with the real api (a question with its routes and map, route details, errors and the chat limit,
-New chat while waiting, the places list, multi-leg trips, a two-bus trip on the map, "need to be there by", follow-up
-questions and recent trips, shared links, the route race, the journey in Details, the weather and MBTA alert cards,
-and the cards when their services are down). Rerun this script after merging.
 
 ## All tests
 
@@ -34,36 +27,76 @@ and the cards when their services are down). Rerun this script after merging.
 | Test | Cases | What it checks |
 | --- | --- | --- |
 | `test_health` | 1 | health |
-| `test_chat_ranks_routes_by_latest_arrival` | 1 | SEC -> Widener at 8:00, worked out by hand: Bus 66: walk 4 (latest 5), reach the stop 8:04, arrive 8:13 (latest 8:20) so ride 9 (16), walk 3 (4) usual 16, latest 16 + sqrt(1² + 7² + 1²) = 23.1 -> 23, gap 7 -> Medium Bus 86: ride 12 (19), usual 19, latest 26, Medium. Walk: usual 31, latest 33, gap 2 -> High |
-| `test_reverse_trip_uses_the_other_stops_and_reverses_the_map_line` | 1 | reverse trip uses the other stops and reverses the map line |
+| `test_chat_ranks_routes_by_latest_arrival` | 1 | SEC -> Widener at 8:00, worked out by hand: Bus 66: walk 5 (latest 6), reach the stop 8:05 as the bus leaves, arrive 8:13 (latest 8:20) so ride 8 (15), walk 5 (6) usual 18, latest 18 + sqrt(1² + 7² + 1²) = 25.1 -> 25, gap 7 -> Medium Bus 86: wait 4 (leaves 8:09), ride 7 (14), usual 21, latest 28, Medium. Walk: usual 25, latest 25 + 2 = 27 -> High |
+| `test_reverse_trip_uses_the_stops_for_that_direction` | 1 | reverse trip uses the stops for that direction |
 | `test_asked_route_is_shown_and_searched_for_construction` | 1 | asked route is shown and searched for construction |
-| `test_message_without_a_trip_we_cover_gets_a_reply_only` | 2 | Small talk, or a place we don't cover (like "MIT to Widener") |
+| `test_message_without_a_trip_we_cover_gets_a_reply_only` | 3 | Small talk; one place missing ("how do I get to Widener?"); a place we don't cover ("Logan Airport to Widener") |
+| `test_places_no_bus_connects_get_a_reply_saying_so` | 1 | Kendall Square and Waltham Center are both covered, but no bus (or two with one change) goes from one to the other, and walking takes over an hour |
 | `test_unreadable_message_gives_the_fixed_message` | 2 | Gemini can't be reached, or answers in a shape that doesn't fit TripRequest |
 | `test_routes_still_show_if_gemini_fails_to_write` | 2 | Gemini can't be reached for the reply (like the 10/22 outage), or answers with empty text |
-| `test_late_night_leaves_out_buses_that_stopped_and_tells_gemini` | 1 | Leave 1:40 AM, reach the stop 1:44: Bus 66 still has a 1:50 trip, Bus 86 is done for the night Bus 66 ride 1:44 -> 1:59 (latest 2:06) = 15 (22), so usual 22, latest 29: still ahead of walking |
+| `test_late_night_leaves_out_buses_that_stopped_and_tells_gemini` | 1 | Leave 1:40 AM, reach the stop 1:45: Bus 66 still has a 1:50 trip, Bus 86 is done for the night Bus 66: walk 5, wait 5, ride 1:50 -> 1:59 (latest 2:06) = 9 (16), walk 5: usual 24, latest 31, behind walking (25, 27) |
 | `test_chat_keeps_nighttime_arrivals_on_the_correct_day` | 3 | These trips cross midnight or 3 AM. The full dates must survive the model call and route calculation. The browser receives durations, while the writing call receives the matching arrival clock times. |
 | `test_message_is_trimmed_and_history_passed_to_gemini` | 1 | message is trimmed and history passed to gemini |
 | `test_no_time_given_means_now_in_boston` | 1 | No time in the message means leaving now, on Boston's 24-hour clock: 1 AM UTC is 8 PM the evening before in Boston Without a time zone the fake clock gives UTC, like a Cloud Run server |
 | `test_bad_requests_are_rejected_before_any_call` | 6 | bad requests are rejected before any call |
 | `test_longest_allowed_message_is_accepted` | 1 | longest allowed message is accepted |
 | `test_page_is_allowed_to_call_the_api` | 1 | The page at localhost:8080 may call the api at localhost:8000 (the browser checks first) |
+| `test_mbta_down_still_answers_with_walking` | 1 | Javier's MS3 question: an MBTA failure used to return a 500. Now the chat still answers, with walking only. |
+| `test_each_chat_writes_one_log_line` | 1 | One JSON line per chat says what happened, so a bad answer can be traced in Cloud Logging. |
+| `test_warm_wakes_the_model_and_rag_and_answers_at_once` | 1 | warm wakes the model and rag and answers at once |
+| `test_warm_wakes_at_most_once_a_minute` | 1 | warm wakes at most once a minute |
+| `test_a_failed_wake_up_is_only_logged` | 1 | a failed wake up is only logged |
+| `test_a_trip_with_a_stop_is_planned_leg_by_leg` | 1 | "SEC to Widener and back": two legs; the second starts at 8:18, when you'd usually arrive by Bus 66 (8:00 + 18 min), from the stops for the other direction. |
+| `test_a_stop_we_dont_cover_gets_a_reply_only` | 1 | a stop we dont cover gets a reply only |
+| `test_a_leg_with_no_route_stops_the_planning` | 1 | No bus, two-bus trip or walk under an hour from Kendall Square to Waltham Center, so the leg after it isn't planned. |
+| `test_connections_are_offered_only_without_a_direct_bus` | 1 | No single bus connects Longwood and Central Square, so the chat offers two-bus trips; SEC -> Widener has direct buses, so it offers none. |
+| `test_mbta_down_still_recommends_walking_and_says_why` | 1 | The MBTA is down: the buses are unavailable, walking still shows, and Gemini is told to open with that. |
+| `test_mbta_and_gemini_down_names_the_missing_buses` | 1 | The MBTA and Gemini are both down: walking still shows, and the fallback reply names the buses that are missing. |
+| `test_no_routes_and_no_reply_says_the_assistant_is_down` | 1 | Gemini reads the message but there is no route to show (e.g. small talk) and the reply fails: the assistant is down. |
 
 #### `src/api/tests/test_chat.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
 | `test_reply_facts_include_computed_clock_times_and_notices` | 1 | reply facts include computed clock times and notices |
-| `test_faster_alternative_only_when_the_fastest_is_not_first` | 1 | faster alternative only when the fastest is not first |
+| `test_unavailable_buses_are_named_and_not_called_finished_for_the_night` | 1 | unavailable buses are named and not called finished for the night |
+| `test_roles_mark_the_recommended_and_the_faster_but_riskier_route` | 1 | roles mark the recommended and the faster but riskier route |
+| `test_each_leg_has_its_own_facts_and_problems_stay_on_top` | 1 | A trip with a stop has one entry per leg, each with its own start time; problems sit at the top level. |
 | `test_format_clock_time` | 5 | format clock time |
 | `test_ask_gemini_uses_vertex_ai_in_our_project` | 1 | Runs the real ask_gemini() with a fake Google client that hands back the settings it received. |
 | `test_ask_gemini_returns_none_when_vertex_fails` | 1 | ask gemini returns none when vertex fails |
+
+#### `src/api/tests/test_places.py` (Unit)
+
+| Test | Cases | What it checks |
+| --- | --- | --- |
+| `test_a_listed_place_has_its_coordinates_and_other_has_none` | 1 | a listed place has its coordinates and other has none |
+| `test_sec_to_widener_finds_bus_66_and_86_with_their_stops` | 1 | Same stops as the old hand-typed table: get on at N Harvard St @ Western Ave (2561), get off at Harvard (76123). The walks along the streets (WALKS) take 5 minutes each (397 m and 390 m). |
+| `test_bus_line_follows_the_street_path_between_the_two_stops` | 1 | The bus line follows the MBTA's street path from the boarding stop to the last stop. |
+| `test_without_a_street_path_the_line_joins_the_stops` | 1 | Without a street path that passes both stops, the line joins the timepoints the bus passes (Bus 86 via Mt Auburn St). |
+| `test_decoding_an_encoded_street_path` | 1 | Google's documented example of an encoded polyline. |
+| `test_each_direction_uses_its_own_stops` | 1 | each direction uses its own stops |
+| `test_no_option_when_no_bus_connects_the_two_places` | 1 | no option when no bus connects the two places |
+| `test_walking_minutes_add_the_detour_and_round` | 4 | walking minutes add the detour and round |
+| `test_distance_in_meters` | 1 | distance in meters |
+| `test_every_place_has_a_stop_within_walking_distance` | 1 | The lists are generated, so these check that they still fit together after anyone edits or regenerates them. |
+| `test_every_trip_uses_known_stops_and_every_nickname_a_listed_place` | 1 | every trip uses known stops and every nickname a listed place |
+| `test_walks_to_and_from_stops_follow_the_streets` | 1 | The walks to and from the bus follow the streets (WALKS), from the place to the stop; a pair that isn't saved falls back to the straight-line estimate. |
+| `test_connections_when_no_single_bus_fits` | 1 | No single bus connects Longwood and Central Square: the two quickest connections are the 66 then the 70 (changing at N Harvard St @ Western Ave, a 1-minute walk to Western Ave @ Travis St) and the 66 then Bus 1 at Nubian. |
 
 #### `src/api/tests/test_rag.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_searches_with_the_route_steps_and_keeps_two_short_notices` | 1 | searches with the route steps and keeps two short notices |
-| `test_rag_down_gives_no_notices` | 1 | rag down gives no notices |
+| `test_streets_come_from_the_stop_names` | 6 | streets come from the stop names |
+| `test_only_cambridge_stops_are_searched` | 1 | Bus 1 from Nubian (Boston) through Mass Ave @ Prospect St and 84 Mass Ave (both Cambridge): only Cambridge streets, each once. Bus 66 from Nubian to Coolidge Corner never stops in Cambridge. |
+| `test_a_street_is_found_in_any_usual_spelling` | 7 | a street is found in any usual spelling |
+| `test_report_weeks_come_from_the_report_names` | 1 | report weeks come from the report names |
+| `test_today_is_the_date_in_boston` | 1 | 2 AM on 11/26 in UTC is still 11/25 in Boston, which decides which reports are recent. |
+| `test_keeps_recent_reports_that_name_a_street_on_the_route` | 1 | Bus 86 passes Mt Auburn St @ University Rd and stops at the Harvard busway: the recent reports naming Harvard Square and Mount Auburn Street are kept; the 2024 report and the one naming only Massachusetts Hall are not. |
+| `test_a_trip_outside_cambridge_asks_nothing` | 1 | a trip outside cambridge asks nothing |
+| `test_old_reports_are_left_out` | 1 | Reports from 11/9 and 11/16 are too old if today were 12/31/2026 (more than 28 days). |
+| `test_rag_down_gives_no_notices_and_is_logged` | 1 | rag down gives no notices and is logged |
 
 #### `src/api/tests/test_ratelimit.py` (Unit)
 
@@ -81,16 +114,47 @@ and the cards when their services are down). Rerun this script after merging.
 | --- | --- | --- |
 | `test_score_adds_usual_times_and_combines_spreads` | 1 | score adds usual times and combines spreads |
 | `test_level_follows_the_gap_between_usual_and_latest` | 4 | level follows the gap between usual and latest |
-| `test_bus_route_takes_the_next_bus_and_counts_the_wait_in_the_ride` | 1 | Leave the SEC at 8:00 and reach the stop at 8:04 (484); the model says Bus 66 arrives 8:13 (493), latest 8:20 (500) |
-| `test_ranked_by_latest_arrival_then_usual` | 1 | ranked by latest arrival then usual |
-| `test_trip_we_dont_cover_has_no_routes_and_asks_nothing` | 1 | trip we dont cover has no routes and asks nothing |
+| `test_bus_route_takes_the_next_bus_and_shows_the_wait_and_the_ride` | 1 | Leave the SEC at 8:00 and reach the stop at 8:05 (485); the model says Bus 66 arrives 8:13 (493), latest 8:20 (500). Bus 66 leaves at 8:05, so there is no wait; Bus 86 leaves at 8:09, so a 4-minute wait, then 8:09 -> 8:16 (latest 8:23). |
+| `test_ranked_by_latest_arrival_then_usual_with_unpredicted_buses_last` | 1 | ranked by latest arrival then usual with unpredicted buses last |
+| `test_model_gets_30_seconds_and_parallel_timing_keeps_the_order` | 1 | The model gets 30 s (a sleeping model takes about 30 s to start); timing the buses at once gives the same routes in order. |
+| `test_a_failed_call_is_tried_once_more` | 1 | The requests below are the MBTA schedule and the model call for Bus 66, then for Bus 86. |
+| `test_model_down_times_each_bus_by_the_timetable` | 1 | Reach the stop at 8:05 (485); the timetable has Bus 66 at the Upper Busway at 8:12 (492) and Bus 86 at 8:15 (495) |
+| `test_mbta_down_leaves_walking_and_lists_the_buses_as_unavailable` | 1 | mbta down leaves walking and lists the buses as unavailable |
+| `test_no_bus_and_a_long_walk_give_no_routes_and_ask_nothing` | 1 | No bus connects Kendall Square and Waltham Center, and walking takes well over the 60-minute cap |
 | `test_times_before_3am_count_as_late_that_night` | 5 | times before 3am count as late that night |
 | `test_service_times_keep_the_date` | 3 | The MBTA's format (with seconds) and the model's (minutes only); Tuesday times keep their date |
-| `test_departures_ask_for_the_monday_timetable_after_midnight` | 1 | departures ask for the monday timetable after midnight |
-| `test_model_gets_the_trip_and_tuesday_date_after_midnight` | 1 | model gets the trip and tuesday date after midnight |
-| `test_schedules_use_the_coming_monday_in_boston` | 3 | Monday 10 PM in Boston is already Tuesday in UTC, so a wrong time zone would pick the next week's Monday Without a time zone the fake clock gives UTC, like a Cloud Run server |
-| `test_one_date_is_used_for_every_request_in_a_trip` | 1 | one date is used for every request in a trip |
+| `test_departures_ask_for_the_service_day_timetable_after_midnight` | 1 | departures ask for the service day timetable after midnight |
+| `test_model_gets_the_trip_and_next_date_after_midnight` | 1 | model gets the trip and next date after midnight |
+| `test_service_day_follows_the_boston_clock` | 8 | Boston time decides the day: 10 PM Monday in Boston is already Tuesday in UTC. Without a time zone the fake clock gives UTC, like a Cloud Run server. Times are UTC; Boston is UTC-5 in November. |
+| `test_the_given_date_is_used_for_every_request_in_a_trip` | 1 | the given date is used for every request in a trip |
 | `test_model_and_rag_addresses_come_from_settings` | 1 | MODEL_URL and RAG_URL are read when the files load, so they are reloaded here |
+| `test_every_kind_of_bad_mbta_answer_leaves_the_bus_unavailable` | 3 | Each kind of bad MBTA answer is caught: an HTTP error (like its 429 when we go over its keyless limit), an answer that isn't JSON, and JSON without the fields we read. The bus is listed as unavailable, and the failure is logged. |
+| `test_whole_walk_comes_from_the_router_and_is_asked_once` | 1 | Walking the whole way comes from the walking router (25 min between the SEC and Widener in the fake), along its path, and is asked for only once per pair of places; the walk back comes from the same answer. |
+| `test_whole_walk_falls_back_to_the_estimate_when_the_router_is_down` | 1 | Without the router, the straight-line estimate (23 min) and a straight line; it's asked again next time. |
+| `test_a_connection_is_timed_bus_by_bus` | 1 | a connection is timed bus by bus |
+| `test_a_tight_connection_says_so_and_is_rated_low` | 1 | If the 70 left at 8:48, a late 66 (8:49, plus the 1-minute walk) would miss it: the connection is tight. |
+| `test_a_connection_with_no_more_buses_is_finished` | 2 | With no more first buses that night, or no second bus after the first arrives, the connection is finished for the night. |
+| `test_a_connection_is_unavailable_when_the_mbta_fails` | 1 | The MBTA failing during a connection leaves it unavailable, like a single bus. |
+
+#### `src/api/tests/test_system.py` (System)
+
+| Test | Cases | What it checks |
+| --- | --- | --- |
+| `test_a_question_shows_the_reply_routes_sources_and_map` | 1 | While the api works, a thinking bubble shows and Send is disabled; then the reply, its sources, the routes under it, and a map that opens and closes. |
+| `test_route_details` | 1 | Clicking a route selects it, and Details shows its steps; Back returns to the chat. |
+| `test_reply_without_routes_adds_no_results_and_new_chat_clears` | 1 | A reply without routes (one place missing) adds no results; earlier results stay; New chat clears everything. |
+| `test_errors_get_their_own_message` | 2 | A server error and the chat limit each get their own message, and Send works again afterwards. |
+| `test_a_trip_with_a_stop_shows_one_block_per_leg` | 1 | A trip with a stop shows one results block per leg, each labeled and with its own map. |
+| `test_a_connection_shows_both_buses_on_the_map` | 1 | A two-bus trip draws both bus parts on its map: the walking line, two bus lines, and the start and end circles. |
+| `test_new_chat_while_waiting_cancels_the_question` | 1 | New chat works while a question is still being answered: it clears at once, and the late answer never appears. |
+| `test_places_lists_every_place_the_api_knows` | 1 | The Places button opens the list of every place the api knows, each once; Back returns to the chat. |
+| `test_be_there_by_marks_each_route` | 1 | "Need to be there by": each route says whether it makes it, from its usual and latest arrival, and the summary names the safest route. Leaving at 8:00, Bus 66 arrives 8:18-8:25, Walk 8:25-8:27, Bus 86 8:21-8:28 (conftest.py). |
+| `test_follow_ups_and_recent_trips` | 1 | The follow-up buttons under the answer send a follow-up question; the trip is remembered on the start screen. |
+| `test_shared_link_asks_its_question` | 1 | A shared link asks its question as soon as the page opens. |
+| `test_race_the_routes` | 1 | The race puts a dot on the map for every route plus the selected route's "latest" dot, and labels each on arrival. |
+| `test_details_journey_times` | 1 | Details shows the journey with the clock time of each step and the arrival range. |
+| `test_weather_alerts_and_route_lines` | 1 | The side cards: the weather now, the next hours, the trip's weather (with the heavy-snow note from our data), and the MBTA alert for our routes. Each route also gets the assistant's line. |
+| `test_side_cards_when_their_services_are_down` | 1 | The MBTA alerts and the forecast can't be reached: each card says so, and the chat still works. |
 
 ### `src/data/tests`
 

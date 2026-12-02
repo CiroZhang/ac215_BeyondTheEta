@@ -29,16 +29,6 @@ LEVELS = {
 }
 
 
-# Tests on branches not merged into this one yet, so they are not listed below until they are.
-PENDING = [
-    "**Not merged yet:** the MS4 api and page (Yanyu's `ms4-api-frontend`, with Ciro's page work on `ciro/frontend-v2`)",
-    "bring `src/api` to 148 cases, including 16 **system tests** in `src/api/tests/test_system.py`: Chrome opens the real",
-    "page and chats with the real api (a question with its routes and map, route details, errors and the chat limit,",
-    "New chat while waiting, the places list, multi-leg trips, a two-bus trip on the map, \"need to be there by\", follow-up",
-    "questions and recent trips, shared links, the route race, the journey in Details, the weather and MBTA alert cards,",
-    "and the cards when their services are down). Rerun this script after merging.", ""]
-
-
 def describe(node: ast.FunctionDef, lines: list[str]) -> str:
     """The test's docstring, or the comment lines just above it (and above its decorators)."""
     doc = ast.get_docstring(node)
@@ -96,7 +86,7 @@ def main() -> None:
         summary.append(f"| `{folder}` | {total} | {fakes} | `{run}` |")
         sections += [f"### `{where}`", "", *body]
     out += ["## Summary", "", "| Service | Cases | Faked | Run |", "| --- | --- | --- | --- |", *summary, "",
-            *PENDING, "## All tests", "", *sections]
+            "## All tests", "", *sections]
     (ROOT / "docs" / "testing.md").write_text("\n".join(out).rstrip() + "\n")
     print(f"wrote docs/testing.md ({sum(int(s.split('|')[2]) for s in summary)} cases)")
 
