@@ -84,7 +84,7 @@ def test_message_without_a_trip_we_cover_gets_a_reply_only(origin, destination, 
     gemini.trip = TripRequest(origin=origin, destination=destination, leave_at=None, route=None)
     gemini.reply = "Where are you starting from?"
     data = client.post("/chat", json={"message": "hi"}).json()
-    assert data == {"reply": "Where are you starting from?", "trips": [], "notices": []}
+    assert data == {"reply": "Where are you starting from?", "trips": [], "notices": [], "alerts": []}
     assert {key: gemini.facts()[key] for key in problem} == problem
     assert services.requests == []
 

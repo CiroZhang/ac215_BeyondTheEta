@@ -1,5 +1,6 @@
 # Runs the conversation: Gemini reads each message, the code builds the routes, and Gemini writes the reply.
-# app.py's /chat calls chat_reply(), which uses reliability.py for the routes and rag.py for construction notices.
+# app.py's /chat calls chat_reply(), which uses reliability.py for the routes, rag.py for construction notices and
+# alerts.py for the MBTA alerts on the proposed routes.
 import json
 import os
 from datetime import date, datetime
@@ -10,10 +11,11 @@ from typing import NamedTuple
 from google import genai
 from google.genai import types
 
+from .alerts import trip_alerts
 from .places import BusOption, Transfer, bus_options, find_place, search_place, transfer_options
 from .rag import construction_notices
 from .reliability import BOSTON, hhmm, log_event, ranked_routes, service_day, to_minute
-from .schemas import ROUTES, ChatResponse, Notice, Place, Route, Trip, TripPlan, TripRequest, Turn
+from .schemas import ROUTES, Alert, ChatResponse, Notice, Place, Route, Trip, TripPlan, TripRequest, Turn
 from .stops_table import NICKNAMES, PLACES
 
 MODEL = "gemini-3.5-flash-lite"
@@ -34,7 +36,7 @@ Answer the new message using the conversation. Don't repeat the last answer. If 
 If missing is given, ask for those places (the start, the destination). If the message named a place that could mean several, ask which one.
 If not_covered is given, say the app doesn't cover that place (the start, a stop, the destination) yet. It covers places near its bus routes: Harvard Square and the whole Harvard campus, Cambridge, Somerville, Allston, Brighton, Brookline, Longwood, the Fenway, Mission Hill, Jamaica Plain, Roxbury, Back Bay, Central Square, MIT, Watertown, Belmont, Arlington and Waltham.
 If trips is empty and none of these apply, there is no trip to show. Say in a friendly way what the app can do.
-The Places button at the top of the page lists every place the app covers. Point to it when a place isn't covered or the user asks which places are covered, and if the user says a place is nearby, suggest they name a place from that list instead.
+The Coverage button at the top of the page lists the areas the app covers and the buses in each. Point to it when a place isn't covered or the user asks what is covered.
 trips lists the legs of the trip in order: one leg for a simple trip, more when the user stops on the way. Each later leg starts when you'd usually arrive by the recommended route of the leg before.
 For each leg:
 - routes lists every option, sorted by latest arrival, earliest first. A route's role, when given, says how to describe it: "recommended" is the surest to get there in time; "usually faster but riskier" is usually quicker but can take longer. If the user asked about one route, answer about that route. Otherwise start with the recommended route, by name, and mention a "usually faster but riskier" route after it. Describe any other route only by its times. Never call a route faster, slower, safer or riskier unless its role says so.
@@ -45,6 +47,7 @@ For each leg:
 "usual" is the typical trip time and "latest" is the time 9 in 10 trips beat.
 Use the clock times given, including next_bus (the scheduled bus to catch). Don't calculate new ones.
 leave_at is when the rider leaves, not a time to arrive by. leave_day is "today" or "tomorrow". If it is "tomorrow", say the times are for tomorrow.
+service_alerts, when given, are the MBTA's alerts in effect now on the buses of these routes; affects names the routes each one touches. If one touches the route you recommend or describe, mention it in a short clause in your own words (e.g. "the 66 has a posted delay"). If it is a big delay or a detour on the recommended route, suggest the next route instead.
 construction_passages are Cambridge construction reports from the last four weeks that name a street the bus uses. If there are any, mention the most relevant one in a short clause, with its report week.
 Two or three short sentences for one leg, about two per leg for more, plain text, no markdown."""
 
@@ -158,7 +161,10 @@ def leg_reply_facts(leg: PlannedLeg) -> dict:
 # notices, and any problem finding the trip (problems: missing or not_covered).
 # Called by chat_reply() before the writing request; working out the times here means Gemini never calculates them.
 def build_reply_facts(conversation: str, message: str, trip_request: TripRequest, leave_day: str,
-                      legs: list[PlannedLeg], notices: list[Notice], problems: dict) -> dict:
+                      legs: list[PlannedLeg], notices: list[Notice], problems: dict,
+                      alerts: list[Alert] | None = None) -> dict:
+    # Alerts only when there are some, so Gemini isn't given anything to talk about when nothing is wrong.
+    extra = {"service_alerts": [a.model_dump(include={"affects", "effect", "header"}) for a in alerts]} if alerts else {}
     return {
         "conversation": conversation,
         "message": message,
@@ -166,6 +172,7 @@ def build_reply_facts(conversation: str, message: str, trip_request: TripRequest
         "asked_about": trip_request.route,
         "trips": [leg_reply_facts(leg) for leg in legs],
         "construction_passages": [notice.model_dump() for notice in notices],
+        **extra,
         **problems,
     }
 
@@ -235,9 +242,20 @@ def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
 
     # Each leg shows its recommended route, unless the user asked about another route that leg has. Construction
     # reports are searched for the stops of the buses shown (a walk has none).
-    plans, shown_stops = [], []
+    plans, shown_stops, alerts = [], [], {}
+    alerts_reached = True
     for leg in legs:
         if leg.routes:
+            # The MBTA alerts that touch this leg's proposed routes, merged across legs (one alert can touch several).
+            names = {route.name for route in leg.routes}
+            found = trip_alerts([o for o in leg.options if o.name in names], day, leg.leave_minutes)
+            if found is None:
+                alerts_reached = False
+            for alert in found or []:
+                if alert.id in alerts:
+                    alerts[alert.id].affects += [n for n in alert.affects if n not in alerts[alert.id].affects]
+                else:
+                    alerts[alert.id] = alert
             asked = [route for route in leg.routes if route.name == trip_request.route]
             focus = (asked or leg.routes)[0].name
             plans.append(TripPlan(trip=leg.trip, routes=leg.routes, focus=focus))
@@ -245,7 +263,8 @@ def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
     notices = construction_notices(shown_stops)
 
     # Gemini writes the reply from the computed facts only.
-    reply_facts = build_reply_facts(conversation, message, trip_request, leave_day, legs, notices, problems)
+    alert_list = list(alerts.values())
+    reply_facts = build_reply_facts(conversation, message, trip_request, leave_day, legs, notices, problems, alert_list)
     writing = ask_gemini(WRITE, json.dumps(reply_facts))
     if writing is not None and writing.text:
         reply = writing.text.strip()
@@ -258,7 +277,7 @@ def chat_reply(message: str, history: list[Turn]) -> ChatResponse:
               legs=[{"trip": f"{leg.trip.origin} to {leg.trip.destination}", "leave_at": leg.trip.leave_at,
                      "routes": [{"name": r.name, "usual": r.med, "latest": r.p90, "level": r.level} for r in leg.routes],
                      "unavailable": leg.unavailable, "no_more_buses": leg.finished} for leg in legs],
-              notices=len(notices), reply_written=writing is not None and bool(writing.text), seconds=round(perf_counter() - started, 2))
+              notices=len(notices), alerts=len(alert_list) if alerts_reached else None, reply_written=writing is not None and bool(writing.text), seconds=round(perf_counter() - started, 2))
 
     # Small talk, a missing or unknown place, or no route: the reply only, with an empty trips list.
-    return ChatResponse(reply=reply, trips=plans, notices=notices)
+    return ChatResponse(reply=reply, trips=plans, notices=notices, alerts=alert_list if alerts_reached else None)

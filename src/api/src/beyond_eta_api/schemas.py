@@ -95,9 +95,20 @@ class TripPlan(BaseModel):
     focus: str  # The route name the page should highlight.
 
 
-# Everything /chat sends back to the page: the reply, each leg's trip and ranked routes, and the notices.
-# chat_reply() builds it. A reply without routes (small talk, a missing place) has an empty trips list.
+# An MBTA service alert that touches a proposed route: a delay or detour on its bus, or a stop moved or closed where you
+# get on or off. alerts.py builds these; the page shows them and adds them to the routes' lines.
+class Alert(BaseModel):
+    id: str
+    affects: list[str]  # the proposed routes it touches, by name ("Bus 66", "Bus 66 → Bus 1")
+    effect: str  # the MBTA's kind of alert, e.g. "Delay", "Detour", "Stop move"
+    header: str  # the MBTA's own text
+
+
+# Everything /chat sends back to the page: the reply, each leg's trip and ranked routes, the notices and the MBTA alerts
+# on the proposed routes (None: the MBTA's alerts couldn't be reached). chat_reply() builds it. A reply without routes
+# (small talk, a missing place) has an empty trips list.
 class ChatResponse(BaseModel):
     reply: str
     trips: list[TripPlan] = []
     notices: list[Notice] = []
+    alerts: list[Alert] | None = []

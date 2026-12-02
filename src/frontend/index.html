@@ -440,7 +440,8 @@
   <b>Your routes will show up here</b>Ask about a trip on the left, or tap one of the examples.
 </div>
 <div id="resultsArea"></div>
-<!-- Live from the browser, not from our api: the Open-Meteo forecast and MBTA service alerts, plus your saved trips. -->
+<!-- The Open-Meteo forecast (live from the browser), the MBTA alerts on your trip's routes (from our api, with the
+     reply), and your saved trips. -->
 <aside id="side" aria-label="Weather, service alerts and your trips">
   <div class="card" id="wxCard">
     <div class="side-title"><span>Weather · Cambridge</span><span class="muted" id="wxUpdated" style="text-transform: none; letter-spacing: 0; font-weight: 400"></span></div>
@@ -451,9 +452,9 @@
     <div class="wx-trip hidden" id="wxTrip"></div>
     <div id="wxWarn"></div>
   </div>
-  <div class="card" id="alertCard">
-    <div class="side-title"><span>Service alerts · our 30 bus routes</span><span class="count hidden" id="alertCount"></span></div>
-    <div id="alerts" class="small muted" style="margin-top: 10px">Checking the MBTA…</div>
+  <div class="card hidden" id="alertCard">
+    <div class="side-title"><span>MBTA alerts · your trip</span><span class="count hidden" id="alertCount"></span></div>
+    <div id="alerts" class="small muted" style="margin-top: 10px"></div>
   </div>
   <div class="card hidden" id="mine">
     <div class="side-title"><span>Your trips</span></div>
@@ -840,7 +841,7 @@
           <i class="tl-end" style="left: ${pct(leave + r.p90)}"></i>
           ${deadline == null ? "" : `<i class="tl-dl" style="left: ${pct(deadline)}"></i>`}
         </span>
-        <span class="say">${esc(routeSay(r, i, block))}</span>
+        <span class="say">${esc(routeSay(r, i, block) + alertNote(r, block))}</span>
         ${v ? `<span class="verdict ${v.cls}">${v.text}</span>` : ""}
       </button>`;
     }).join("");
@@ -884,6 +885,12 @@
       }
     });
     return parts.join(", ");
+  }
+  // Adds a heads-up to a route's line when the MBTA has an alert on it (from the api: its bus, or the stop where you get
+  // on or off), e.g. " ⚠ Heads up: the MBTA has posted a delay on this route."
+  function alertNote(r, block) {
+    const kinds = [...new Set(block.alerts.filter((a) => a.affects.includes(r.name)).map((a) => a.effect.toLowerCase()))];
+    return kinds.length ? ` ⚠ Heads up: the MBTA has posted a ${kinds.join(" and a ")} on this route (see MBTA alerts).` : "";
   }
   function routeSay(r, i, block) {
     const best = block.routes[0], leave = block.leave, spread = r.p90 - r.med;
@@ -980,11 +987,11 @@
 
   // Adds one results block under the reply for one leg ("Leg 1 of 2" when there are several), and fades it in.
   // Each block keeps its own routes, leave time, selected route, "be there by" time and map.
-  function showTrip(plan, legNumber, legCount, message) {
+  function showTrip(plan, legNumber, legCount, message, alerts = []) {
     const block = $("results-template").content.firstElementChild.cloneNode(true);
     (wide() ? $("resultsArea") : $("thread")).appendChild(block);
     document.body.classList.add("has-results");
-    Object.assign(block, { routes: plan.routes, leave: toMinute(plan.trip.leave_at), deadline: null, message, trip: plan.trip,
+    Object.assign(block, { routes: plan.routes, leave: toMinute(plan.trip.leave_at), deadline: null, message, trip: plan.trip, alerts: alerts ?? [],
       label: `${plan.trip.origin} → ${plan.trip.destination}` });
     const leg = legCount > 1 ? `Leg ${legNumber} of ${legCount}: ` : "";
     block.querySelector(".trip").textContent = `${leg}${plan.trip.origin} → ${plan.trip.destination}, leaving ${fmt(block.leave)}`;
@@ -1040,11 +1047,12 @@
         const view = document.createElement("button");
         view.className = "btn view-routes";
         view.textContent = "View these routes →";
-        view.onclick = () => { clearResults(); data.trips.forEach((plan, i) => showTrip(plan, i + 1, data.trips.length, text)); };
+        view.onclick = () => { clearResults(); data.trips.forEach((plan, i) => showTrip(plan, i + 1, data.trips.length, text, data.alerts)); renderAlerts(data.alerts); };
         reply.after(view);
       }
-      data.trips.forEach((plan, i) => showTrip(plan, i + 1, data.trips.length, text));
+      data.trips.forEach((plan, i) => showTrip(plan, i + 1, data.trips.length, text, data.alerts));
       if (data.trips.length) {
+        renderAlerts(data.alerts);
         remember(text, `${data.trips[0].trip.origin} → ${data.trips.at(-1).trip.destination}`);
         followUps(data.trips);
       }
@@ -1075,6 +1083,7 @@
     $("thread").innerHTML = "";
     clearResults();
     document.body.classList.remove("has-results");
+    $("alertCard").classList.add("hidden");
     renderMine();
     $("examples").classList.remove("hidden");
     document.body.classList.remove("chatting");
@@ -1270,31 +1279,21 @@
   }
 
   // ---- MBTA service alerts for our 30 routes (detours, stop moves, delays), fetched by the browser every 5 minutes. ----
-  const ALERTS_URL = "https://api-v3.mbta.com/alerts?filter%5Broute%5D=1,8,15,19,38,39,43,44,47,57,60,64,65,66,68,69,70,71,73,74,75,77,78,83,85,86,87,91,96,109&filter%5Bdatetime%5D=NOW"
-    + "&fields%5Balert%5D=header,effect,informed_entity";
-  const OURS = ["1", "8", "15", "19", "38", "39", "43", "44", "47", "57", "60", "64", "65", "66", "68", "69", "70", "71", "73", "74", "75", "77", "78", "83", "85", "86", "87", "91", "96", "109"];
-  async function loadAlerts() {
-    let data;
-    try {
-      const res = await fetch(ALERTS_URL);
-      if (!res.ok) throw new Error(res.status);
-      data = (await res.json()).data;
-    } catch {
-      $("alerts").textContent = "MBTA alerts can't be reached right now.";
-      return;
-    }
-    $("alertCount").textContent = data.length;
-    $("alertCount").classList.toggle("hidden", !data.length);
-    if (!data.length) { $("alerts").innerHTML = '<div class="all-clear">✓ No alerts on these routes right now.</div>'; return; }
+  // The MBTA alerts on the routes of the latest answer, as the api found them (only those touching a proposed bus or the
+  // stop where you get on or off). null: the api couldn't reach the MBTA's alerts. The card shows only with a trip.
+  function renderAlerts(alerts) {
+    $("alertCard").classList.remove("hidden");
+    const list = alerts ?? [];
+    $("alertCount").textContent = list.length;
+    $("alertCount").classList.toggle("hidden", !list.length);
+    if (alerts === null) { $("alerts").textContent = "MBTA alerts can't be reached right now."; return; }
+    if (!list.length) { $("alerts").innerHTML = '<div class="all-clear">✓ No MBTA alerts on these routes.</div>'; return; }
     $("alerts").innerHTML = "";
-    data.forEach((a) => {
-      const routes = [...new Set(a.attributes.informed_entity.map((e) => e.route).filter((r) => OURS.includes(r)))];
-      const effect = a.attributes.effect.toLowerCase().replaceAll("_", " ");
+    list.forEach((a) => {
       const div = document.createElement("div"), p = document.createElement("p");
       div.className = "alert";
-      const routeSigns = routes.map((r) => `<span class="rd">${r}</span>`).join("");  // side by side: an alert isn't a change of bus
-      div.innerHTML = `<div class="kind"><span class="rds" aria-label="Routes ${routes.join(", ")}">${routeSigns}</span><span>${esc(effect[0].toUpperCase() + effect.slice(1))}</span></div>`;
-      p.textContent = a.attributes.header;  // text from the MBTA: set as text, not HTML
+      div.innerHTML = `<div class="kind">${a.affects.map(signs).join('<span class="rd-to">·</span>')}<span>${esc(a.effect)}</span></div>`;
+      p.textContent = a.header;  // text from the MBTA: set as text, not HTML
       p.title = "Show all";
       p.onclick = () => p.classList.toggle("open");
       div.append(p);
@@ -1302,9 +1301,7 @@
     });
   }
   loadWeather();
-  loadAlerts();
   setInterval(loadWeather, 15 * 60 * 1000);
-  setInterval(loadAlerts, 5 * 60 * 1000);
 
   document.querySelectorAll(".back").forEach((b) => b.onclick = () => { show("chat"); scrollTo(0, chatScroll); });
   $("showPlaces").onclick = () => leaveChat("places");

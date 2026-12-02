@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from beyond_eta_api import chat, places, rag, reliability
+from beyond_eta_api import alerts, chat, places, rag, reliability
 from beyond_eta_api.places import bus_options, find_place, meters, walk_minutes
 from beyond_eta_api.schemas import TripRequest
 from beyond_eta_api.stops_table import PLACES, RIDES
@@ -50,12 +50,13 @@ PASSAGES = [
 
 # Answers the api's web requests with the fixed MBTA schedules, model predictions and rag passages above.
 # It keeps every request, so tests can check the stop IDs, times and search question the api sent.
-# fail["mbta"], fail["model"] or fail["rag"] = n makes the next n requests to that service fail.
+# fail["mbta"], fail["alerts"], fail["model"] or fail["rag"] = n makes the next n requests to that service fail.
 class Services:
     def __init__(self):
         self.schedule = {bus: list(times) for bus, times in SCHEDULE.items()}  # None = a bus ending its trip
         self.arrival = dict(ARRIVAL)
         self.fail = {}
+        self.alerts = []  # the MBTA's alerts (as its API sends them): none unless a test adds some
         self.geo = {}  # what the address search answers, by search text: [] (nothing) unless a test adds a place
         self.requests = []
         self.timeouts = []
@@ -64,13 +65,15 @@ class Services:
         self.requests.append(request)
         self.timeouts.append(timeout)
         url = getattr(request, "full_url", request)  # a plain URL, or a Request with a body (the model call)
-        service = ("mbta" if "mbta.com" in url else "model" if url == reliability.MODEL_URL
+        service = ("alerts" if url.startswith(alerts.ALERTS_URL) else "mbta" if "mbta.com" in url else "model" if url == reliability.MODEL_URL
                    else "walk" if url.startswith(reliability.WALK_ROUTER_URL)
                    else "geo" if url.startswith(places.GEOCODER_URL) else "rag")
         if self.fail.get(service, 0) > 0:
             self.fail[service] -= 1
             raise URLError(f"{service} is down")
         query = parse_qs(urlsplit(url).query)
+        if service == "alerts":
+            return io.BytesIO(json.dumps({"data": self.alerts}).encode())
         if service == "geo":
             return io.BytesIO(json.dumps(self.geo.get(query["q"][0], [])).encode())
         if url.startswith("https://api-v3.mbta.com/schedules") and "filter[trip]" in query:
@@ -135,6 +138,7 @@ def services(monkeypatch):
     # plan trips with those routes' part of the trip table; test_places.py checks the whole 30-route table.
     monkeypatch.setattr(places, "RIDES", {k: v for k, v in RIDES.items() if k[0] in ("1", "66", "70", "86")})
     monkeypatch.setattr(places, "sleep", lambda seconds: None)  # no real wait between address searches
+    monkeypatch.setattr(alerts, "alerts_found", {"at": None, "data": None})  # no MBTA alerts remembered from an earlier test
     monkeypatch.setattr(places, "places_found", {})  # no address search remembered from an earlier test
     monkeypatch.setattr(reliability, "PARALLEL", 1)  # one bus at a time, so the requests come in a fixed order
     monkeypatch.setattr(urllib.request, "urlopen", fake.urlopen)  # reliability.py

@@ -11,7 +11,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Service | Cases | Faked | Run |
 | --- | --- | --- | --- |
-| `src/api` | 155 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
+| `src/api` | 158 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
 | `src/data` | 33 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 10 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
@@ -21,6 +21,14 @@ real code, with outside services faked. *System*: the real page in a real browse
 ## All tests
 
 ### `src/api/tests`
+
+#### `src/api/tests/test_alerts.py` (Unit)
+
+| Test | Cases | What it checks |
+| --- | --- | --- |
+| `test_only_alerts_on_the_proposed_routes_reach_the_page_and_gemini` | 1 | SEC -> Widener at 8:00 offers Bus 66 and Bus 86, both from N Harvard St @ Western Ave (2561) to Harvard (76123). Kept: a delay on the whole 66, and a stop move on the 86 at 2561 (where you get on). Left out: a stop move on the 86 at a stop you don't use, a delay on Bus 1 (not proposed), and a 66 detour that only starts the next day. |
+| `test_no_alerts_means_nothing_for_gemini` | 1 | With no alert on the trip's routes, Gemini isn't told about alerts at all (nothing to talk about). |
+| `test_alerts_down_still_gives_routes_and_isnt_asked_again` | 1 | The MBTA's alerts can't be reached: the routes still come back, the page is told the alerts are unknown (None), and the failure is remembered for 2 minutes, so the next chat doesn't ask again. |
 
 #### `src/api/tests/test_api.py` (Integration)
 
@@ -159,7 +167,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_shared_link_asks_its_question` | 1 | A shared link asks its question as soon as the page opens. |
 | `test_race_the_routes` | 1 | The race puts a dot on the map for every route plus the selected route's "latest" dot, and labels each on arrival. |
 | `test_details_journey_times` | 1 | Details shows the journey with the clock time of each step and the arrival range. |
-| `test_weather_alerts_and_route_lines` | 1 | The side cards: the weather now, the next hours, the trip's weather (with the heavy-snow note from our data), and the MBTA alert for our routes. Each route also gets the assistant's line. |
+| `test_weather_alerts_and_route_lines` | 1 | The side cards: the weather now, the next hours, the trip's weather (with the heavy-snow note from our data), and, once there is a trip, the MBTA alerts on its routes only (a delay on the 66; not the one on Bus 1). Each route also gets the assistant's line, and the 66's mentions its alert. |
 | `test_side_cards_when_their_services_are_down` | 1 | The MBTA alerts and the forecast can't be reached: each card says so, and the chat still works. |
 
 ### `src/data/tests`
