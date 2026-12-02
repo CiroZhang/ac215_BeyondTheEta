@@ -5,7 +5,7 @@ time; we measure how far MBTA buses actually stray from their schedules and show
 time for each option, so students can pick the trip least likely to make them late.
 
 We don't build a trip planner. The app compares the direct bus options and walking for trips between 84 places
-along MBTA routes 1, 66, 70 and 86 (Harvard, Allston, Brighton, Brookline, Longwood, Roxbury, Back Bay, Central
+along 30 MBTA bus routes (every bus into Harvard Square, and Harvard, Allston, Brighton, Brookline, Longwood, Roxbury, Back Bay, Central
 Square, MIT, Watertown, Waltham); later milestones plug into existing planners. Our value
 is the data: a year of MBTA scheduled vs. actual bus times and Cambridge construction reports.
 
@@ -209,7 +209,7 @@ docker compose up --build
 ```
 Then open http://localhost:8080/app and ask about a trip, for example "How do I get from the SEC to Widener at
 8:30?", "Longwood to Central Square at 9am" (two buses with a change) or "MIT to Widener to the SEC" (a trip with a
-stop). The app covers 84 places along MBTA buses 1, 66, 70 and 86 ([`src/api/README.md`](src/api/README.md)).
+stop). The app covers 84 named places, and any address near its 30 MBTA bus routes, ([`src/api/README.md`](src/api/README.md)).
 The api's interactive docs are at http://localhost:8000/docs.
 
 What happens, in order:
@@ -283,7 +283,7 @@ A service only needs the address of what it calls, so they are deployed in this 
 
 | Service | Address | Calls | Settings |
 | --- | --- | --- | --- |
-| `model` | https://model-229039346162.us-east4.run.app | MBTA (only for a bus due within 30 min), Open-Meteo weather | port 8001; 2 GiB memory for the live forests |
+| `model` | https://model-229039346162.us-east4.run.app | MBTA (only for a bus due within 30 min), Open-Meteo weather | port 8001; 4 GiB memory for the live forests |
 | `rag` | https://rag-229039346162.us-east4.run.app | nothing | port 8001; search index built into the image |
 | `api` | https://api-229039346162.us-east4.run.app | model, MBTA, Gemini (Vertex AI), rag | port 8000, `GOOGLE_CLOUD_PROJECT`, `MODEL_URL`, `RAG_URL` |
 | `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat`, `/warm` and `/health`) | `API_UPSTREAM` |
@@ -339,7 +339,7 @@ pipeline grades against the real arrivals. The monthly [pipeline](#ml-pipeline-v
 needs rebuilding when the service's code changes.
 
 - **Switch models by hand:** `gcloud run services update model --region us-east4 --update-env-vars LIVE_MODEL_DIR=/models/<snapshot>/live_model/<run>`
-  (each switch the pipeline makes is in `gs://beyond-the-eta-ml/models/serving-history.jsonl`).
+  (each switch the pipeline makes is in `gs://beyond-the-eta-ml/serving-history.jsonl`).
 - **Check** which model answers: `curl https://model-229039346162.us-east4.run.app/health` gives `model_version`.
 - **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests
   a minute): keep it in Secret Manager, let the services' account read it, and add
@@ -426,7 +426,7 @@ one timepoint stop on one trip, with its scheduled and actual time.
 
 **What `src/data` does** (details in [`src/data/README.md`](src/data/README.md)):
 1. Downloads the zip if it isn't on disk and records where and when it came from (`SOURCE.json`).
-2. Keeps routes 1, 66, 70 and 86 (the `ROUTES` setting), reading each month in chunks to keep memory low.
+2. Keeps the routes in the `ROUTES` setting (the pipeline uses 30: 1, 8, 15, 19, 38, 39, 43, 44, 47, 57, 60, 64, 65, 66, 68, 69, 70, 71, 73, 74, 75, 77, 78, 83, 85, 86, 87, 91, 96 and 109), reading each month in chunks to keep memory low.
 3. Converts times to Boston time and computes `delay_min` (actual − scheduled), `headway_min` (minutes since
    the previous bus at that stop), hour and day of week.
 4. Applies the cleaning rules (listed with their counts in [`src/data/README.md`](src/data/README.md)).

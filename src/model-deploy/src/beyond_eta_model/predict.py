@@ -31,7 +31,7 @@ def load(name: str) -> dict:
 
 
 # Loads live_forest.json and the 4 forests it names (5, 15, 30 min and "none") from LIVE_MODEL_DIR, once.
-# The default model: serve.py calls it at startup (~1.5 GB, hence 2 GiB on Cloud Run), predict() uses it every request.
+# The default model: serve.py calls it at startup (~2.3 GB with 30 routes, hence 4 GiB on Cloud Run), predict() uses it every request.
 @cache
 def load_live() -> tuple[dict, dict]:
     """The live forests (live_model.ipynb / train_live.py): settings, and one forest per horizon plus 'none'."""

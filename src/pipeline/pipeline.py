@@ -91,7 +91,7 @@ def evaluate_live(current_dir: str, out: str):
 #   LIVE_MODEL_DIR at the new folder (Cloud Run makes a new revision), checks that /health shows the new version and
 #   /predict answers, and on any failure points it back at the old folder and fails the run.
 # In the project: Step 5, the only step that changes what riders see. Every outcome is written to promotion.json and
-#   models/serving-history.jsonl.
+#   serving-history.jsonl.
 @dsl.component(base_image="python:3.12-slim", packages_to_install=["google-cloud-run>=0.10"])
 def promote(run_dir: str, service: str, service_models: str, bucket_models: str) -> str:
     import json
@@ -107,7 +107,7 @@ def promote(run_dir: str, service: str, service_models: str, bucket_models: str)
               "candidate_dir": decision["candidate_dir"], "previous_dir": decision["live_model_dir"]}
 
     # What it does: Adds the outcome (promoted, kept or rolled_back) to the run's record and writes it to this run's
-    #   promotion.json and to the shared models/serving-history.jsonl.
+    #   promotion.json and to the shared serving-history.jsonl.
     # In the project: Every path through promote ends here, so each run leaves a record of what it did to the live
     #   app.
     def finish(status: str, **extra) -> str:

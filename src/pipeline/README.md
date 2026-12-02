@@ -17,7 +17,7 @@ data ────────────┼──> train_live ──> promote
 | **data** | `data:v2` | MBTA's yearly zips (downloads the years it needs) | `data/processed/<snapshot>/`: the latest **12 months** (e.g. Nov 2025 - Oct 2026), skipped if that snapshot exists |
 | **train_live** (8 vCPU, 32 GB) | `model-training:v2`, `train_live.py` | the snapshot; the live model | `models/<snapshot>/live_model/<run>/` (4 forests, `live_forest.json`, `stop_lookup.json`, `ride_times.json`, `metrics.json`); `pipeline-runs/<run>/decision.json`; W&B |
 | **evaluate_live** | `model-training:v2`, `evaluate_live.py` | `prediction-logs/` (what the service predicted) + the snapshot (what the buses did) | `pipeline-runs/<run>/live_eval.json`: MAE and coverage on real buses, per forest; W&B |
-| **promote** | python (google-cloud-run) | `decision.json` | a new Cloud Run revision pointing at the new folder; `pipeline-runs/<run>/promotion.json`; `models/serving-history.jsonl` |
+| **promote** | python (google-cloud-run) | `decision.json` | a new Cloud Run revision pointing at the new folder; `pipeline-runs/<run>/promotion.json`; `serving-history.jsonl` |
 
 All paths are in the bucket `gs://beyond-the-eta-ml`, which Vertex AI mounts at `/gcs/beyond-the-eta-ml/`.
 
@@ -45,7 +45,7 @@ The pipeline changes what riders see with no one watching, so every step can onl
 | **One run at a time, no caching** | schedule | Two runs can't switch the service at once; every run really retrains |
 
 Every outcome is written down: `decision.json` (each check and why), `promotion.json` and a line in
-`models/serving-history.jsonl` (`promoted`, `kept` or `rolled_back`, with the revision). A rolled-back run shows as
+`serving-history.jsonl` (`promoted`, `kept` or `rolled_back`, with the revision). A rolled-back run shows as
 **failed** in Vertex AI, so it is noticed; a `kept` run succeeds (keeping the live model is a normal outcome).
 
 ## Knowing when predictions get worse
@@ -87,7 +87,7 @@ per request there. A new model is just a new `LIVE_MODEL_DIR`, with no rebuild. 
 ```bash
 gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5
 gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5 --region us-east4 \
-  --port 8001 --memory 2Gi --cpu-boost --max-instances 2 --allow-unauthenticated --execution-environment gen2 \
+  --port 8001 --memory 4Gi --cpu-boost --max-instances 2 --allow-unauthenticated --execution-environment gen2 \
   --add-volume 'name=models,type=cloud-storage,bucket=beyond-the-eta-ml,readonly=true,mount-options=only-dir=models;implicit-dirs' \
   --add-volume-mount volume=models,mount-path=/models \
   --add-volume 'name=predlogs,type=cloud-storage,bucket=beyond-the-eta-ml,mount-options=only-dir=prediction-logs;implicit-dirs' \
@@ -136,7 +136,7 @@ The schedule is listed in Vertex AI → Pipelines → Schedules, where it can be
 (`gcloud ai schedules list --region us-central1`). It runs at most one pipeline at a time.
 
 **Results:** the run graph and each step's log in Vertex AI → Pipelines; `decision.json`, `live_eval.json` and
-`promotion.json` in `gs://beyond-the-eta-ml/pipeline-runs/<run>/`; each switch in `models/serving-history.jsonl`;
+`promotion.json` in `gs://beyond-the-eta-ml/pipeline-runs/<run>/`; each switch in `serving-history.jsonl`;
 the runs in the W&B project `beyond-the-eta`.
 
 **Undo a switch by hand:** point the service back at the previous folder (listed in `serving-history.jsonl`):

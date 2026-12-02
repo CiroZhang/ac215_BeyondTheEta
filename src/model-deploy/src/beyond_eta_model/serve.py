@@ -8,7 +8,7 @@ from .predict import load, load_live, model_version, predict
 
 
 # Runs once when the service starts: loads the model folder (4 forests + 2 lookup files) into memory (~1.5 GB, a few seconds).
-# Why Cloud Run needs 2 GiB, and why the first request after the service has been idle (a cold start) is slow.
+# Why Cloud Run needs 4 GiB, and why the first request after the service has been idle (a cold start) is slow.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load weights once at startup so the first request is fast."""

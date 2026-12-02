@@ -40,7 +40,7 @@ LEVEL = 0.8
 QUANTILES = [0.1, 0.5, 0.9]
 PARAMS = dict(n_estimators=100, min_samples_leaf=10, max_samples=0.2)  # intervals.ipynb, section 3
 # With many routes (30 since Dec 2026, about 8x the rows of the first 4), each tree still learns from at most this many
-# rows, so a forest stays about the size it was (~90 MB) and the model service still fits in 2 GiB. And calibration and
+# rows, so a forest stays a manageable size (~140 MB with 30 routes; the model service has 4 GiB). And calibration and
 # scoring use a random sample of at most this many rows, which is plenty for the shift and the scores and keeps the
 # (slow) quantile predictions bounded.
 MAX_ROWS_PER_TREE = 250_000

@@ -1,6 +1,6 @@
 # Model Deploy
 
-Serves the bus-delay models: when a bus will reach a stop, with an 80% range, for MBTA routes 1, 66, 70 and 86. By default
+Serves the bus-delay models: when a bus will reach a stop, with an 80% range, for 30 MBTA bus routes (1, 8, 15, 19, 38, 39, 43, 44, 47, 57, 60, 64, 65, 66, 68, 69, 70, 71, 73, 74, 75, 77, 78, 83, 85, 86, 87, 91, 96 and 109). By default
 it uses **live data**: how late the bus is right now (MBTA V3 API), with one quantile forest per horizon. It also returns the
 weather forecast for that hour (Open-Meteo). The models are trained in [`../model-training`](../model-training/README.md)
 (`live_model.ipynb`, then monthly by the [pipeline](../pipeline/README.md) with `train_live.py`). The live model is **not
