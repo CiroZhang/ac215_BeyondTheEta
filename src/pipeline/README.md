@@ -48,6 +48,28 @@ Every outcome is written down: `decision.json` (each check and why), `promotion.
 `models/serving-history.jsonl` (`promoted`, `kept` or `rolled_back`, with the revision). A rolled-back run shows as
 **failed** in Vertex AI, so it is noticed; a `kept` run succeeds (keeping the live model is a normal outcome).
 
+## Knowing when predictions get worse
+Every prediction the service makes is logged (`prediction-logs/`, one record per stop: the predicted time and range,
+which forest, the live reading, the model version). Each month `evaluate_live` matches them with the arrivals MBTA has
+since published and writes `pipeline-runs/<run>/live_eval.json`: MAE, how many real buses fell inside the 80% range,
+and the mean error, overall and per forest, next to what the model scored on its own test days. It raises an alert when:
+
+| Rule | Limit | Means |
+|---|---|---|
+| Coverage | under 70% of real buses inside the 80% range (a forest with at least 200 graded stops) | the ranges are too narrow now |
+| MAE | more than 1 min worse than the model's own test-day MAE | the model has drifted |
+| Bias | predictions on average more than 2 min early or late (all forests) | something systematic changed (or broke) |
+
+Each alert is in `live_eval.json` (`alerts`) and logged as an ERROR line with `"event": "live_model_alert"`. To get an
+email for it (one-time setup), make a log-based metric and an alert policy on it:
+```bash
+gcloud logging metrics create live_model_alerts --description="Live model alerts from evaluate_live" \
+  --log-filter='resource.type="ml_job" AND textPayload:"live_model_alert"'
+# then Cloud Monitoring -> Alerting -> Create policy -> metric logging/user/live_model_alerts, above 0 -> email
+```
+The weekday bug of Nov 28 (the model saw every weekday as unknown) is the kind of failure these rules catch on the
+first monthly run; the tests in `src/model-training/tests/test_live_pipeline.py` check each rule.
+
 ## Failure cases
 | What fails | What happens | Riders |
 |---|---|---|

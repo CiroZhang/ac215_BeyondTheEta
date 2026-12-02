@@ -7,16 +7,36 @@ Results: the repo's **Actions** tab, and the checks shown next to each commit an
 
 ## Jobs and checks
 
-Three jobs, 11 checks, all in parallel. A failure in one check does not stop the others.
+First `Changes` works out which services the push or pull request touched ([`changed_services.py`](changed_services.py)):
+a file under `src/<service>/` tests and builds only that service, so for example new RAG documents rebuild and test rag
+and leave the model service alone. A frontend change also runs the api tests (they include browser tests of the page).
+A change to the workflow, `changed_services.py` or `ruff.toml` runs everything; a docs-only change runs lint only; a
+new branch (no base to compare with) runs everything. Then lint, and the tests and builds it picked, all in parallel; a
+failure in one check does not stop the others.
 
 | Check | Runs | Fails when |
 | --- | --- | --- |
-| `Lint` | `uvx ruff check .` (settings in [`ruff.toml`](../ruff.toml)); `npm run lint` in `src/frontend` (ESLint on the script in `index.html`, settings in `eslint.config.mjs`); `docker compose config --quiet` | any lint error, or `docker-compose.yml` is invalid |
+| `Changes` | `git diff --name-only <base> <head> \| python3 .github/changed_services.py` | never on its own; it only picks the services |
+| `Lint` | `uvx ruff check .` (settings in [`ruff.toml`](../ruff.toml)); `npm run lint` in `src/frontend` (ESLint on the script in `index.html`, settings in `eslint.config.mjs`); `docker compose config --quiet`; the tests of `changed_services.py` | any lint error, `docker-compose.yml` is invalid, or the service picking is wrong |
 | `Test (api)`, `Test (data)`, `Test (model-deploy)`, `Test (model-training)`, `Test (rag)` | `uv sync --locked`, then `pytest --cov=<package> --cov-fail-under=50` in `src/<service>` | a test fails, coverage is under 50%, or `uv.lock` is out of date |
 | `Build (data)`, `Build (model-training)`, `Build (model-deploy)`, `Build (rag)`, `Build (api)`, `Build (frontend)` | `docker build` of `src/<service>`; nothing is pushed | the image does not build |
 
 Each test check's summary page shows the number of tests passed and a coverage table per file. The JUnit results
 (`junit.xml`) and coverage report (`coverage.xml`) are attached to the run as artifacts.
+
+## Test strategy
+
+Three levels, each run by `pytest` in its service's folder (and by CI). A list of every test, by service and file, is in
+[`docs/testing.md`](../docs/testing.md).
+
+| Level | What it checks | Examples |
+| --- | --- | --- |
+| Unit | one function on small hand-made inputs | the go-live gate and the alert rules (`model-training`), cleaning rules (`data`), the live features and forest choice (`model-deploy`), route scoring (`api`), which services CI runs (`.github`) |
+| Integration | a service end to end through its real code, with outside services faked | `/chat` through FastAPI with fake Gemini, MBTA, model and rag (`api`); `/predict` and `/health` with a stand-in model folder (`model-deploy`); a whole `train_live.py` run on a made-up snapshot (`model-training`); the data step from CSV to snapshot (`data`) |
+| System | the real page in a real browser (Chrome) talking to the real api, outside services faked | `api/tests/test_system.py`: a question, its routes, map, details, errors, New chat, places |
+
+Fakes instead of outside services (Gemini, the MBTA, Open-Meteo, Cloud Storage) keep the tests offline, fast and the
+same every run; each service's `tests/conftest.py` sets them up.
 
 ## Test suites
 
@@ -27,8 +47,8 @@ All tests run offline: outside services are replaced by fakes, so CI needs no Go
 | api | `beyond_eta_api` | 148 | Gemini, MBTA, the model, rag and the walking router (`tests/conftest.py`); 16 of them drive the page in Chrome, with the weather and MBTA alerts faked too |
 | data | `beyond_eta_data` | 32 | the MBTA download, using small sample CSVs |
 | model-deploy | `beyond_eta_model` | 37 | MBTA live data and weather (including failures and the pause after repeated failures); a stand-in model folder (`tests/fixtures/model/` + small forests) when a real one (~360 MB, in Cloud Storage) isn't in `weights/` |
-| model-training | `src` (the pipeline's scripts) | 6 | a small made-up snapshot, for the gate, calibration, grading, lookups and a full `train_live.py` run |
-| rag | `beyond_eta_rag` | 18 | the city website; a small offline embedding in place of Chroma's ~80 MB model; PDFs generated in the test |
+| model-training | `src` (the pipeline's scripts) | 10 | a small made-up snapshot, for the gate, calibration, grading, the alert rules, lookups, the weekday encoding and a full `train_live.py` run |
+| rag | `beyond_eta_rag` | 22 | the city website; a small offline embedding in place of Chroma's ~80 MB model; PDFs generated in the test |
 
 Tools: [pytest](https://docs.pytest.org/) and [pytest-cov](https://pytest-cov.readthedocs.io/) (dev dependencies in
 each service's `pyproject.toml`), [ruff](https://docs.astral.sh/ruff/), [ESLint](https://eslint.org/).

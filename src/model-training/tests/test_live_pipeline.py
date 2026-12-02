@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from evaluate_live import match, read_logs, summarize
+from evaluate_live import alerts, match, read_logs, summarize
 from train_live import conformal_shift, gate
 
 
@@ -111,6 +111,19 @@ def test_train_live_end_to_end_and_same_data_is_never_switched(tmp_path, monkeyp
     second = run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run2", current=str(folder))
     assert not second["promote"]
     assert any("same data snapshot" in r for c in second["checks"] for r in c["reasons"])
+    assert json.loads((folder / "live_forest.json").read_text())["features_version"] == 2
+
+
+# Same data but fixed training code (the live model has an older features_version): the guard lets it through.
+def test_same_data_with_fixed_training_code_may_replace_the_live_model(tmp_path, monkeypatch):
+    fake_snapshot(tmp_path / "data")
+    run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run1")
+    folder = tmp_path / "models" / "snap1" / "live_model" / "run1"
+    meta = json.loads((folder / "live_forest.json").read_text())
+    del meta["features_version"]  # like the model trained before the weekday fix
+    (folder / "live_forest.json").write_text(json.dumps(meta))
+    second = run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run2", current=str(folder))
+    assert not any("same data snapshot" in r for c in second["checks"] for r in c.get("reasons", []))
 
 
 def test_lookups_from_the_snapshot(tmp_path):
@@ -122,3 +135,41 @@ def test_lookups_from_the_snapshot(tmp_path):
     # timepoints are 10 min apart in the timetable; the first trip leaves timepoint 1 at 7:10 Boston time
     assert rides["1|Inbound|1-1|1-4"]["all"] == 30.0 and rides["1|Inbound|1-1|1-4"]["by_hour"]["7"] == 30.0
     assert "1|Inbound|1-4|1-1" not in rides  # only forward along the trip
+
+
+# The weekday must reach the model as the same text the model service sends ("0" to "6"). The Nov 2025 - Oct 2026
+# snapshot stores it as a float (2.0); as text that was "2.0", so the model served from Nov 28 saw every weekday as
+# unknown. load_snapshot() now gives "0" to "6" whatever the snapshot's type.
+def test_weekday_is_the_text_the_service_sends(tmp_path):
+    from features import load_snapshot
+    fake_snapshot(tmp_path)
+    path = tmp_path / "processed" / "snap1" / "stop_events.parquet"
+    df = pd.read_parquet(path)
+    df["day_of_week"] = df["day_of_week"].astype("float64")  # like the real snapshot
+    df.to_parquet(path)
+    _, loaded = load_snapshot(tmp_path)
+    assert set(loaded["day_of_week"]) <= {"0", "1", "2", "3", "4", "5", "6"}
+    serving = pd.Series(pd.to_datetime(["2026-03-02 08:00"])).dt.dayofweek.astype(str)  # as predict.features() does
+    assert serving[0] in set(loaded["day_of_week"])
+
+
+def graded(predictions, cover, mae, mean_error=0.0):
+    return {"predictions": predictions, "buses": predictions, "mae_min": mae, "cover_%": cover, "width_min": 8.0,
+            "mean_error_min": mean_error}
+
+
+# The live model behaves as it promised on its test days: no alert.
+def test_no_alert_when_the_live_model_keeps_its_promise():
+    report = {"promised_on_test_days": {"15": {"mae_min": 2.8}, "none": {"mae_min": 4.0}},
+              "by_forest": {"15": graded(500, 78.0, 3.1), "none": graded(900, 79.5, 4.2)}, "overall": graded(1400, 79, 3.8, -0.4)}
+    assert alerts(report) == []
+
+
+# Coverage far under 80%, MAE well above what was promised, and predictions leaning early: each raises its alert.
+# (The weekday bug of Nov 28 would have shown as all three.) Too few graded stops are not judged.
+def test_alerts_when_predictions_get_worse():
+    report = {"promised_on_test_days": {"15": {"mae_min": 2.8}, "none": {"mae_min": 4.0}},
+              "by_forest": {"15": graded(500, 61.0, 4.6), "none": graded(900, 79.0, 4.1), "5": graded(20, 10.0, 9.0)},
+              "overall": graded(1420, 70.0, 4.3, -3.4)}
+    found = {(a["forest"], a["rule"]) for a in alerts(report)}
+    assert found == {("15", "coverage"), ("15", "mae"), ("all", "bias")}
