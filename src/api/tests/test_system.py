@@ -292,10 +292,12 @@ def test_weather_alerts_and_route_lines(site, page):
     sync_api.expect(page.locator("#wxText")).to_contain_text("Light snow")
     sync_api.expect(page.locator("#wxHours > div")).to_have_count(8)
     sync_api.expect(page.locator("#wxWarn")).to_contain_text("Heavy snow in the next 12 hours")
+    sync_api.expect(page.locator("#wxSay")).to_contain_text("Heavy snow right now")
     sync_api.expect(page.locator(".alert .kind")).to_have_text("6686Stop move")  # signs for 66 and 86 only, then the effect
     page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
     sync_api.expect(page.locator(".wx-chip")).to_have_text("🌨️ 33°F")
     sync_api.expect(page.locator("#wxTrip")).to_contain_text("Heavy snow then")
+    sync_api.expect(page.locator("#wxSay")).to_contain_text("Heavy snow around 8:00 AM. In our 2025 data buses ran about twice as late")
     sync_api.expect(page.locator(".tl-row").first.locator(".say")).to_contain_text("My pick")
     sync_api.expect(page.locator("#resultsArea .results")).to_have_count(1)  # on the right, next to the chat
 

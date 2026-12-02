@@ -426,6 +426,7 @@
     <div class="wx-now"><span class="wx-icon" id="wxIcon" aria-hidden="true">&#127777;&#65039;</span>
       <div><div class="wx-temp" id="wxTemp">0°F</div><div class="muted small" id="wxText">Loading the forecast…</div></div></div>
     <div class="wx-hours" id="wxHours"></div>
+    <div class="say" id="wxSay" style="margin-top: 12px"></div>
     <div class="wx-trip hidden" id="wxTrip"></div>
     <div id="wxWarn"></div>
     <div class="wx-fact">Weather isn't a model input: in our tests it made predictions worse, since a bus's live delay already reflects it.</div>
@@ -1176,8 +1177,29 @@
       return `<div class="${t === tripKey ? "trip-hour" : ""}" title="${hs.text}"><span>${i ? fmt(toMinute(t.slice(11))).replace(":00", "") : "Now"}</span>`
         + `<span class="e">${hs.icon}</span><span class="t">${Math.round(h.temperature_2m[j])}°</span><span class="p">${p >= 20 ? `${p}%` : ""}</span></div>`;
     }).join("");
+    if (!tripKey) {
+      $("wxSay").textContent = weatherSay({ code: c.weather_code, temp: Math.round(c.temperature_2m), snow: h.snowfall[start] ?? 0,
+        rain: h.precipitation_probability[start] ?? 0 });
+    }
     const snowy = h.time.slice(start, start + 12).some((t, i) => h.snowfall[start + i] >= HEAVY_SNOW_CM_H);
     $("wxWarn").innerHTML = snowy ? '<div class="wx-warn">❄️ <b>Heavy snow in the next 12 hours.</b> In our 2025 data buses ran about twice as late while it snowed hard.</div>' : "";
+  }
+
+  // The assistant's line about the weather, from what our 2025 data showed (research/model/improvements.ipynb): only
+  // heavy snow (0.5 cm/h or more) clearly makes buses late, about twice as late; rain adds at most about 30 seconds;
+  // temperature follows the season, not lateness. With a trip, it speaks about that hour and the recommended route.
+  function weatherSay({ code, temp, snow, rain }, trip = null) {
+    const when = trip ? `around ${fmt(trip.leave)}` : "right now";
+    const walkPick = trip && !trip.best.bus;
+    if (snow >= HEAVY_SNOW_CM_H) return `Heavy snow ${when}. In our 2025 data buses ran about twice as late in heavy snow, so give yourself extra time${walkPick ? ", and walking will be slow too" : ""}.`;
+    if ([71, 73, 77, 85].includes(code)) return `Light snow ${when}. In our data light snow didn't make buses later, but sidewalks can be slippery.`;
+    if (rain >= 50 || [61, 63, 65, 80, 81, 82, 95, 96, 99].includes(code)) {
+      return walkPick ? `Rain is likely ${when}. Walking is my pick, but the bus is close behind if you'd rather stay dry.`
+        : `Rain is likely ${when}. In our data rain added at most about 30 seconds to bus trips, so the times still hold. Bring an umbrella for the walk to the stop.`;
+    }
+    if (temp <= 25) return `It's cold ${when} (${temp}°F). Cold doesn't slow buses in our data, but the wait will feel long, so time your walk to the stop with the departures.`;
+    if (temp >= 85) return `Hot ${when} (${temp}°F). Heat doesn't slow buses in our data; a short wait in the shade beats a long walk.`;
+    return `Nice ${when}. Weather barely moves bus times in our data. What matters most is how late your bus is running right now.`;
   }
 
   // The forecast for when a trip leaves (today or tomorrow, the api's rule): a chip on the results card and a line in
@@ -1199,6 +1221,8 @@
       + `${h.precipitation_probability[j] >= 20 ? ` · ${h.precipitation_probability[j]}% chance of rain or snow` : ""}`
       + (snow ? "<br>❄️ Heavy snow then: buses ran about twice as late in heavy snow in 2025." : "");
     renderWeather(key);
+    $("wxSay").textContent = weatherSay({ code: h.weather_code[j], temp, snow: h.snowfall[j], rain: h.precipitation_probability[j] },
+      { leave: block.leave, best: block.routes[0] });
   }
 
   // ---- MBTA service alerts for our four routes (detours, stop moves, delays), fetched by the browser every 5 minutes. ----
