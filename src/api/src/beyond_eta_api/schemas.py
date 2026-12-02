@@ -76,6 +76,13 @@ class TripRequest(BaseModel):
     # (origin or destination is "other"), plan_trip() looks this text up by address instead.
     origin_as_written: str | None = None
     destination_as_written: str | None = None
+    # Gemini's best guess at a place that isn't in our list, so a typo or a vague name still works: the full, correctly
+    # spelled name and street address ("Conant Hall, 36 Oxford St, Cambridge, MA" for "connant hall"), searched when what
+    # the user wrote isn't found; and, as a last resort, the listed place closest to it.
+    origin_search: str | None = None
+    destination_search: str | None = None
+    origin_near: PlaceName | None = None
+    destination_near: PlaceName | None = None
 
 
 # One passage from a past Cambridge construction report, with the report's name, page and link.

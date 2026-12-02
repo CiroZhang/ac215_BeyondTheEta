@@ -388,3 +388,24 @@ def test_a_place_is_searched_only_once(gemini, services):
     for _ in range(2):
         client.post("/chat", json={"message": "Canaday Hall to the SEC"})
     assert sum(u.startswith(places.GEOCODER_URL) for u in services.urls()) == 1
+
+
+# A typo the address search can't find ("connant hall"): Gemini's corrected full address is searched next, and the
+# trip is planned from it, still named as the user wrote it.
+def test_gemini_best_guess_address_is_searched_when_the_wording_isnt_found(gemini, services):
+    gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None, origin_as_written="connant hall",
+                              origin_search="Conant Hall, 36 Oxford St, Cambridge, MA")
+    services.geo["Conant Hall, 36 Oxford St, Cambridge, MA"] = [{"lat": "42.37779", "lon": "-71.11488"}]
+    data = client.post("/chat", json={"message": "connant hall to the SEC at 8"}).json()
+    assert data["trips"][0]["trip"]["origin"] == "connant hall" and data["trips"][0]["routes"]
+    assert "approximated" not in gemini.facts() and "not_covered" not in gemini.facts()
+
+
+# Neither search finds it, but Gemini knows the closest listed place: the trip is planned from there, and Gemini is told
+# so it can say it planned from the closest place it knows.
+def test_closest_listed_place_is_the_last_resort(gemini, services):
+    gemini.trip = TripRequest(origin="other", destination=SEC, leave_at="08:00", route=None, origin_as_written="my friend's dorm",
+                              origin_search="Thayer Hall, Harvard Yard", origin_near=WIDENER)
+    data = client.post("/chat", json={"message": "my friend's dorm to the SEC"}).json()
+    assert data["trips"][0]["trip"]["origin"] == WIDENER
+    assert gemini.facts()["approximated"] == [{"asked": "my friend's dorm", "used": WIDENER}]

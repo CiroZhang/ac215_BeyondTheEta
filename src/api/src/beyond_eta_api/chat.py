@@ -23,6 +23,8 @@ MODEL = "gemini-3.5-flash-lite"
 READ = """You read one message sent to a Boston-area transit app and fill in the trip fields.
 - origin, destination: the start and the final destination, each exactly as named in the list of places below. Match what the user wrote to the closest place in the list, including nicknames and a place right next to a listed one. A place the list doesn't cover is "other". Take them from the new message; a place it doesn't name comes from the trip in the conversation. If there is none, or the user's place could mean several places in the list (like "the hospital"), use null.
 - origin_as_written, destination_as_written: the start and the final destination exactly as the user wrote them (like "Canaday Hall" or "1 Oxford St"), whether or not they are in the list; null when not given.
+- origin_search, destination_search: when that place is "other", try your best to say where it is: its full, correctly spelled name and street address in Greater Boston, as a map search would find it, from what you know (fix typos and nicknames: "connant hall" is "Conant Hall, 36 Oxford St, Cambridge, MA"; "the CS building" is "Science and Engineering Complex, 150 Western Ave, Allston, MA"). null when the place is in the list or you have no idea where it is.
+- origin_near, destination_near: when that place is "other" and you know roughly where it is, the place in the list closest to it (within about a 20-minute walk), else null. It is only used if the address search finds nothing.
 - stops: places the user wants to go through on the way, in order, named the same way (for "A to B to C", B), else an empty list.
 - leave_at: the leave time as 24-hour "HH:MM" from the new message, else from the trip in the conversation, else null.
 - route: "Bus <number>" (one of """ + ", ".join(ROUTES) + """) or "Walk" if the message asks about one of them, else null.
@@ -34,6 +36,8 @@ WRITE = """You write the reply for Beyond the ETA, an app that compares how reli
 Use only the facts in the JSON you're given. Never invent times, routes or delays.
 Answer the new message using the conversation. Don't repeat the last answer. If the message isn't about the trip, reply briefly and kindly, then offer to help with the trip.
 If missing is given, ask for those places (the start, the destination). If the message named a place that could mean several, ask which one.
+If approximated is given, a place wasn't found exactly, so the trip was planned from or to the closest place the app knows: say so briefly ("I planned it from Harvard Square, the closest place I know to ...").
+Never say the app isn't set up for a place, or doesn't cover it, unless not_covered says so.
 If not_covered is given, say the app doesn't cover that place (the start, a stop, the destination) yet. It covers places near its bus routes: Harvard Square and the whole Harvard campus, Cambridge, Somerville, Allston, Brighton, Brookline, Longwood, the Fenway, Mission Hill, Jamaica Plain, Roxbury, Back Bay, Central Square, MIT, Watertown, Belmont, Arlington and Waltham.
 If trips is empty and none of these apply, there is no trip to show. Say in a friendly way what the app can do.
 The Coverage button at the top of the page lists the areas the app covers and the buses in each. Point to it when a place isn't covered or the user asks what is covered.
@@ -158,7 +162,8 @@ def leg_reply_facts(leg: PlannedLeg) -> dict:
 
 
 # Collects everything Gemini needs to write the reply: the conversation, each leg with its routes and clock times, the
-# notices, and any problem finding the trip (problems: missing or not_covered).
+# notices, and any problem finding the trip (problems: missing, not_covered, or approximated when a place was replaced
+# by the closest listed one).
 # Called by chat_reply() before the writing request; working out the times here means Gemini never calculates them.
 def build_reply_facts(conversation: str, message: str, trip_request: TripRequest, leave_day: str,
                       legs: list[PlannedLeg], notices: list[Notice], problems: dict,
@@ -202,9 +207,25 @@ def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple
     names = [trip_request.origin, *trip_request.stops, trip_request.destination]
     labels = ["start", *[f"stop {n}" for n in range(1, len(trip_request.stops) + 1)], "destination"]
     # A place not in our list ("other") is looked up by what the user wrote, e.g. a dorm or a street address.
-    written = [trip_request.origin_as_written, *[None] * len(trip_request.stops), trip_request.destination_as_written]
-    places = [find_place(name) or (search_place(text) if name == "other" and text else None)
-              for name, text in zip(names, written, strict=True)]
+    # If that isn't found, Gemini's best guess at its full address is searched, and as a last resort the listed place
+    # Gemini says is closest is used (the reply then says so).
+    blank = [None] * len(trip_request.stops)
+    written = [trip_request.origin_as_written, *blank, trip_request.destination_as_written]
+    guessed = [trip_request.origin_search, *blank, trip_request.destination_search]
+    nearby = [trip_request.origin_near, *blank, trip_request.destination_near]
+    places, approximated = [], []
+    for name, text, guess, near in zip(names, written, guessed, nearby, strict=True):
+        place = find_place(name)
+        if place is None and name == "other":
+            for query in dict.fromkeys(q for q in (text, guess) if q):  # each different text once
+                place = search_place(query)
+                if place is not None:
+                    place = place.model_copy(update={"name": text or query})
+                    break
+            if place is None and near and near != "other":
+                place = find_place(near)
+                approximated.append({"asked": text or guess, "used": near})
+        places.append(place)
     not_covered = [label for label, place in zip(labels, places, strict=True) if place is None]
     if not_covered:
         return [], {"not_covered": not_covered}
@@ -216,7 +237,7 @@ def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple
         if not leg.routes:
             break
         leave_minutes += leg.routes[0].med
-    return legs, {}
+    return legs, {"approximated": approximated} if approximated else {}
 
 
 # Answers one chat message with a reply, the trip, the ranked routes and any construction notices.
