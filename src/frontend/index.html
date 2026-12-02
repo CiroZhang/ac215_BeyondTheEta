@@ -1203,18 +1203,21 @@
     $("wxWarn").innerHTML = snowy ? '<div class="wx-warn">❄️ <b>Heavy snow in the next 12 hours.</b> Buses often run late in it, so leave some extra time.</div>' : "";
   }
 
-  // The assistant's friendly line about the weather: what to bring or do, for now or for the trip's hour. Heavy snow is
-  // the one weather that clearly made buses late in our 2025 data, so that's when it suggests leaving earlier.
+  // The assistant's friendly line about the weather: what to bring, and when it's worth leaving a bit earlier. Bad
+  // weather slows the walk to and from the bus even though the model doesn't use weather, and heavy snow made buses
+  // late in our 2025 data. Just a comment, no numbers.
   function weatherSay({ code, temp, snow, rain }, trip = null) {
     const when = trip ? `around ${fmt(trip.leave)}` : "right now";
     const walkPick = trip && !trip.best.bus;
-    if (snow >= HEAVY_SNOW_CM_H) return `Heavy snow ${when} ❄️ Buses tend to run late in this, so I'd head out a bit earlier just in case.`;
-    if ([71, 73, 77, 85, 86].includes(code)) return `A little snow ${when} 🌨️ Bundle up and watch your step on the sidewalk.`;
-    if (rain >= 50 || [51, 53, 55, 61, 63, 65, 66, 67, 80, 81, 82].includes(code)) {
+    if (snow >= HEAVY_SNOW_CM_H) return `Heavy snow ${when} ❄️ Buses tend to run late in this and the sidewalks will be slow going, so I'd leave a bit earlier just in case.`;
+    if ([56, 57, 66, 67].includes(code)) return `Freezing rain ${when} 🧊 Sidewalks will be icy, so take your time and leave a little earlier.`;
+    if ([71, 73, 77, 85, 86].includes(code)) return `A little snow ${when} 🌨️ Bundle up, and leave a few minutes early since slippery sidewalks slow you down.`;
+    if ([95, 96, 99].includes(code)) return `Thunderstorms ${when} ⛈️ Wait somewhere sheltered, and give yourself some extra time.`;
+    if ([65, 82].includes(code)) return `Heavy rain ${when} 🌧️ Grab an umbrella and good shoes, and leave a little earlier than usual.`;
+    if (rain >= 50 || [51, 53, 55, 61, 63, 80, 81].includes(code)) {
       return walkPick ? `Looks like rain ${when} ☔ Grab an umbrella, or hop on the bus if you'd rather stay dry.`
         : `Looks like rain ${when} ☔ Grab an umbrella for the walk to the stop.`;
     }
-    if ([95, 96, 99].includes(code)) return `Thunderstorms ${when} ⛈️ Wait somewhere sheltered and keep an eye on the time.`;
     if ([45, 48].includes(code)) return `Foggy ${when} 🌫️ Take it easy crossing the streets.`;
     if (temp <= 25) return `Brr, ${temp}°F ${when} 🥶 Dress warm, and try not to wait at the stop longer than you need to.`;
     if (temp <= 45) return `Chilly, ${temp}°F ${when}. A jacket's a good idea.`;
