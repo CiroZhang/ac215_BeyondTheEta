@@ -42,7 +42,7 @@ The raw OpenAPI spec is at `/openapi.json` on the same addresses.
 | --- | --- | --- | --- |
 | **api** | the browser, through the frontend's nginx | `GET /health`, `POST /chat` | FastAPI |
 | **model** | the api (`MODEL_URL`) | `GET /health`, `POST /predict` | FastAPI |
-| **rag** | the api (`RAG_URL`) | `GET /health`, `GET /search` | FastAPI + ChromaDB |
+| **rag** | the api (`RAG_URL`) | `GET /health`, `GET /version`, `GET /search` | FastAPI + ChromaDB |
 | **frontend** | the browser | `/`, `/app` (page); forwards `/chat` and `/health` to the api | nginx |
 
 One chat request moves through the services like this:
@@ -341,12 +341,41 @@ the server doesn't start.
 
 ### GET /health
 
-Answers once the server is up and the index is open. Docker Compose waits for this before starting the api.
+Answers once the server is up and the index is open, with the index's version. Docker Compose waits for this
+before starting the api.
 
 **Response `200 OK`**
 
 ```json
-{"status": "ok"}
+{"status": "ok", "index_version": "96726ce3a6a9"}
+```
+
+`index_version` is `null` for an index built before versioning.
+
+---
+
+### GET /version
+
+What the running index was built from. The version ID is a hash of the reports' SHA-256s, the chunk settings,
+the embedding model and the ingest code, so the same inputs always give the same ID
+([index versioning](../../../src/rag/README.md#index-versioning)).
+
+**Response `200 OK`**
+
+```json
+{"index_version": "96726ce3a6a9", "built_at": "2026-12-02T05:24:22+00:00", "reports": 141, "chunks": 3051,
+ "newest_report": "2026 Week of November 23", "report_years": [2022, 2026],
+ "chunk_words": 120, "chunk_step": 100, "embedding_model": "all-MiniLM-L6-v2"}
+```
+
+#### Errors
+
+| Status | When | Body |
+| --- | --- | --- |
+| `404 Not Found` | the index has no `index_manifest.json` (built before versioning) | `{"detail": "This index has no index_manifest.json; rebuild it with ingest"}` |
+
+```bash
+curl "http://localhost:8002/version"   # local
 ```
 
 ---
