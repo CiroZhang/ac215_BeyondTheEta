@@ -165,9 +165,9 @@ def log_to_wandb(config: dict, summary: dict) -> None:
     try:
         import wandb
         run = wandb.init(entity="beyond-the-eta", project="beyond-the-eta", job_type="live-model", config=config)
-        for check in summary["decision"]["checks"]:
-            run.log({f"{check['forest']}/{k}": v for k, v in check["new"].items()} |
-                    {f"{check['forest']}/live_{k}": v for k, v in (check["live"] or {}).items()})
+        for check in summary["decision"]["checks"]:  # the "same data" check has no scores of its own
+            run.log({f"{check['forest']}/{k}": v for k, v in (check.get("new") or {}).items()} |
+                    {f"{check['forest']}/live_{k}": v for k, v in (check.get("live") or {}).items()})
         run.summary.update(summary)
         run.finish()
     except Exception as e:  # noqa: BLE001 - same: W&B failing only means this run isn't tracked

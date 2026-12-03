@@ -14,7 +14,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `src/api` | 161 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
 | `src/data` | 33 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
-| `src/model-training` | 11 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
+| `src/model-training` | 12 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
 | `src/rag` | 28 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
 | `.github` | 6 | nothing (pure function) | `uvx pytest .github` |
 
@@ -295,6 +295,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_no_alert_when_the_live_model_keeps_its_promise` | 1 | The live model behaves as it promised on its test days: no alert. |
 | `test_alerts_when_predictions_get_worse` | 1 | Coverage far under 80%, MAE well above what was promised, and predictions leaning early: each raises its alert. (The weekday bug of Nov 28 would have shown as all three.) Too few graded stops are not judged. |
 | `test_wandb_problems_never_stop_training` | 1 | W&B is optional: a key with a trailing newline (as `echo` saves it) is cleaned before W&B sees it, and W&B failing (a bad key, W&B down) only prints a note, never stops training. |
+| `test_wandb_logs_a_same_data_run` | 1 | A run on the same data as the live model has a "same data" check without scores: W&B still gets every forest's scores and the summary (it once stopped at that check). |
 
 ### `src/rag/tests`
 

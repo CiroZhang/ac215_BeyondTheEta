@@ -191,3 +191,19 @@ def test_wandb_problems_never_stop_training(monkeypatch, capsys):
     log_to_wandb({}, {"decision": {"checks": []}})  # no exception
     assert seen["key"] == "abc123"
     assert "W&B logging failed" in capsys.readouterr().out
+
+
+# A run on the same data as the live model has a "same data" check without scores: W&B still gets every forest's
+# scores and the summary (it once stopped at that check).
+def test_wandb_logs_a_same_data_run(monkeypatch):
+    import sys
+    import types
+    logged = []
+    run = types.SimpleNamespace(log=logged.append, summary={}, finish=lambda: None)
+    monkeypatch.setitem(sys.modules, "wandb", types.SimpleNamespace(init=lambda **kwargs: run))
+    monkeypatch.setenv("WANDB_API_KEY", "abc123")
+    checks = [{"forest": "5", "ok": True, "new": {"mae_min": 2.2}, "live": {"mae_min": 2.3}},
+              {"forest": "all", "ok": False, "reasons": ["same data snapshot and training code as the live model"]}]
+    log_to_wandb({}, {"decision": {"checks": checks}})
+    assert logged == [{"5/mae_min": 2.2, "5/live_mae_min": 2.3}, {}]
+    assert run.summary["decision"]["checks"] == checks

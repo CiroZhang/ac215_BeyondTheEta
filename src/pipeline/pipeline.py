@@ -26,7 +26,7 @@ from kfp import compiler, dsl
 
 PROJECT, REGION = "beyond-the-eta", "us-central1"
 IMAGES = "us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta"
-DATA_IMAGE, TRAINING_IMAGE = f"{IMAGES}/data:v2", f"{IMAGES}/model-training:v3"
+DATA_IMAGE, TRAINING_IMAGE = f"{IMAGES}/data:v2", f"{IMAGES}/model-training:v4"
 GCS = "/gcs/beyond-the-eta-ml"  # the bucket, which Vertex AI mounts like a local folder
 DATA_DIR = f"{GCS}/data"
 MODELS = f"{GCS}/models"              # model folders: models/<snapshot>/live_model/<run>/
