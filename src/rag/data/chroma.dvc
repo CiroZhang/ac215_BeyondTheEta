@@ -1,0 +1,6 @@
+outs:
+- md5: 6a1ddbf9eafa1530676149de695ae68f.dir
+  size: 25682634
+  nfiles: 7
+  hash: md5
+  path: chroma

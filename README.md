@@ -520,6 +520,13 @@ dvc push
 To go back to an older version, check out its commit and run `dvc checkout` (or `dvc pull` if it isn't in
 your local cache).
 
+**The RAG index is versioned the same way.** Each index built by `src/rag/.../ingest.py` gets a version ID, a
+hash of the reports' SHA-256s, the chunk settings, the embedding model and the ingest code, written to
+`src/rag/data/chroma/index_manifest.json`. The rag service reports it on `GET /health` and `GET /version`, so
+the live index is always identifiable. The reports and the index are stored with DVC in the same remote
+(pointers `src/rag/data/raw.dvc` and `src/rag/data/chroma.dvc`); see
+[Index versioning](src/rag/README.md#index-versioning).
+
 ## Model: methodology and experiments
 
 **Task.** Predict `delay_min` (minutes late) for one bus at one timepoint stop, with an 80% range.
@@ -665,6 +672,8 @@ Construction often explains why a route is unreliable, so the app looks up relev
    chunks; `serve.py` offers this as `GET /search?q=...` for the api.
 
 Deployed as its own Cloud Run service with the index built into the image ([`src/rag/README.md`](src/rag/README.md)).
+Each index has a version ID (reports + chunk settings + embedding model + code), shown on `GET /version`, and the
+reports and index are stored with DVC ([Data versioning](#data-versioning)).
 
 ## App
 
