@@ -425,7 +425,7 @@ W&B (key read from Secret Manager at run time). Setup, schedule and costs: [`src
 From the repo root:
 ```bash
 gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v2
-gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v2
+gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v3
 gcloud auth application-default login       # once
 uv run src/pipeline/pipeline.py             # one run now
 uv run src/pipeline/pipeline.py --schedule  # the monthly schedule

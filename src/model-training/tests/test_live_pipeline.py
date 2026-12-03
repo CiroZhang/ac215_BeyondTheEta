@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from evaluate_live import alerts, match, read_logs, summarize
-from train_live import conformal_shift, gate
+from train_live import conformal_shift, gate, log_to_wandb
 
 
 def scores(mae, cover):
@@ -173,3 +173,21 @@ def test_alerts_when_predictions_get_worse():
               "overall": graded(1420, 70.0, 4.3, -3.4)}
     found = {(a["forest"], a["rule"]) for a in alerts(report)}
     assert found == {("15", "coverage"), ("15", "mae"), ("all", "bias")}
+
+
+# W&B is optional: a key with a trailing newline (as `echo` saves it) is cleaned before W&B sees it, and W&B failing
+# (a bad key, W&B down) only prints a note, never stops training.
+def test_wandb_problems_never_stop_training(monkeypatch, capsys):
+    import sys
+    import types
+    seen = {}
+
+    def init(**kwargs):
+        seen["key"] = __import__("os").environ["WANDB_API_KEY"]
+        raise RuntimeError("W&B is down")
+
+    monkeypatch.setitem(sys.modules, "wandb", types.SimpleNamespace(init=init))
+    monkeypatch.setenv("WANDB_API_KEY", "abc123\n")
+    log_to_wandb({}, {"decision": {"checks": []}})  # no exception
+    assert seen["key"] == "abc123"
+    assert "W&B logging failed" in capsys.readouterr().out

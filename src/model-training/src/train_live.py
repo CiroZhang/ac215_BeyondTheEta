@@ -147,7 +147,7 @@ def gate(new: dict, current: dict | None) -> dict:
 #   settings, each forest's scores next to the live model's, and the decision. Without a key it prints a note and
 #   skips.
 # In the project: Experiment tracking for every monthly run, at the end of main(). It is optional on purpose: a
-#   missing key or permission never stops training.
+#   missing key or permission, a bad key or W&B being down never stops training (the decision is already written).
 def log_to_wandb(config: dict, summary: dict) -> None:
     if not os.environ.get("WANDB_API_KEY") and os.environ.get("WANDB_SECRET"):
         try:
@@ -156,16 +156,22 @@ def log_to_wandb(config: dict, summary: dict) -> None:
             os.environ["WANDB_API_KEY"] = secret.payload.data.decode()
         except Exception as e:  # noqa: BLE001 - tracking is optional; never fail the training over it
             print(f"W&B key unavailable ({e}); not logging this run")
-    if not os.environ.get("WANDB_API_KEY"):
+    # A key saved with `echo` ends in a newline, which W&B refuses.
+    key = os.environ.get("WANDB_API_KEY", "").strip()
+    if not key:
         print("no W&B key; not logging this run")
         return
-    import wandb
-    run = wandb.init(entity="beyond-the-eta", project="beyond-the-eta", job_type="live-model", config=config)
-    for check in summary["decision"]["checks"]:
-        run.log({f"{check['forest']}/{k}": v for k, v in check["new"].items()} |
-                {f"{check['forest']}/live_{k}": v for k, v in (check["live"] or {}).items()})
-    run.summary.update(summary)
-    run.finish()
+    os.environ["WANDB_API_KEY"] = key
+    try:
+        import wandb
+        run = wandb.init(entity="beyond-the-eta", project="beyond-the-eta", job_type="live-model", config=config)
+        for check in summary["decision"]["checks"]:
+            run.log({f"{check['forest']}/{k}": v for k, v in check["new"].items()} |
+                    {f"{check['forest']}/live_{k}": v for k, v in (check["live"] or {}).items()})
+        run.summary.update(summary)
+        run.finish()
+    except Exception as e:  # noqa: BLE001 - same: W&B failing only means this run isn't tracked
+        print(f"W&B logging failed ({type(e).__name__}: {e}); training result is unaffected")
 
 
 # What it does: Runs the whole training step: loads the newest snapshot, splits the days, builds the live inputs for
