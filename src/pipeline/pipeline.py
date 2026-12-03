@@ -33,6 +33,9 @@ MODELS = f"{GCS}/models"              # model folders: models/<snapshot>/live_mo
 LOGS = f"{GCS}/prediction-logs"       # what the model service logged (it mounts this folder)
 RUNS = f"{GCS}/pipeline-runs"         # each run's decision, evaluation and promotion record
 SERVICE = "projects/beyond-the-eta/locations/us-east4/services/model"
+# The account every step runs as: it may run pipelines, read and write the bucket, pull our images, update the model
+# service (deploying it as model-sa) and read the W&B key, and nothing else (not the project's default Editor account).
+SERVICE_ACCOUNT = "pipeline-sa@beyond-the-eta.iam.gserviceaccount.com"
 SERVICE_MODELS = "/models"            # where the model service sees gs://beyond-the-eta-ml/models
 WANDB_SECRET = "projects/beyond-the-eta/secrets/wandb-api-key/versions/latest"  # W&B key in Secret Manager
 # The 30 bus routes the model covers (since Dec 2026; it was 1, 66, 70 and 86): every route into Harvard Square, and
@@ -220,7 +223,8 @@ if __name__ == "__main__":
                                  pipeline_root="gs://beyond-the-eta-ml/pipeline-root",
                                  enable_caching=False)  # no caching: rerun the steps every time
     if args.schedule:
-        schedule = job.create_schedule(cron=SCHEDULE, display_name="beyond-eta-monthly", max_concurrent_run_count=1)
+        schedule = job.create_schedule(cron=SCHEDULE, display_name="beyond-eta-monthly", max_concurrent_run_count=1,
+                                       service_account=SERVICE_ACCOUNT)
         print(f"scheduled: {schedule.resource_name} ({SCHEDULE})")
     else:
-        job.submit()
+        job.submit(service_account=SERVICE_ACCOUNT)

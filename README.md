@@ -289,8 +289,8 @@ A service only needs the address of what it calls, so they are deployed in this 
 | `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat`, `/warm` and `/health`) | `API_UPSTREAM` |
 
 rag's image builds the search index (download + ingest) at build time, so the service starts ready; if rag
-can't be reached, the chat replies without construction notices. The api runs as the project's default
-service account, which is how it reaches Gemini on Vertex AI without a key. `--max-instances 2` caps how many
+can't be reached, the chat replies without construction notices. Each service runs as its own service account
+(below); the api's is how it reaches Gemini on Vertex AI without a key. `--max-instances 2` caps how many
 copies of each service run at once.
 
 **Access:** to build and deploy, your Google account needs the **Editor** and **Cloud Run Admin** roles on
@@ -315,9 +315,9 @@ gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.de
 **Deploy**, in order:
 ```bash
 # model: the full command, with the bucket mounts and LIVE_MODEL_DIR, is in src/pipeline/README.md ("The model service reads the model from the bucket")
-gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
-gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
-gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
+gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --service-account rag-sa@beyond-the-eta.iam.gserviceaccount.com --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
+gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --service-account api-sa@beyond-the-eta.iam.gserviceaccount.com --set-secrets MBTA_API_KEY=mbta-api-key:latest --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
+gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --service-account frontend-sa@beyond-the-eta.iam.gserviceaccount.com --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
 ```
 Our Harvard project does not allow `--no-invoker-iam-check`, so services are made public with
 `--allow-unauthenticated`.
@@ -341,13 +341,14 @@ needs rebuilding when the service's code changes.
 - **Switch models by hand:** `gcloud run services update model --region us-east4 --update-env-vars LIVE_MODEL_DIR=/models/<snapshot>/live_model/<run>`
   (each switch the pipeline makes is in `gs://beyond-the-eta-ml/serving-history.jsonl`).
 - **Check** which model answers: `curl https://model-229039346162.us-east4.run.app/health` gives `model_version`.
-- **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests
-  a minute): keep it in Secret Manager, let the services' account read it, and add
-  `--set-secrets MBTA_API_KEY=mbta-api-key:latest` to the deploy:
+- **MBTA API key** (free at https://api-v3.mbta.com; without one the MBTA allows only 20 requests a minute, with one
+  1,000): kept in Secret Manager as `mbta-api-key`, readable only by `api-sa`, and given to the api as an environment
+  variable at run time (`--set-secrets MBTA_API_KEY=mbta-api-key:latest`), never in the image or the repo. Without it
+  the api still works, at the lower limit:
   ```bash
   printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
   gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
-    --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
+    --member=serviceAccount:api-sa@beyond-the-eta.iam.gserviceaccount.com
   ```
 - To go back to the Milestone 2 model without rebuilding:
   `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
@@ -362,6 +363,21 @@ curl https://api-229039346162.us-east4.run.app/health
 curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: application/json" -d '{"message": "I am leaving SEC for Widener at 8am"}'
 curl "https://rag-229039346162.us-east4.run.app/search?q=Construction%20on%20Mount%20Auburn%20Street"   # rag alone: 3 passages
 ```
+**Service accounts (least privilege).** No service runs as the project's default account (which has Editor on the
+whole project). Each has its own, with only what its code uses, so a compromised public service can't touch the rest:
+
+| Account | Used by | Access |
+| --- | --- | --- |
+| `frontend-sa` | frontend | none (it only forwards to the api) |
+| `rag-sa` | rag | none (its index is in the image) |
+| `api-sa` | api | Gemini (`roles/aiplatform.user`); read the `mbta-api-key` secret |
+| `model-sa` | model | `roles/storage.objectUser` on `gs://beyond-the-eta-ml` (read models, write prediction logs) |
+| `pipeline-sa` | Vertex pipeline and its monthly schedule | `roles/aiplatform.user`; `roles/storage.objectAdmin` on the bucket; `roles/artifactregistry.reader` on the repository; `roles/run.developer` on the `model` service and `roles/iam.serviceAccountUser` on `model-sa` (to switch models); read the `wandb-api-key` secret |
+
+Created once by the project Owner (`gcloud iam service-accounts create <name>`, then one `add-iam-policy-binding` per
+row). To undo for one service if something breaks, redeploy it with
+`--service-account 229039346162-compute@developer.gserviceaccount.com`.
+
 Interactive docs: https://api-229039346162.us-east4.run.app/docs
 
 The deployed api answering a chat request: [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png).

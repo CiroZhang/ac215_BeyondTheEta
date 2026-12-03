@@ -88,6 +88,7 @@ per request there. A new model is just a new `LIVE_MODEL_DIR`, with no rebuild. 
 gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5
 gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5 --region us-east4 \
   --port 8001 --memory 4Gi --cpu-boost --max-instances 2 --allow-unauthenticated --execution-environment gen2 \
+  --service-account model-sa@beyond-the-eta.iam.gserviceaccount.com \
   --add-volume 'name=models,type=cloud-storage,bucket=beyond-the-eta-ml,readonly=true,mount-options=only-dir=models;implicit-dirs' \
   --add-volume-mount volume=models,mount-path=/models \
   --add-volume 'name=predlogs,type=cloud-storage,bucket=beyond-the-eta-ml,mount-options=only-dir=prediction-logs;implicit-dirs' \
@@ -101,17 +102,18 @@ gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-th
 ```bash
 gcloud services enable aiplatform.googleapis.com secretmanager.googleapis.com
 gcloud storage buckets create gs://beyond-the-eta-ml --location=us-central1
-# W&B key in Secret Manager, readable by the account pipeline runs use (the project's default compute account)
+# W&B key in Secret Manager, readable only by the account pipeline runs use (pipeline-sa)
 printf '%s' "<W&B key>" | gcloud secrets create wandb-api-key --data-file=-
 gcloud secrets add-iam-policy-binding wandb-api-key --role=roles/secretmanager.secretAccessor \
-  --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
+  --member=serviceAccount:pipeline-sa@beyond-the-eta.iam.gserviceaccount.com
 ```
 The pipeline passes only the secret's name; the scripts read the key at run time, so it never appears in the job
 definition. Without the secret, training still runs and just doesn't log to W&B.
 
-**Permissions:** the pipeline's jobs run as the project's default compute account (Editor), which can read and write
-the bucket and update the Cloud Run service. The model service runs as the same account, which is how it reads and
-writes its bucket folders.
+**Permissions:** every pipeline step, and the monthly schedule, runs as `pipeline-sa` (`SERVICE_ACCOUNT` in
+`pipeline.py`), not the project's default Editor account. It may run pipelines, read and write the bucket, pull our
+images, update the `model` service (deploying it as `model-sa`) and read the W&B key, and nothing else. The model
+service runs as `model-sa`, which may only read and write the bucket. See "Service accounts" in the main README.
 
 ## Run (from the repo root)
 Rebuild an image whenever its code changes:
