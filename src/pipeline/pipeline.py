@@ -193,15 +193,18 @@ def promote(run_dir: str, service: str, service_models: str, bucket_models: str)
 def pipeline():
     run_id = dsl.PIPELINE_JOB_NAME_PLACEHOLDER
     run_dir = f"{RUNS}/{dsl.PIPELINE_JOB_NAME_PLACEHOLDER}"
-    current = live_model_dir(service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS)
-    snapshot = (data().set_env_variable("DATA_DIR", DATA_DIR).set_env_variable("WINDOW_MONTHS", "12")
+    # No step is ever taken from Vertex's cache (set here, so the compiled job has it however it is submitted): a cached
+    # data step would reuse last month's snapshot, and a cached live_model_dir an old answer about the live model.
+    current = live_model_dir(service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).set_caching_options(False)
+    snapshot = (data().set_caching_options(False).set_env_variable("DATA_DIR", DATA_DIR).set_env_variable("WINDOW_MONTHS", "12")
                 .set_env_variable("ROUTES", ROUTES).set_cpu_limit("8").set_memory_limit("32G"))
-    trained = (train_live(current_dir=current.output, run_id=run_id, run_dir=run_dir).after(snapshot)
+    trained = (train_live(current_dir=current.output, run_id=run_id, run_dir=run_dir).after(snapshot).set_caching_options(False)
                .set_env_variable("WANDB_SECRET", WANDB_SECRET)  # only the secret's name: the job never holds the key
                .set_cpu_limit("16").set_memory_limit("64G"))  # 30 routes: ~8x the rows of the first 4
-    (evaluate_live(current_dir=current.output, out=f"{run_dir}/live_eval.json").after(snapshot)
+    (evaluate_live(current_dir=current.output, out=f"{run_dir}/live_eval.json").after(snapshot).set_caching_options(False)
      .set_env_variable("WANDB_SECRET", WANDB_SECRET).set_cpu_limit("8").set_memory_limit("32G"))
-    promote(run_dir=run_dir, service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).after(trained)
+    (promote(run_dir=run_dir, service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).after(trained)
+     .set_caching_options(False))
 
 
 # What it does: Compiles the pipeline to a job file, then either only checks it (--compile-only), submits one run now,
