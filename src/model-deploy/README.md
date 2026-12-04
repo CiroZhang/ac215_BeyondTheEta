@@ -39,14 +39,17 @@ For each stop of a trip (where you get on, where you get off):
 Why these choices (test-day scores, the 60-min forest that is trained but not served, why the next horizon up):
 `../../research/model/live_model.ipynb` and `../../research/model/logs/live_model_log.txt`.
 
-| Forest | Used when | MAE (min) | Inside 80% range | Width (min) |
-|---|---|---|---|---|
-| 5 min | ≤ 5 min ahead | 2.07 | 79.6% | 6.5 |
-| 15 min | 6–15 min | 2.72 | 79.0% | 8.5 |
-| 30 min | 16–30 min | 3.46 | 78.6% | 10.8 |
-| No live data | > 30 min, another day, or no reading | 3.88 | 78.8% | 12.2 |
+The live model (30 routes, since Dec 2; pipeline run `1039674624444465152`), on its random held-out test days:
 
-The Milestone 2 random forest scores 4.06 on the same 91 test days. If MBTA or the weather service is slow or down, the
+| Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
+| --- | --- | --- | --- | --- |
+| 5 min ahead | ≤ 5 min | 2.25 | 79.7% | 7.0 |
+| 15 min ahead | 6–15 min | 2.92 | 79.6% | 9.1 |
+| 30 min ahead | 16–30 min | 3.50 | 79.4% | 10.8 |
+| No live data | > 30 min, another day, no reading | 3.71 | 79.2% | 11.4 |
+
+The first live model (4 routes, Nov 12 to Dec 2) scored 2.07 / 2.72 / 3.46 / 3.88 on its 91 test days, where the
+Milestone 2 random forest scores 4.06. If MBTA or the weather service is slow or down, the
 prediction still comes back (without live data, or with `"weather": null`) and the problem is logged.
 
 ## Health checks and failure cases

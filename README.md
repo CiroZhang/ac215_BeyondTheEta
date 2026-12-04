@@ -68,10 +68,11 @@ Submitted on branch `milestone3`.
 - **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
 - **Cost controls (from the Nov 12 meeting):** `/chat` is rate-limited (20 a minute and 500 a day per api copy,
   then `429` before any Gemini call), on top of `--max-instances 2` ([Cost controls](#cost-controls)).
-- **Model (deployed on Cloud Run since Nov 12, `model:v2`):** random held-out test days (checked for leakage), weather and live features, and an adaptive 80% range.
+- **Model (on Cloud Run since Nov 12; 30 routes since Dec 2):** random held-out test days (checked for leakage), weather and live features, and an adaptive 80% range.
   The live model is four quantile forests (5, 15 and 30 min ahead, and one without live data) that use how late the
-  bus is right now (MBTA live API) and return the weather forecast. Average error 2.07–3.88 min vs 4.06 for the
-  Milestone 2 model. Training: `research/model/live_model.ipynb`, now retrained monthly by the [pipeline](src/pipeline/README.md); serving and tests: `src/model-deploy`; how to
+  bus is right now (MBTA live API) and return the weather forecast. Average error on the 30 routes 2.25–3.71 min,
+  with 79–80% of buses inside the 80% range (the first live model, on 4 routes: 2.07–3.88 vs 4.06 for the Milestone 2
+  model). Training: `research/model/live_model.ipynb`, now retrained monthly by the [pipeline](src/pipeline/README.md); serving and tests: `src/model-deploy`; how to
   deploy: [Deploying the live model](#deploying-the-live-model).
 
 <br>
@@ -629,7 +630,23 @@ model container needs `quantile-forest` and a live MBTA feed for the live featur
 any time, so there is one quantile forest per horizon, each with the base features plus this trip's live data (how late
 the bus is now, how old that reading is, how many timepoints it still has to pass). The previous-bus and route features
 are left out because the service keeps no log of the day's arrivals; that costs nothing (MAE 2.722 vs 2.725 at 15 min).
-Results on the same 91 test days ([`logs/live_model_log.txt`](research/model/logs/live_model_log.txt)):
+**Live now (30 routes, Dec 2):** retrained by the pipeline (run `1039674624444465152`, snapshot `42bf66d69fab`, Nov
+2025 - Oct 2026) and scored on its random held-out test quarter of the days (2.1M arrivals, a 600k sample scored). Its
+`metrics.json` is in `gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/`:
+
+| Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
+| --- | --- | --- | --- | --- |
+| 5 min ahead | ≤ 5 min | 2.25 | 79.7% | 7.0 |
+| 15 min ahead | 6–15 min | 2.92 | 79.6% | 9.1 |
+| 30 min ahead | 16–30 min | 3.50 | 79.4% | 10.8 |
+| No live data | > 30 min, another day, no reading | 3.71 | 79.2% | 11.4 |
+
+Against the 4-route model below: about 11 to 12 seconds worse at 5 and 15 min (2.25 vs 2.07, 2.92 vs 2.72), about
+the same at 30 min (3.50 vs 3.46) and better without live data (3.71 vs 3.88), with the 80% range still holding. The
+test buses differ (26 more routes, many busier), so this is a rough comparison, not a like-for-like one.
+
+**First live model (4 routes: 1, 66, 70, 86; Nov 12 to Dec 2).** Results on the same 91 test days
+([`logs/live_model_log.txt`](research/model/logs/live_model_log.txt)):
 
 | Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
 | --- | --- | --- | --- | --- |
