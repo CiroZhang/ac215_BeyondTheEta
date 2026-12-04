@@ -23,7 +23,7 @@ sequenceDiagram
     box rgb(243,244,246) Outside services
     participant gemini as Gemini
     participant mbta as MBTA
-    participant walker as Walking<br>router
+    participant osm as OpenStreetMap<br>(addresses, walks)
     end
 
     page->>api: POST /warm
@@ -34,17 +34,22 @@ sequenceDiagram
     Note over api: checks the message<br>and the limit
     api->>gemini: read the message
     gemini-->>api: places, time, route
+    api->>osm: search an address (only for a place not in our list)
+    osm-->>api: coordinates
     Note over api: finds bus options
     api->>mbta: next departures
     mbta-->>api: times, trip IDs
     api->>model: POST /predict
     model-->>api: usual and latest arrival
-    Note over api,mbta: 8 to 11 run at once for each bus option,<br>and again for each leg of a trip with stops.<br>Each call is tried twice. Model down: MBTA timetable.
-    api->>walker: walk the whole way
-    walker-->>api: minutes and path
+    Note over api,mbta: 10 to 13 run at once for each bus option,<br>and again for each leg of a trip with stops.<br>Each call is tried twice. Model down: MBTA timetable.
+    api->>osm: walk the whole way
+    osm-->>api: minutes and path
+    api->>mbta: alerts on our routes
+    mbta-->>api: alerts (kept 2 minutes)
+    Note over api: keeps the alerts that touch<br>a proposed bus or stop
     api->>rag: GET /search
     rag-->>api: passages
     api->>gemini: write the reply from the facts
     gemini-->>api: reply text
-    api-->>page: reply, trips, notices
-    page->>rider: reply, timeline, map
+    api-->>page: reply, trips, notices, alerts
+    page->>rider: reply, timeline, map, alerts
