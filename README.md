@@ -14,7 +14,7 @@ is the data: a year of MBTA scheduled vs. actual bus times and Cambridge constru
 
 **Team:** Ciro Zhang, Leo Zhang, Mark Hu, Yanyu Lei
 
-**Slides (MS4):** _to be added_ (`docs/ms4/AC215_MS4_slides.pdf`)
+**Slides (MS4):** [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf)
 
 ## Milestone 4 deliverables
 
@@ -37,7 +37,7 @@ Submitted on branch `milestone4`.
 
 | Feedback | What we did | Where |
 | --- | --- | --- |
-| One consistent slide style | One theme for every slide, with the same colors as the diagrams | Slides: _to be added_ |
+| One consistent slide style | One theme for every slide, with the same colors as the diagrams | Slides: [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf) |
 | The web app covers few routes and stops | 30 bus routes and 84 places; any address in Greater Boston is matched to the closest place; trips with two buses and trips with a stop | [App](#app), [`src/api/README.md`](src/api/README.md) |
 | The API uses next Monday's schedule, so live predictions are never used | The api asks for today's timetable; buses due within 30 minutes get the live model's prediction | [Live model for serving](#live-model-for-serving) |
 | Train the live model in the pipeline, not a notebook | Monthly Vertex AI pipeline: `data` → `train_live` → `evaluate_live` → `promote` | [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai), [`src/pipeline/README.md`](src/pipeline/README.md) |
@@ -53,7 +53,7 @@ Submitted on branch `milestone4`.
 | --- | --- |
 | Code for all components, organized and documented | `src/*`, one README per service ([Repository structure](#repository-structure)) |
 | Changes since Milestone 3 highlighted | [Changes since Milestone 3](#changes-since-milestone-3) |
-| Slides for the TF presentation | _to be added_ |
+| Slides for the TF presentation | [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf) |
 | Submission | branch `milestone4`; full commit hash on Canvas |
 
 ## Changes since Milestone 3
