@@ -22,12 +22,15 @@ The raw OpenAPI spec is at `/openapi.json` on the same addresses.
 3. [Conventions](#3-conventions)
 4. [api: the public backend](#4-api-the-public-backend)
    - [GET /health](#get-health)
+   - [POST /warm](#post-warm)
    - [POST /chat](#post-chat)
 5. [model: arrival predictions](#5-model-arrival-predictions)
    - [GET /health](#get-health-1)
+   - [GET /health/dependencies](#get-healthdependencies)
    - [POST /predict](#post-predict)
 6. [rag: construction-report search](#6-rag-construction-report-search)
    - [GET /health](#get-health-2)
+   - [GET /version](#get-version)
    - [GET /search](#get-search)
 7. [Frontend routes (nginx)](#7-frontend-routes-nginx)
 8. [Data models](#8-data-models)
@@ -40,21 +43,31 @@ The raw OpenAPI spec is at `/openapi.json` on the same addresses.
 
 | Service | Who calls it | Endpoints | Framework |
 | --- | --- | --- | --- |
-| **api** | the browser, through the frontend's nginx | `GET /health`, `POST /chat` | FastAPI |
-| **model** | the api (`MODEL_URL`) | `GET /health`, `POST /predict` | FastAPI |
+| **api** | the browser, through the frontend's nginx | `GET /health`, `POST /warm`, `POST /chat` | FastAPI |
+| **model** | the api (`MODEL_URL`) | `GET /health`, `GET /health/dependencies`, `POST /predict` | FastAPI |
 | **rag** | the api (`RAG_URL`) | `GET /health`, `GET /version`, `GET /search` | FastAPI + ChromaDB |
-| **frontend** | the browser | `/`, `/app` (page); forwards `/chat` and `/health` to the api | nginx |
+| **frontend** | the browser | `/`, `/app` (page); forwards `/chat`, `/warm` and `/health` to the api | nginx |
+
+The app covers 30 MBTA bus routes (1, 8, 15, 19, 38, 39, 43, 44, 47, 57, 60, 64, 65, 66, 68, 69, 70, 71, 73, 74, 75,
+77, 78, 83, 85, 86, 87, 91, 96 and 109), 289 of their stops, 84 named places and any address in Greater Boston within
+1.5 km of one of those stops.
 
 One chat request moves through the services like this:
 
 ```
 browser ──POST /chat──▶ frontend (nginx) ──▶ api
-                                              ├─▶ Gemini (Vertex AI)   read the message into trip fields
-                                              ├─▶ MBTA V3 /schedules   next 3 buses per route
-                                              ├─▶ model POST /predict  arrival time + 80% range per bus
-                                              ├─▶ rag GET /search      construction passages for the chosen route
-                                              └─▶ Gemini (Vertex AI)   write the reply from the computed facts
+                                              ├─▶ Gemini (Vertex AI)        read the message into trip fields
+                                              ├─▶ OpenStreetMap Nominatim   look up an address not in our list (only then)
+                                              ├─▶ MBTA V3 /schedules        next 3 buses per bus option, today's timetable
+                                              ├─▶ model POST /predict       arrival time + 80% range per bus
+                                              ├─▶ OpenStreetMap router      walking the whole way
+                                              ├─▶ MBTA V3 /alerts           alerts on our routes (kept 2 minutes)
+                                              ├─▶ rag GET /search           construction passages for the routes shown
+                                              └─▶ Gemini (Vertex AI)        write the reply from the computed facts
 ```
+
+The page also reads the weather itself from Open-Meteo (`api.open-meteo.com`), every 15 minutes. That call doesn't
+go through the api.
 
 Only the api is meant for clients. The model and rag are internal services. They are public on Cloud Run
 for debugging, but their contracts may change without notice.
@@ -68,14 +81,15 @@ for debugging, but their contracts may change without notice.
 | model | http://localhost:8001 | `http://model:8001` | https://model-229039346162.us-east4.run.app |
 | rag | http://localhost:8002 | `http://rag:8001` | https://rag-229039346162.us-east4.run.app |
 
-The browser never calls the api directly. It calls relative `/chat` on the frontend's address, and nginx
-forwards the request (see [section 7](#7-frontend-routes-nginx)).
+The browser never calls the api directly. It calls relative `/chat` and `/warm` on the frontend's address, and
+nginx forwards the request (see [section 7](#7-frontend-routes-nginx)).
 
 ## 3. Conventions
 
 - **Format:** request and response bodies are JSON (`Content-Type: application/json`), encoded as UTF-8.
 - **Authentication:** none. Every endpoint is public. The api's cost is capped by its
-  [rate limit](#10-rate-limits-timeouts-and-other-limits) instead.
+  [rate limit](#10-rate-limits-timeouts-and-other-limits) instead. On Cloud Run each service runs as its own
+  least-privilege service account; only the api's can read the MBTA key.
 - **CORS:** the api allows `GET` and `POST` from `http://localhost:8080`. Other origins should go through the
   frontend's nginx, which puts the page and `/chat` on one address.
 - **Times:**
@@ -83,7 +97,8 @@ forwards the request (see [section 7](#7-frontend-routes-nginx)).
   - Model timestamps are ISO 8601 to the minute. Requests may omit the offset (Boston time is then assumed),
     e.g. `"2026-10-20T08:15"`. Responses always include it, e.g. `"2026-11-12T18:02-05:00"`.
 - **Durations** are whole minutes unless the field name says otherwise (e.g. `delay_min` is a float).
-- **Versioning:** no version prefix in the path.
+- **Versioning:** no version prefix in the path. The model reports which model answered (`model_version`) and rag
+  which index (`index_version`).
 - **Validation errors** from all three services use FastAPI's standard `422` body (see [section 9](#9-errors)).
 
 ---
@@ -108,26 +123,55 @@ curl http://localhost:8000/health
 
 ---
 
+### POST /warm
+
+The page calls this as soon as it opens, so the model and rag are awake by the first question (Cloud Run puts them
+to sleep when idle). The api answers at once and, in the background, calls the model's `/health` and a rag search,
+waiting up to 60 s for each. It wakes them at most once a minute however often it is called; a failed wake-up is
+only logged.
+
+**Response `202 Accepted`**
+
+```json
+{"status": "waking"}
+```
+
+```bash
+curl -X POST http://localhost:8000/warm
+```
+
+---
+
 ### POST /chat
 
-Answers one chat message about a campus trip. Returns a short natural-language reply and, when the message
-describes a trip the app covers, the trip, every route option ranked by latest arrival, and any construction
-notices for the highlighted route.
+Answers one chat message about a trip. Returns a short natural-language reply and, when the message describes a
+trip the app covers, one results block per leg (a trip with stops has several), each with every route option
+ranked by latest arrival. It also returns any recent construction notices and MBTA alerts for the proposed routes.
 
-Covered trips: **Science and Engineering Complex (SEC) ↔ Widener Library**, in either direction, by
-**Bus 66**, **Bus 86** or **walking**. Schedules use the coming Monday's MBTA timetable (`monday()` in
-`reliability.py`).
+**What a trip can be:**
+- **Places:** a start and a destination, with any stops on the way ("MIT to Widener to the SEC"). Each place is one of
+  the 84 listed places (or a nickname for one), or any building or street address in Greater Boston.
+  - An address is looked up with the OpenStreetMap address search and must be within 1.5 km of one of our stops.
+  - Gemini also gives its best guess at the full, correctly spelled address, which is searched first.
+  - If nothing is found, the closest listed place is used and the reply says so.
+- **Options per leg:**
+  - every direct bus between stops within a walk of each place;
+  - when no direct bus connects them, up to 2 two-bus trips with one change;
+  - walking the whole way, if it takes at most an hour.
+- **Schedules:** today's MBTA timetable, or tomorrow's if the leave time was more than 30 minutes ago. Buses until
+  3 AM belong to the day before.
+- **Later legs:** each one starts when the rider would usually arrive by the previous leg's recommended route.
 
 #### Request body: `ChatRequest`
 
 | Field | Type | Required | Rules | Description |
 | --- | --- | --- | --- | --- |
 | `message` | string | yes | trimmed, then 1–500 characters | The user's new message. |
-| `history` | array of [`Turn`](#turn) | no | default `[]` | The conversation so far, oldest first, so follow-ups like "what about at 9?" work. The browser keeps it and sends it each time; the api stores nothing. |
+| `history` | array of [`Turn`](#turn) | no | default `[]` | The conversation so far, oldest first, so follow-ups like "what about at 9?" or "the trip back" work. The browser keeps it and sends it each time; the api stores nothing. |
 
 ```json
 {
-  "message": "get me to widener from the sec at 8am",
+  "message": "How do I get from the SEC to Widener Library at 9am?",
   "history": []
 }
 ```
@@ -136,10 +180,10 @@ Follow-up example:
 
 ```json
 {
-  "message": "what about bus 86?",
+  "message": "what about leaving 15 minutes later?",
   "history": [
-    {"role": "user", "text": "get me to widener from the sec at 8am"},
-    {"role": "app",  "text": "Catch the 8:04 AM Bus 66 to usually arrive by 8:16 AM, or by 8:23 AM to be safe. ..."}
+    {"role": "user", "text": "How do I get from the SEC to Widener Library at 9am?"},
+    {"role": "app",  "text": "For your 9:00 AM trip to Widener Library, walking takes 25 minutes usually ..."}
   ]
 }
 ```
@@ -148,62 +192,65 @@ Follow-up example:
 
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
-| `reply` | string | yes | Two or three plain-text sentences written by Gemini from the computed numbers only. Times and routes always come from the code, never from the LLM. |
-| `trip` | [`Trip`](#trip) or `null` | yes | The trip being planned. `null` when the message isn't about a covered trip. |
-| `routes` | array of [`Route`](#route) | yes | Every option for the trip, sorted by latest arrival (`p90`), ties broken by usual time (`med`). Empty when there is no trip. A bus with no more trips that night is left out. |
-| `focus` | string or `null` | yes | `name` of the route the page should highlight: the route the user asked about if it is available, otherwise the first (recommended) route. |
-| `notices` | array of [`Notice`](#notice) | yes | Up to 2 passages from past Cambridge construction reports matching the `focus` route's streets. May not apply to today. Empty if none match or rag is unreachable. |
+| `reply` | string | yes | Two or three plain-text sentences written by Gemini from the computed numbers only. Times, routes, ratings and alerts always come from the code, never from the LLM. |
+| `trips` | array of [`TripPlan`](#tripplan) | yes | One entry per leg that has routes. Empty for small talk, a missing or uncovered place, or a leg with no route. |
+| `notices` | array of [`Notice`](#notice) | yes | Up to 2 passages from Cambridge construction reports of the last 28 days that name a street used by a highlighted route. Empty if none match or rag is unreachable. |
+| `alerts` | array of [`Alert`](#alert) or `null` | yes | MBTA alerts in effect at the leave time that touch a proposed route. `[]` when there are none; `null` when the MBTA's alerts couldn't be reached. |
 
-The response comes in one of three shapes, all with status `200`:
+The response comes in one of these shapes, all with status `200`:
 
-| Case | `reply` | `trip` | `routes` | `focus` | `notices` |
-| --- | --- | --- | --- | --- | --- |
-| Covered trip | answer about the trip | object | 1–3 routes | route name | 0–2 |
-| Small talk, or a place the app doesn't cover | short reply offering help | `null` | `[]` | `null` | `[]` |
-| Gemini can't be reached while reading the message | `"I can't reach Gemini right now. Please try again in a minute."` | `null` | `[]` | `null` | `[]` |
+| Case | `reply` | `trips` | `notices` | `alerts` |
+| --- | --- | --- | --- | --- |
+| Covered trip | answer about the trip | 1 per leg | 0–2 | list, or `null` |
+| Small talk, a missing start or destination, or an uncovered place | short reply (asks for the missing place, or says the place isn't covered) | `[]` | `[]` | `[]` |
+| Gemini can't be reached while reading the message | `"Sorry, the trip assistant is down right now. Please come back in a few minutes."` | `[]` | `[]` | `[]` |
 
-If Gemini fails only while *writing* the reply, the routes are still returned and `reply` is the
-"can't reach Gemini" text.
+If Gemini fails only while *writing* the reply, the routes are still returned and `reply` is
+`"I can't write a summary right now, but here are the routes I found."`. If some buses couldn't be reached, a short
+note naming them comes first.
 
-Example (abridged from `samples/api/response.json`):
+Example: a real answer to "How do I get from the SEC to Widener Library at 9am?", shortened. The full `path` has
+148 points, and the other two routes are left out.
 
 ```json
 {
-  "reply": "Catch the 8:04 AM Bus 66 to usually arrive by 8:16 AM, or by 8:23 AM to be safe. It takes about 16 minutes normally, and up to 23 minutes on slower days.",
-  "trip": {
-    "origin": "Science and Engineering Complex",
-    "destination": "Widener Library",
-    "leave_at": "08:00",
-    "path": [[42.3634, -71.1255], [42.3651, -71.1264], [42.3683, -71.1238], [42.3699, -71.1219],
-             [42.3718, -71.1197], [42.373, -71.119], [42.3734, -71.1167]]
-  },
-  "routes": [
+  "reply": "For your 9:00 AM trip to Widener Library, walking takes 25 minutes usually and gets you there by 9:25 AM. Bus 66 is usually faster at 20 minutes with a 9:11 AM bus, but it can take up to 31 minutes.",
+  "trips": [
     {
-      "name": "Bus 66",
-      "bus": [1, 5],
-      "departures": ["08:04", "08:15", "08:24"],
-      "legs": [
-        {"label": "Walk to N Harvard St @ Western Ave", "med": 4, "p90": 5},
-        {"label": "Bus 66 to Harvard Upper Busway",     "med": 9, "p90": 16},
-        {"label": "Walk to Widener Library",            "med": 3, "p90": 4}
-      ],
-      "med": 16,
-      "p90": 23,
-      "level": "Medium"
-    },
-    { "name": "Bus 86", "...": "..." },
-    { "name": "Walk",   "bus": null, "departures": [], "...": "..." }
-  ],
-  "focus": "Bus 66",
-  "notices": [
-    {
-      "text": "UNIVERSITY PROJECTS HARVARD 10 Dunster (Eliot House)- Sidewalk shutdown on JFK Street adjacent to Eliot House ... …",
-      "report": "2025 Week of June 16",
-      "page": 4,
-      "url": "https://www.cambridgema.gov/-/media/Files/publicworksdepartment/Engineering/Resources/constructionmeetingminutes/2025/....pdf"
+      "trip": {"origin": "Harvard Science and Engineering Complex", "destination": "Widener Library", "leave_at": "09:00"},
+      "focus": "Walk",
+      "routes": [
+        {
+          "name": "Bus 66",
+          "level": "Low",
+          "med": 20,
+          "p90": 31,
+          "departures": ["09:11", "09:24", "09:39"],
+          "legs": [
+            {"label": "Walk to N Harvard St @ Western Ave", "med": 5, "p90": 6},
+            {"label": "Wait for Bus 66", "med": 6, "p90": 6},
+            {"label": "Bus 66 to Harvard", "med": 4, "p90": 15},
+            {"label": "Walk to Widener Library", "med": 5, "p90": 6}
+          ],
+          "path": [[42.36312, -71.1263], "..."],
+          "bus": [[60, 111]]
+        },
+        "... Walk and Bus 86 ..."
+      ]
     }
-  ]
+  ],
+  "notices": [],
+  "alerts": []
 }
+```
+
+The shape of an alert, when there is one (illustrative values):
+
+```json
+"alerts": [
+  {"id": "123456", "affects": ["Bus 66"], "effect": "Detour",
+   "header": "Route 66 detoured due to construction on ..."}
+]
 ```
 
 #### Errors
@@ -212,9 +259,24 @@ Example (abridged from `samples/api/response.json`):
 | --- | --- | --- |
 | `422 Unprocessable Entity` | `message` missing, empty after trimming, or over 500 characters; `history` malformed (e.g. a `role` other than `user`/`app`) | FastAPI validation body ([section 9](#9-errors)) |
 | `429 Too Many Requests` | the per-minute or per-day chat limit is reached. Checked before any Gemini, MBTA, model or rag call. | `{"detail": "Too many requests right now. Please try again in a minute."}` or `{"detail": "The app has reached its limit for today. Please try again tomorrow."}` |
-| `500 Internal Server Error` | the MBTA schedules API or the model service failed or timed out while building routes. These calls are not caught. | plain text `Internal Server Error` |
+| `500 Internal Server Error` | an unexpected error in the api itself. Outside failures don't cause it: see the fallbacks below. | plain text `Internal Server Error` |
 
-The frontend shows `detail` for a `429`, and "Can't reach the server right now" for any other error.
+**Fallbacks** (all still `200`):
+
+| If this fails | The answer |
+| --- | --- |
+| The model (after 2 tries) | That bus is timed by the MBTA timetable instead, with `level: null` ("Timetable only" on the page). Such routes sort after the predicted ones. |
+| The MBTA schedules | That bus option is left out, and the reply says its times can't be reached; walking is still offered. |
+| The walking router | A straight-line estimate is used. |
+| The address search | The place counts as not found. |
+| MBTA alerts | `alerts` is `null`. |
+| rag | `notices` is `[]`. |
+
+Each failure is logged as one JSON line (`retry`, `gemini_failed`, `model_failed`, `mbta_failed`,
+`walk_router_failed`, `geocoder_failed`, `alerts`, `rag_failed`), and every chat writes one `chat` line saying what
+happened.
+
+The frontend shows `detail` for a `429`, and its own message for a lost connection or any other error.
 
 #### Examples
 
@@ -222,12 +284,17 @@ The frontend shows `detail` for a `429`, and "Can't reach the server right now" 
 # local
 curl -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "I am leaving SEC for Widener at 8am"}'
+  -d '{"message": "How do I get from the SEC to Widener Library at 9am?"}'
+
+# a trip with a stop, and an address
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "1 Oxford St to MIT, then to Central Square at 5pm"}'
 
 # through the frontend (same path the browser uses)
 curl -X POST http://localhost:8080/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "widener to sec at 5:30pm, is the 86 ok?", "history": []}'
+  -d '{"message": "Longwood to Central Square at 9am", "history": []}'
 ```
 
 ---
@@ -237,37 +304,64 @@ curl -X POST http://localhost:8080/chat \
 Source: `src/model-deploy/src/beyond_eta_model/serve.py` and `predict.py`. More detail on how a prediction is made:
 [`src/model-deploy/README.md`](../../../src/model-deploy/README.md).
 
-Internal service, called by the api once per bus route shown. It loads every model into memory at startup
-(~1.5 GB, a few seconds), so the first request after a cold start on Cloud Run is slow.
+Internal service, called by the api once per bus shown. It loads the live model folder named by `LIVE_MODEL_DIR` at
+startup: four quantile forests (5, 15 and 30 minutes ahead, and one without live data) and their stop and ride-time
+lookups, about 2.3 GB with 30 routes (4 GiB on Cloud Run). The first request after a cold start on Cloud Run is slow.
+On Cloud Run the folder is read from the bucket, and the monthly pipeline switches models by changing
+`LIVE_MODEL_DIR`. Every prediction is logged (`PREDICTION_LOG_DIR`) so the pipeline can grade it against the actual
+arrivals.
 
 ### GET /health
 
-Answers once the service is up and the models are loaded. Docker Compose waits for this before starting the api.
+Answers once the service is up and the model is loaded. Docker Compose waits for this before starting the api.
+It also reports, without making any new call, what the service learned from its last real calls to the MBTA and the
+weather service.
 
 **Response `200 OK`**
 
 ```json
-{"status": "ok"}
+{
+  "status": "ok",
+  "model_version": "<pipeline run ID, or the snapshot ID of a model trained outside the pipeline>",
+  "dependencies": {
+    "mbta":    {"ok": true, "last_ok": "2026-12-01T04:30:00Z", "last_error": null, "last_error_at": null,
+                "failures_in_a_row": 0, "latency_ms": 120, "paused": false},
+    "weather": {"ok": true, "...": "..."}
+  }
+}
 ```
+
+`status` is `"degraded"` when the last call to either one failed. `ok` is `null` before the first call. After 3
+failures in a row, calls to that service pause for 60 s (`paused`), so a down MBTA costs one timeout a minute instead
+of one per request.
+
+---
+
+### GET /health/dependencies
+
+Calls the MBTA (`/routes/1`) and the weather forecast once, now, and reports whether each answered.
+
+**Response `200 OK`**
+
+```json
+{"status": "ok", "dependencies": {"mbta": {"ok": true, "...": "..."}, "weather": {"ok": true, "...": "..."}}}
+```
+
+`status` is `"degraded"` if either failed.
 
 ---
 
 ### POST /predict
 
 Predicts when a scheduled bus will actually reach the stop where you get on (`departure`) and the stop where you
-get off (`arrival`), each with an 80% range.
-
-#### Query parameters
-
-| Name | Type | Default | Values | Description |
-| --- | --- | --- | --- | --- |
-| `model` | string | `live_forest` | `live_forest`, `random_forest`, `mlp` | `live_forest` is the served model (quantile forests that use the bus's live delay when it is due today within 30 min). `random_forest` and `mlp` are simpler baseline models, kept for comparison. |
+get off (`arrival`), each with an 80% range. There is one model, the live model (`live_forest`). It has no query
+parameters.
 
 #### Request body: one `PredictTrip` or a list of them
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `route` | string | yes | `"1"`, `"66"`, `"70"` or `"86"` |
+| `route` | string | yes | One of the 30 routes, e.g. `"66"` |
 | `start_id` | string | yes | MBTA stop ID where you get on. Timepoint stops only; each direction has its own IDs. |
 | `stop_id` | string | yes | MBTA stop ID where you get off |
 | `scheduled` | string | yes | Timetable time at `start_id`, ISO 8601 to the minute, e.g. `"2026-10-20T08:15"` (Boston time if no offset) |
@@ -276,8 +370,8 @@ get off (`arrival`), each with an 80% range.
 {"route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-30T08:04"}
 ```
 
-(This is the api's SEC → Widener trip: N Harvard St @ Western Ave → Harvard Upper Busway. The stop pairs the api
-uses are in `src/api/src/beyond_eta_api/stops_table.py`.)
+(This is the api's SEC → Widener trip: N Harvard St @ Western Ave → Harvard. The stop pairs the api uses are in
+`src/api/src/beyond_eta_api/stops_table.py`.)
 
 Send a JSON array to predict several trips in one call. The response keeps the same order.
 
@@ -287,17 +381,18 @@ Send a JSON array to predict several trips in one call. The response keeps the s
 | --- | --- | --- |
 | `route`, `start_id`, `stop_id`, `scheduled` | string | Echo of the request. |
 | `direction_id` | string | Direction inferred from the stops, e.g. `"Outbound"` |
-| `model` | string | Model that answered |
+| `model` | string | Always `"live_forest"` |
+| `model_version` | string | The model folder that answered: its pipeline run ID, or its snapshot ID |
 | `departure` | [`StopPrediction`](#stopprediction-model-service) | The bus at `start_id` |
 | `arrival` | [`StopPrediction`](#stopprediction-model-service) | The bus at `stop_id`. **The api reads `arrival.predicted` and `arrival.range[1]`.** |
-| `weather` | object or `null` | `live_forest` only. Forecast for the hour: `hour`, `temperature_c`, `precipitation_mm`, `snowfall_cm`, `heavy_snow` (true above 0.5 cm/h). `null` if Open-Meteo is unreachable. For display only; the model doesn't use it. |
+| `weather` | object or `null` | Forecast for the hour: `hour`, `temperature_c`, `precipitation_mm`, `snowfall_cm`, `heavy_snow` (true above 0.5 cm/h). `null` if Open-Meteo is unreachable. For display only: the model doesn't use it, and the api doesn't read it (the page gets its weather from Open-Meteo directly). |
 
 Example (a real answer for a route 1 bus that MBTA showed 3.9 min late):
 
 ```json
 [{
   "route": "1", "start_id": "102", "stop_id": "108", "scheduled": "2026-11-12T17:59",
-  "direction_id": "Outbound", "model": "live_forest",
+  "direction_id": "Outbound", "model": "live_forest", "model_version": "...",
   "departure": {"stop_id": "102", "scheduled": "2026-11-12T17:59-05:00", "predicted": "2026-11-12T18:02-05:00",
                 "range": ["2026-11-12T17:57-05:00", "2026-11-12T18:05-05:00"], "delay_min": 3.3,
                 "minutes_ahead": 9, "forest": "15 min ahead", "live_status": "reading",
@@ -316,28 +411,28 @@ Example (a real answer for a route 1 bus that MBTA showed 3.9 min late):
 | Status | When | Body |
 | --- | --- | --- |
 | `400 Bad Request` | unknown stop, or a route that doesn't run between the two stops. The message lists the valid stops. | `{"detail": "<reason>"}` |
-| `422 Unprocessable Entity` | a required field is missing or has the wrong type, or `model` isn't one of the three values | FastAPI validation body |
+| `422 Unprocessable Entity` | a required field is missing or has the wrong type | FastAPI validation body |
 
 ```bash
 curl -X POST "http://localhost:8001/predict" \
   -H "Content-Type: application/json" \
-  -d '{"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-10-20T08:15"}'
+  -d '{"route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-30T08:04"}'
 
-# baseline model, two trips at once
-curl -X POST "http://localhost:8001/predict?model=random_forest" \
+# two trips at once
+curl -X POST "http://localhost:8001/predict" \
   -H "Content-Type: application/json" \
-  -d '[{"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-10-20T08:15"},
-       {"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-10-20T17:15"}]'
+  -d '[{"route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-30T08:04"},
+       {"route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-30T17:15"}]'
 ```
 
 ---
 
 ## 6. rag: construction-report search
 
-Source: `src/rag/src/beyond_eta_rag/serve.py`. Internal service, called by the api for the highlighted route.
+Source: `src/rag/src/beyond_eta_rag/serve.py`. Internal service, called by the api for the highlighted routes.
 It searches chunks of Cambridge's weekly construction reports (2022 onward) in a ChromaDB collection named
 `construction`, using Chroma's default embedding model. The index is opened when the server starts; without one
-the server doesn't start.
+the server doesn't start. The reports and the index are stored with DVC.
 
 ### GET /health
 
@@ -386,7 +481,7 @@ curl "http://localhost:8002/version"   # local
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `q` | string | yes | Free-text query, URL-encoded. The api sends `"Construction on <leg label>, <leg label>, ..."`. |
+| `q` | string | yes | Free-text query, URL-encoded. The api sends `"Construction on <street>, <street>, ..."` with the Cambridge streets of the stops on the highlighted routes. |
 
 #### Response `200 OK`: array of the 3 closest passages, closest first
 
@@ -405,7 +500,8 @@ curl "http://localhost:8002/version"   # local
 ]
 ```
 
-The api keeps the first 2 results and cuts each to 30 words ([`Notice`](#notice)).
+The api keeps at most 2 results: only those from a report of the last 28 days that name one of the streets, each cut
+to 30 words ([`Notice`](#notice)).
 
 #### Errors
 
@@ -427,8 +523,9 @@ the api's https address on Cloud Run).
 
 | Path | Method | Behavior |
 | --- | --- | --- |
-| `/`, `/app` | GET | Serves `index.html` |
+| `/`, `/app` | GET | Serves `index.html` (`Cache-Control: no-cache`). `/app?q=<question>` asks that question as soon as the page opens (used by Share). |
 | `/chat` | POST | Forwarded to `${API_UPSTREAM}/chat`; read timeout 180 s |
+| `/warm` | POST | Forwarded to `${API_UPSTREAM}/warm` |
 | `/health` | GET | Forwarded to `${API_UPSTREAM}/health`. The Cloud Monitoring uptime check calls this, so it covers nginx and the api together. |
 | anything else | GET | Static file or `404` |
 
@@ -445,43 +542,65 @@ Defined in `src/api/src/beyond_eta_api/schemas.py` (Pydantic) unless noted.
 | `role` | `"user"` \| `"app"` | Who wrote the message |
 | `text` | string | The message |
 
+### TripPlan
+
+One leg of a trip with its ranked routes.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trip` | [`Trip`](#trip) | The leg's start, destination and leave time |
+| `routes` | array of [`Route`](#route) | Every option, sorted by latest arrival (`p90`), ties by usual time (`med`); routes with `level: null` (timetable only) come last. A bus with no more trips that night is left out. |
+| `focus` | string | `name` of the route the page highlights: the route the user asked about if this leg has it, otherwise the first (recommended) route |
+
 ### Trip
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `origin` | string | Full place name, e.g. `"Science and Engineering Complex"` |
-| `destination` | string | Full place name, e.g. `"Widener Library"` |
-| `leave_at` | string | `"HH:MM"`, from the message, or the current Boston time if none was given |
-| `path` | array of `[lat, lon]` | Map polyline from origin to destination (reversed for the return trip) |
+| `origin` | string | Place name, e.g. `"Harvard Science and Engineering Complex"`, or the address as the user wrote it |
+| `destination` | string | Same, for the destination |
+| `leave_at` | string | `"HH:MM"`: from the message, or the current Boston time if none was given; for a later leg, when the previous leg usually arrives |
 
 ### Route
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `name` | string | `"Bus 66"`, `"Bus 86"` or `"Walk"` |
-| `bus` | `[start, end]` or `null` | Indexes into `trip.path` covered by bus. `null` for walking. |
-| `departures` | array of `"HH:MM"` | Next scheduled departures from the boarding stop (up to 3). `[]` for walking. Times after midnight wrap (`"00:30"`). |
-| `legs` | array of [`Leg`](#leg) | The trip's steps, in order. The bus leg includes the wait at the stop. |
+| `name` | string | `"Bus 66"`, `"Bus 66 → Bus 1"` (two buses with a change) or `"Walk"` |
+| `path` | array of `[lat, lon]` | Map line of the whole route along the streets: walk, bus(es), walk |
+| `bus` | array of `[start, end]`, or `null` | Indexes into `path` covered by each bus (two for a change). `null` for walking. |
+| `departures` | array of `"HH:MM"` | Next scheduled departures of the first bus (up to 3). `[]` for walking. Times after midnight wrap (`"00:30"`). |
+| `legs` | array of [`Leg`](#leg) | The route's steps in order: walk, wait, ride (and for a change, the walk between stops, the second wait and ride), walk |
 | `med` | integer | Usual total minutes: the sum of the legs' `med` |
 | `p90` | integer | Latest total minutes: `med + sqrt(Σ (leg.p90 − leg.med)²)`, rounded |
-| `level` | `"High"` \| `"Medium"` \| `"Low"` | Reliability from the gap `p90 − med`: ≤ 3 min High, ≤ 7 Medium, otherwise Low |
+| `level` | `"High"` \| `"Medium"` \| `"Low"` \| `null` | Reliability from the gap `p90 − med`: ≤ 3 min High, ≤ 7 Medium, otherwise Low. A tight connection (a late first bus would miss the second) is Low. `null` when the model couldn't be reached and the times are the MBTA timetable's. |
 
 ### Leg
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `label` | string | E.g. `"Walk to N Harvard St @ Western Ave"`, `"Bus 66 to Harvard Upper Busway"` |
+| `label` | string | E.g. `"Walk to N Harvard St @ Western Ave"`, `"Wait for Bus 66"`, `"Bus 66 to Harvard"` |
 | `med` | integer | Usual minutes |
-| `p90` | integer | Latest minutes (about 90th percentile). Walking legs are `med + 1`. |
+| `p90` | integer | Latest minutes (about 90th percentile). A walk adds 1 minute per 15 (at least 1); a wait has no spread. |
 
 ### Notice
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `text` | string | First 30 words of the passage, ending in `" …"` |
-| `report` | string | E.g. `"2025 Week of August 11"` |
+| `report` | string | E.g. `"2026 Week of November 9"` |
 | `page` | integer | Page in the PDF |
 | `url` | string | Source PDF |
+
+### Alert
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | The MBTA's alert ID |
+| `affects` | array of string | The proposed routes it touches, by name (`"Bus 66"`, `"Bus 66 → Bus 1"`) |
+| `effect` | string | The MBTA's kind of alert, e.g. `"Delay"`, `"Detour"`, `"Stop move"` |
+| `header` | string | The MBTA's own text |
+
+An alert counts when it is in effect at the leg's leave time and either covers a whole proposed bus route (a delay,
+a detour) or names the stop where the rider gets on or off.
 
 ### TripRequest (internal)
 
@@ -489,9 +608,13 @@ The structured output the api asks Gemini for when reading a message. It is not 
 
 | Field | Type |
 | --- | --- |
-| `origin`, `destination` | `"SEC"` \| `"Widener"` \| `"other"` \| `null` |
+| `origin`, `destination` | one of the 84 place names \| `"other"` (not in the list) \| `null` (not given) |
+| `stops` | list of place names to go through on the way, in order (default `[]`) |
 | `leave_at` | `"HH:MM"` \| `null` |
-| `route` | `"Bus 66"` \| `"Bus 86"` \| `"Walk"` \| `null` |
+| `route` | `"Bus <n>"` for one of the 30 routes \| `"Walk"` \| `null` |
+| `origin_as_written`, `destination_as_written` | the place as the user wrote it, searched as an address when the place is `"other"` |
+| `origin_search`, `destination_search` | Gemini's guess at the full, correctly spelled address, searched first |
+| `origin_near`, `destination_near` | the listed place closest to it, used as a last resort |
 
 ### StopPrediction (model service)
 
@@ -502,10 +625,10 @@ The structured output the api asks Gemini for when reading a message. It is not 
 | `predicted` | string | Predicted time (median), ISO 8601 with offset |
 | `range` | `[low, high]` | 80% range, ISO 8601 with offset |
 | `delay_min` | number | Predicted minutes late (negative means early) |
-| `minutes_ahead` | integer | `live_forest` only: minutes from now until `scheduled`, rounded |
-| `forest` | string | `live_forest` only: `"5 min ahead"`, `"15 min ahead"`, `"30 min ahead"` or `"no live data"` |
-| `live_status` | string | `live_forest` only: `"reading"` (live data used), `"not started"`, or `"unknown"` |
-| `live` | object or `null` | `live_forest` only: `bus_delay_min`, `reading_age_min`, `timepoints_away` |
+| `minutes_ahead` | integer | Minutes from now until `scheduled`, rounded |
+| `forest` | string | `"5 min ahead"`, `"15 min ahead"`, `"30 min ahead"` or `"no live data"` |
+| `live_status` | string | `"reading"` (live data used), `"not started"`, or `"unknown"` |
+| `live` | object or `null` | `bus_delay_min`, `reading_age_min`, `timepoints_away` |
 
 ---
 
@@ -535,11 +658,13 @@ Validation errors (`422`) list each problem:
 
 | Status | Service | Meaning |
 | --- | --- | --- |
-| `200` | all | Success. A degraded `/chat` answer (Gemini or rag unavailable) is still `200`; see [POST /chat](#post-chat). |
+| `200` | all | Success. A degraded `/chat` answer (Gemini, the MBTA, the model, rag, the address search or the alerts unavailable) is still `200`; see [POST /chat](#post-chat). |
+| `202` | api | `/warm` accepted |
 | `400` | model | Unknown stop, or a route that doesn't run between the two stops |
+| `404` | rag | `/version` on an index built before versioning |
 | `422` | api, model, rag | Request body or query failed validation (for rag: `q` missing or empty) |
 | `429` | api | Chat rate limit reached |
-| `500` | api | MBTA or model call failed while building routes |
+| `500` | api | Unexpected error in the api itself |
 | `502` / `504` | frontend | nginx couldn't reach the api, or the api took longer than 180 s |
 
 ## 10. Rate limits, timeouts and other limits
@@ -556,13 +681,20 @@ On Cloud Run at most 2 api instances run (`--max-instances 2`), so the effective
 
 **Timeouts on outgoing calls from the api**
 
-| Call | Timeout | If it fails |
-| --- | --- | --- |
-| Gemini (each of 2 calls) | 15 s | Reply becomes the "can't reach Gemini" text (`200`) |
-| MBTA `/schedules` | 5 s | `500` |
-| model `/predict` | 10 s | `500` |
-| rag `/search` | 5 s | No notices (`200`) |
-| nginx → api | 180 s read | `504` from nginx |
+| Call | Timeout | Tries | If it fails |
+| --- | --- | --- | --- |
+| Gemini (each of 2 calls) | 15 s | 1 | Reading: the "trip assistant is down" reply. Writing: the routes with a fixed reply (`200`) |
+| MBTA `/schedules` | 5 s | 2 (1 s apart) | That bus option is left out (`200`) |
+| model `/predict` | 30 s | 2 (1 s apart) | The bus is timed by the MBTA timetable, `level: null` (`200`) |
+| OpenStreetMap walking router | 4 s | 2 (1 s apart) | Straight-line estimate (`200`) |
+| OpenStreetMap address search | 4 s, at most 1 request a second | 1 | The place counts as not found (`200`) |
+| MBTA `/alerts` (one call for all routes, kept 2 minutes) | 4 s | 1 | `alerts: null` (`200`) |
+| rag `/search` | 5 s | 1 | No notices (`200`) |
+| `/warm` wake-up calls | 60 s | 1 | Only logged |
+| nginx → api | 180 s read | 1 | `504` from nginx |
+
+**MBTA key:** the api and the model send `MBTA_API_KEY` if it is set (on Cloud Run, from Secret Manager). Without
+it the MBTA allows 20 requests a minute.
 
 **Other limits:** `message` is up to 500 characters. The api doesn't limit how long `history` is; the browser
 sends the whole conversation.
