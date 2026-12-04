@@ -32,6 +32,7 @@ class BusOption(NamedTuple):
     walk_from_end: int  # minutes
     walk_to_path: list[list[float]]  # points from the start to the boarding stop, along the streets
     walk_from_path: list[list[float]]  # points from the last stop to the destination
+    direction: str = ""  # "Inbound" or "Outbound" (as in RIDES), so an alert for the other direction isn't shown
 
     @property
     def name(self) -> str:
@@ -198,7 +199,7 @@ def make_option(route: str, direction: str, start: str, end: str, origin: Place 
     to_seconds, to_path = place_walk(origin, start) if origin else (0, [])
     from_seconds, from_path = place_walk(destination, end) if destination else (0, [])
     return BusOption(route, start, end, line, stops, max(1, round(to_seconds / 60)) if origin else 0,
-                     max(1, round(from_seconds / 60)) if destination else 0, to_path, from_path[::-1])
+                     max(1, round(from_seconds / 60)) if destination else 0, to_path, from_path[::-1], direction)
 
 
 # For each route, picks the trip the model knows with the least walking (along the streets): a boarding stop near the

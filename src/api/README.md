@@ -64,7 +64,7 @@ That saves a login file at `~/.config/gcloud/application_default_credentials.jso
 ## Build & run
 From the repo root, get a model folder first (forests and lookups) (not in git; without them the model container stops and the api never starts), then run the api with the containers it needs:
 ```bash
-gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
+gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
 docker compose up --build --no-deps model rag api
 ```
 Locally it reaches the model and rag containers by name, unless `MODEL_URL` / `RAG_URL` are set.

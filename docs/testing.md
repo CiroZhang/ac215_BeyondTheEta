@@ -11,8 +11,8 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Service | Cases | Faked | Run |
 | --- | --- | --- | --- |
-| `src/api` | 161 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
-| `src/data` | 34 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
+| `src/api` | 163 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
+| `src/data` | 38 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 12 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
 | `src/rag` | 28 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
@@ -29,6 +29,8 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_only_alerts_on_the_proposed_routes_reach_the_page_and_gemini` | 1 | SEC -> Widener at 8:00 offers Bus 66 and Bus 86, both from N Harvard St @ Western Ave (2561) to Harvard (76123). Kept: a delay on the whole 66, and a stop move on the 86 at 2561 (where you get on). Left out: a stop move on the 86 at a stop you don't use, a delay on Bus 1 (not proposed), and a 66 detour that only starts the next day. |
 | `test_no_alerts_means_nothing_for_gemini` | 1 | With no alert on the trip's routes, Gemini isn't told about alerts at all (nothing to talk about). |
 | `test_alerts_down_still_gives_routes_and_isnt_asked_again` | 1 | The MBTA's alerts can't be reached: the routes still come back, the page is told the alerts are unknown (None), and the failure is remembered for 2 minutes, so the next chat doesn't ask again. |
+| `test_direction_single_trip_and_odd_alerts` | 1 | SEC -> Widener rides the 66 and 86 Outbound (MBTA direction_id 0). Left out: a 66 detour for Inbound only (direction_id 1) and one cancelled 66 trip (we can't tell if it's the rider's bus). Kept: a 66 delay for Outbound. An alert in a shape we don't expect (no header) is skipped, without breaking the chat. |
+| `test_a_closest_place_not_in_the_list_is_ignored` | 1 | Gemini's "closest listed place" is plain text: a value that isn't one of our places is ignored (the place is then not covered), instead of making the whole reading fail. |
 
 #### `src/api/tests/test_api.py` (Integration)
 
@@ -206,6 +208,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_offline_keeps_files_on_disk` | 1 | offline keeps files on disk |
 | `test_unknown_year_raises` | 1 | unknown year raises |
 | `test_read_source_for_hand_added_csvs` | 1 | read source for hand added csvs |
+| `test_permanent_http_error_is_not_retried` | 1 | A permanent error (404: the item is gone) isn't tried again: waiting 7 minutes wouldn't help. |
 
 #### `src/data/tests/test_pipeline.py` (Integration)
 
@@ -217,6 +220,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_window_years_cover_the_latest_complete_months` | 1 | window years cover the latest complete months |
 | `test_window_keeps_the_latest_months_across_years` | 1 | window keeps the latest months across years |
 | `test_window_mode_on_sample` | 1 | window mode on sample |
+| `test_newest_year_problems` | 3 | The newest year of the window, three ways (Dec 2026: the window is 2025 and 2026). Not published yet: skipped, the window ends in 2025. Its download fails but last month's files are on disk: those are used (dropping 2026 would train on older data than the live model). It fails and nothing is on disk: the step fails. |
 
 #### `src/data/tests/test_snapshot.py` (Unit)
 

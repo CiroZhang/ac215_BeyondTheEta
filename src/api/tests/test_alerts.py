@@ -50,3 +50,28 @@ def test_alerts_down_still_gives_routes_and_isnt_asked_again(gemini, services):
     assert "service_alerts" not in gemini.facts()
     client.post("/chat", json={"message": "and again"})
     assert sum("/alerts" in url for url in services.urls()) == 1
+
+
+# SEC -> Widener rides the 66 and 86 Outbound (MBTA direction_id 0). Left out: a 66 detour for Inbound only
+# (direction_id 1) and one cancelled 66 trip (we can't tell if it's the rider's bus). Kept: a 66 delay for Outbound.
+# An alert in a shape we don't expect (no header) is skipped, without breaking the chat.
+def test_direction_single_trip_and_odd_alerts(gemini, services):
+    services.alerts = [
+        alert("inbound66", "DETOUR", [{"route": "66", "direction_id": 1}]),
+        alert("cancelled66", "CANCELLATION", [{"route": "66", "trip": "66-123"}]),
+        alert("outbound66", "DELAY", [{"route": "66", "direction_id": 0}]),
+        {"id": "odd", "attributes": {"effect": "DELAY", "informed_entity": [{"route": "86"}]}},  # no header
+    ]
+    data = client.post("/chat", json={"message": "SEC to Widener at 8"}).json()
+    assert [a["id"] for a in data["alerts"]] == ["outbound66"]
+    assert data["trips"][0]["routes"]
+
+
+# Gemini's "closest listed place" is plain text: a value that isn't one of our places is ignored (the place is then not
+# covered), instead of making the whole reading fail.
+def test_a_closest_place_not_in_the_list_is_ignored(gemini, services):
+    from beyond_eta_api.schemas import TripRequest
+    gemini.trip = TripRequest(origin="other", destination="Widener Library", leave_at="08:00", route=None,
+                              origin_as_written="somewhere odd", origin_near="Not A Real Place")
+    client.post("/chat", json={"message": "somewhere odd to Widener"})
+    assert gemini.facts()["not_covered"] == ["start"]

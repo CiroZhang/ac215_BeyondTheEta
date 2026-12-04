@@ -17,7 +17,7 @@ import pandas as pd
 
 from . import clean
 from .clean import CLEANING_VERSION, add_times, apply_rules, check_clock, normalize_route, raw_clock, read_month
-from .ingest import ensure_raw, read_source
+from .ingest import NotPublished, ensure_raw, read_source
 from .snapshot import file_sha256, make_snapshot_id, mark_latest, snapshot_exists, write_snapshot
 
 log = logging.getLogger("beyond_eta_data")
@@ -60,13 +60,20 @@ def main() -> None:
     for year in years:
         try:
             ensure_raw(raw_root / year, year)
-        except Exception as e:  # no internet, unknown year, broken zip, ...
+        except NotPublished as e:
             if window and year == years[-1] and len(years) > 1:
                 # early in a year the MBTA may not have published it yet; the window then ends in December
                 log.warning("no data for %s yet (%s); using the earlier year only", year, e)
                 continue
             log.error("could not get raw data for %s: %s", year, e)
             sys.exit(1)
+        except Exception as e:  # no internet, portal down, broken zip, ... after ensure_raw's retries
+            # A failed (re-)download never touches the files already on disk, so use those: the snapshot is then the
+            # same as last time and training keeps the live model. Dropping the year instead would train on older data.
+            if not any((raw_root / year).rglob("*.csv")):
+                log.error("could not get raw data for %s: %s", year, e)
+                sys.exit(1)
+            log.warning("could not refresh %s (%s); using the CSVs already on disk", year, e)
         csvs += sorted((raw_root / year).rglob("*.csv"))
     if window:
         csvs = pick_window(csvs, window)

@@ -14,7 +14,7 @@ data ────────────┼──> train_live ──> promote
 | Step | Image | Reads | Writes |
 |---|---|---|---|
 | **live_model_dir** | python (google-cloud-run) | the Cloud Run `model` service's `LIVE_MODEL_DIR` | the folder of the model that is live now |
-| **data** | `data:v3` | MBTA's yearly zips (downloads the years it needs) | `data/processed/<snapshot>/`: the latest **12 months** (e.g. Nov 2025 - Oct 2026), skipped if that snapshot exists |
+| **data** | `data:v4` | MBTA's yearly zips (downloads the years it needs) | `data/processed/<snapshot>/`: the latest **12 months** (e.g. Nov 2025 - Oct 2026), skipped if that snapshot exists |
 | **train_live** (16 vCPU, 64 GB) | `model-training:v4`, `train_live.py` | the snapshot; the live model | `models/<snapshot>/live_model/<run>/` (4 forests, `live_forest.json`, `stop_lookup.json`, `ride_times.json`, `metrics.json`); `pipeline-runs/<run>/decision.json`; W&B |
 | **evaluate_live** | `model-training:v4`, `evaluate_live.py` | `prediction-logs/` (what the service predicted) + the snapshot (what the buses did) | `pipeline-runs/<run>/live_eval.json`: MAE and coverage on real buses, per forest; W&B |
 | **promote** | python (google-cloud-run) | `decision.json` | a new Cloud Run revision pointing at the new folder; `pipeline-runs/<run>/promotion.json`; `serving-history.jsonl` |
@@ -80,7 +80,8 @@ Rerun by hand once fixed: `cd src/pipeline && uv run pipeline.py`.
 | What fails | What happens | Riders |
 |---|---|---|
 | The MBTA download fails (network blip, portal busy) | Tried 4 times, waiting 1, 2 and 4 minutes (`RETRY_WAITS_S` in `src/data/src/beyond_eta_data/ingest.py`); a cut-off download is started over. The new files are moved in only once complete, so the old copy is never damaged | - |
-| The download still fails after 4 tries | `data` fails, the run fails and is emailed; training and promote don't run | Live model unchanged |
+| The download still fails after 4 tries (a permanent error such as 404 isn't retried) | If that year's files from last time are on disk, they are used: the snapshot is the same as before, so training keeps the live model. With nothing on disk, `data` fails, the run fails and is emailed; training and promote don't run | Live model unchanged |
+| The newest year isn't published at all (early in a year) | Only a year the MBTA hasn't published is left out of the window; a year that failed to download is never dropped (that would train on older data than the live model) | - |
 | MBTA's portal is down for the re-publish check | Years already in the bucket are used as they are (the re-publish check is skipped); a year never downloaded makes `data` fail | Live model unchanged |
 | The data downloads but is wrong (format change, wrong clock) | `data`'s checks stop it (e.g. the first weekday bus outside 03:30-06:30); the run fails and is emailed | Live model unchanged |
 | The data passes the checks but trains a worse model | The gate keeps the live model (see Guards) | Live model unchanged |
@@ -128,7 +129,7 @@ service runs as `model-sa`, which may only read and write the bucket. See "Servi
 ## Run (from the repo root)
 Rebuild an image whenever its code changes:
 ```bash
-gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v3
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v4
 gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v4
 ```
 Then:
