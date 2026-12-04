@@ -4,9 +4,10 @@ A reliability-aware campus travel assistant for Harvard (Cambridge and Allston).
 time; we measure how far MBTA buses actually stray from their schedules and show a typical and a bad-case
 time for each option, so students can pick the trip least likely to make them late.
 
-We don't build a trip planner. The app compares the direct bus options and walking for trips between 84 places
-along 30 MBTA bus routes (every bus into Harvard Square, and Harvard, Allston, Brighton, Brookline, Longwood, Roxbury, Back Bay, Central
-Square, MIT, Watertown, Waltham); later milestones plug into existing planners. Our value
+We don't build a trip planner. The app compares bus options (direct, or two buses with one change) and walking for
+trips between any places near 30 MBTA bus routes: every bus into Harvard Square, and Harvard, Allston, Brighton,
+Brookline, Longwood, Roxbury, Back Bay, Central Square, MIT, Watertown, Waltham. A rider can name one of 84 places or
+any building or street address near these buses. Later milestones plug into existing planners. Our value
 is the data: a year of MBTA scheduled vs. actual bus times and Cambridge construction reports.
 
 **Live app:** https://frontend-229039346162.us-east4.run.app/app
@@ -27,7 +28,7 @@ Submitted on branch `milestone4`.
 | 1 | Design document: UI mockups and flow, solution and technical architecture, data flow, sequence diagram, API contract, code organization | [`docs/application_design_document.md`](docs/application_design_document.md), sections 1–7; diagram sources in [`docs/ms4/diagrams/`](docs/ms4/diagrams/) | Screenshots of the app: [`docs/ms4/screen_flow.png`](docs/ms4/screen_flow.png), `docs/ms4/ui_*.png` |
 | 2 | Frontend and API in containers, running locally with one command; URL and port documented | `docker compose up --build` ([Run locally](#run-locally-docker-compose)): the page at http://localhost:8080/app, the api's docs at http://localhost:8000/docs | _to be added_ |
 | 3 | CI with GitHub Actions: build, lint and test on every push and pull request, each component on its own | [`.github/workflows/ci.yml`](.github/workflows/ci.yml); [Continuous integration](#continuous-integration); [`.github/ci.md`](.github/ci.md). Only the services a change touches are tested and built | Actions tab: _to be added_ |
-| 4 | Unit, integration and system tests, at least 50% coverage, reported in CI | `src/*/tests/`; every test check runs `pytest --cov-fail-under=50` and shows a coverage table | Coverage: api 99%, data 94%, model-deploy 95%, model-training 78%, rag 94% |
+| 4 | Unit, integration and system tests, at least 50% coverage, reported in CI | `src/*/tests/`; every test check runs `pytest --cov-fail-under=50` and shows a coverage table | Coverage: api 99%, data 97%, model-deploy 95%, model-training 78%, rag 94% |
 | 5 | Test documentation: strategy, tools, how to run the tests by hand | Strategy and tools: [`.github/ci.md`](.github/ci.md#test-strategy); every test by service: [`docs/testing.md`](docs/testing.md); commands: [Continuous integration](#continuous-integration) | |
 | 6 | API contract | [`docs/ms4/api/API.md`](docs/ms4/api/API.md); interactive docs at https://api-229039346162.us-east4.run.app/docs | |
 | 7 | Least-privilege service accounts (MS3 question) | One account per service and for the pipeline, each with only the roles its code uses: [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) | |
@@ -194,14 +195,14 @@ service account instead. Details: [`src/api/README.md`](src/api/README.md).
 **Before the first run (one time).** Two steps, both needing access to our Google Cloud project `beyond-the-eta`:
 log in for Gemini ([Setup → Credentials](#setup)), and download a model folder (below). Everything else
 starts with `docker compose up --build`. They can't be avoided: Gemini runs and is billed in our project, so it
-needs a Google identity instead of a key in the repo, and the model folder (about 360 MB) is too large for git.
+needs a Google identity instead of a key in the repo, and the model folder (about 560 MB) is too large for git.
 
-From the repo root, first get a live model folder: the four forests (about 90 MB each), their `live_forest.json`, and
+From the repo root, first get a live model folder: the four forests (about 140 MB each; the live model, on 30 routes), their `live_forest.json`, and
 the stop details and ride times built from the same data (`stop_lookup.json`, `ride_times.json`), none of which are in
 git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
 access to the `beyond-the-eta` Google Cloud project; without it, train one ([`src/model-deploy/README.md`](src/model-deploy/README.md#the-live-model)):
 ```bash
-gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
+gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
 ```
 Without them the `model` container stops at startup, so the `api` never starts. Then:
 ```bash
@@ -256,8 +257,8 @@ is listed in [`docs/testing.md`](docs/testing.md)):
 
 | Service | Tests | What they cover |
 | --- | --- | --- |
-| api | 161 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, MBTA alerts, retries and fallbacks, rate limit; the real page in Chrome (system tests) |
-| data | 34 | cleaning rules, the clock check, download and re-download logic, snapshot IDs, the full pipeline on sample data |
+| api | 163 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, MBTA alerts, retries and fallbacks, rate limit; the real page in Chrome (system tests) |
+| data | 38 | cleaning rules, the clock check, download and re-download logic, snapshot IDs, the full pipeline on sample data |
 | model-deploy | 37 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
 | model-training | 12 | the go-live gate and the alert rules, on a small made-up snapshot |
 | rag | 28 | PDF chunking and re-indexing, index version and manifest, retrieval order, `GET /search` answer shape, `/health`, `/version` and `/docs`, report download, the entry point |
@@ -430,7 +431,7 @@ Every run's decision, evaluation and outcome are saved in `gs://beyond-the-eta-m
 W&B (key read from Secret Manager at run time). Setup, schedule and costs: [`src/pipeline/README.md`](src/pipeline/README.md).
 From the repo root:
 ```bash
-gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v3
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v4
 gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v4
 gcloud auth application-default login       # once
 uv run src/pipeline/pipeline.py             # one run now
@@ -595,6 +596,13 @@ Results: [`logs/improvements_log.txt`](research/model/logs/improvements_log.txt)
 4.06), so random days don't leak through neighbouring days. Holding out Oct–Dec is worse (4.32) because fall runs
 later than the rest of the year, not because of leakage.
 
+**Leakage test on the served model** ([`research/model/leakage_test.ipynb`](research/model/leakage_test.ipynb), from
+[`temporal_check.py`](research/model/temporal_check.py); full table in [`research/README.md`](research/README.md)):
+the four served forests trained on 14 months two more ways. Holding out random whole weeks instead of random days
+scores the same (within a few seconds), so nearby days don't leak. Training on 12 months and testing on the next 2,
+then comparing on the same buses, the random-day model is only 3 to 8 seconds better: the next months were a little
+harder (buses ran later), which is what monthly retraining is for.
+
 **Weather and live data** ([`improvements.ipynb`](research/model/improvements.ipynb)), predicting 15 minutes
 before the bus is due:
 
@@ -703,17 +711,22 @@ reports and index are stored with DVC ([Data versioning](#data-versioning)).
 A single page, `src/frontend/index.html`, served by nginx, talks to the FastAPI backend:
 
 1. The page sends the chat message to `POST /chat`.
-2. Gemini reads the message into structured fields: origin, destination (names from our list of 84 places),
-   leave time, route.
-3. The api finds the buses that connect the two places (stops within walking distance; `src/api/README.md`) and
-   builds each option: the next scheduled buses from the MBTA V3 API, the predicted arrival and its
-   range from the model, walking legs, and construction notices from RAG.
-4. The api combines the legs into a usual and a latest trip time, rates reliability High / Medium / Low, and
+2. Gemini reads the message into structured fields: origin, destination (one of 84 named places, or "other" with
+   its best guess of the address), any stops on the way, leave time, route.
+3. A place not in the list is found with an OpenStreetMap address search (Gemini's corrected "name, town" first,
+   then the words as written; if neither is near our buses, the closest listed place, and the reply says so).
+4. The api finds the buses that connect the two places (stops within walking distance; two buses with one change
+   when no single bus does; `src/api/README.md`) and builds each option: the next scheduled buses from the MBTA V3
+   API, the predicted arrival and its range from the model, walking legs, construction notices from RAG, and the
+   MBTA's service alerts that touch a proposed bus or the stop where you get on or off.
+5. The api combines the legs into a usual and a latest trip time, rates reliability High / Medium / Low, and
    ranks the options.
-5. Gemini writes a two-to-three-sentence reply from those numbers only. Times and routes always come from
+6. Gemini writes a two-to-three-sentence reply from those numbers only (and the alerts, only when there are any). Times and routes always come from
    the code, never from the LLM.
 
-The page shows the reply, the ranked options and a map.
+The page shows the reply, the ranked options on a shared timeline with the assistant's line for each, a map, the
+weather (Open-Meteo, from the browser) and the MBTA alerts on the trip. The Coverage screen lists the areas served
+and the buses in each.
 
 ## Limitations and next steps
 
@@ -721,11 +734,13 @@ The page shows the reply, the ranked options and a map.
   predictions and score them against actual arrivals, the project's core goal.
 - **Model.** The live model is deployed (since Nov 12; [Deploying the live model](#deploying-the-live-model)).
   It uses live data only for a bus due today within 30 minutes; the api asks about today's schedule, so trips
-  leaving soon get it. Next: log the day's arrivals to add the
-  previous-bus and route features.
+  leaving soon get it. The monthly pipeline grades it on real buses once the MBTA publishes each month's arrivals.
+  Next: record arrivals ourselves from the MBTA's live vehicle positions, to grade it daily and add the previous-bus
+  and route features.
 - **RAG.** No date filtering, and streets aren't mapped to bus routes yet.
-- **Scope.** 30 routes and 84 places; direct buses and trips with one change of bus; real trip options will come
-  from existing planners.
+- **Scope.** 30 routes (every bus into Harvard Square and the main Harvard-area corridors), at most one change of
+  bus, no subway; full trip options would come from existing planners. Adding routes means rerunning
+  `src/api/make_stops_table.py` and the pipeline with the new list.
 - **Data freezing.** The manifest detects a changed source, but doesn't keep the old files.
 
 ## Milestone 3 (archive)

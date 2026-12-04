@@ -6,11 +6,14 @@ import urllib.request
 from datetime import date, datetime, time, timedelta
 from time import monotonic
 
+from pydantic import ValidationError
+
 from .places import BusOption, Transfer
 from .reliability import BOSTON, FAILED, log_event, mbta_request
 from .schemas import ROUTES, Alert
 
 ALERTS_URL = "https://api-v3.mbta.com/alerts"
+DIRECTIONS = {0: "Outbound", 1: "Inbound"}  # the MBTA's direction_id for buses, as RIDES names the directions
 TIMEOUT_S = 4  # the alerts are extra: a slow MBTA shouldn't hold up the reply
 CACHE_S = 120  # one MBTA call every 2 minutes at most, for all our routes, whatever the number of chats
 alerts_found = {"at": None, "data": None}  # the last answer (None: the MBTA couldn't be reached) and when it came
@@ -50,12 +53,20 @@ def buses(option: BusOption | Transfer) -> list[BusOption]:
     return [option.first, option.second] if isinstance(option, Transfer) else [option]
 
 
-# What it does: Whether an alert touches one bus of a trip. An alert for the whole route (a delay, a detour) does; one
-#   for a stop (moved, closed, skipped) only if it is the stop where you get on or off.
+# What it does: Whether an alert touches one bus of a trip. An alert for the whole route (a delay, a detour) does, in
+#   the bus's direction (or both); one for a stop (moved, closed, skipped) only if it is the stop where you get on or
+#   off. One for a single trip (a cancelled bus) doesn't: we can't tell whether it is the rider's bus.
 # In the project: the rule that keeps the alerts relevant, so the rider and Gemini don't get the whole MBTA list.
 def touches(alert: dict, bus: BusOption) -> bool:
-    return any(entity.get("route") == bus.route and entity.get("stop") in (None, bus.start_id, bus.end_id)
-               for entity in alert["attributes"].get("informed_entity", []))
+    for entity in alert["attributes"].get("informed_entity") or []:
+        if entity.get("route") != bus.route or entity.get("trip"):
+            continue
+        direction = DIRECTIONS.get(entity.get("direction_id"))
+        if direction and bus.direction and direction != bus.direction:
+            continue
+        if entity.get("stop") in (None, bus.start_id, bus.end_id):
+            return True
+    return False
 
 
 # What it does: The alerts in effect when the leg starts that touch one of its proposed routes, each with the routes it
@@ -68,11 +79,15 @@ def trip_alerts(options: list[BusOption | Transfer], day: date, leave_minutes: i
     when = datetime.combine(day, time.min, tzinfo=BOSTON) + timedelta(minutes=leave_minutes)
     found = []
     for alert in data:
-        if not active(alert, when):
-            continue
-        affects = [option.name for option in options if any(touches(alert, bus) for bus in buses(option))]
-        if affects:
-            effect = alert["attributes"]["effect"].replace("_", " ").capitalize()
-            found.append(Alert(id=str(alert.get("id", "")), affects=affects, effect=effect,
-                               header=alert["attributes"]["header"]))
+        try:  # one alert the MBTA sent in an unexpected shape is skipped; the others, and the chat, carry on
+            if not active(alert, when):
+                continue
+            affects = [option.name for option in options if any(touches(alert, bus) for bus in buses(option))]
+            if affects:
+                effect = alert["attributes"]["effect"].replace("_", " ").capitalize()
+                found.append(Alert(id=str(alert.get("id", "")), affects=affects, effect=effect,
+                                   header=alert["attributes"]["header"]))
+        except (KeyError, TypeError, ValueError, AttributeError, ValidationError) as err:
+            log_event("WARNING", "alert_unreadable", alert=str(alert.get("id")) if isinstance(alert, dict) else None,
+                      error=err)
     return found

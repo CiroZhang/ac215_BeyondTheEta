@@ -233,7 +233,7 @@ def plan_trip(trip_request: TripRequest, leave_minutes: int, day: date) -> tuple
                 if place is not None:
                     place = place.model_copy(update={"name": text or query})
                     break
-            if place is None and near and near != "other":
+            if place is None and near and find_place(near):
                 place = find_place(near)
                 approximated.append({"asked": text or guess, "used": near})
         places.append(place)

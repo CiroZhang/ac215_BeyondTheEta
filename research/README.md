@@ -12,6 +12,8 @@ the code that does is in [`../src`](../src). Each result below is the reason for
 | `model/intervals.ipynb` | Adaptive 80% range: quantile forest + conformal calibration vs the MLP and other ways of making a range; leaf size, rows per tree, trees. Log: `model/logs/intervals_log.txt` | The served model type and its settings (100 trees, leaf >= 10, 20% of rows per tree) |
 | `model/live_model.ipynb` | One forest per horizon vs one forest with "minutes ahead"; which forest to use between horizons; only the live data the MBTA API can give. Log: `model/logs/live_model_log.txt` | Four forests (5, 15, 30 min, none), "next horizon up" rule; trained the first served model (`ff5237b7d195`) |
 | `model/experiments_live.py` | The same design checks rerun on the pipeline's 12-month window (below). Output: `model/output/experiments_live.json` | Weather stays out, 100 trees, keep the conformal shift |
+| `model/temporal_check.py` | Random-day split vs a forward-in-time test (train Sep 2025 - Aug 2026, test Sep - Oct 2026) and a random-week split (below). Output: `model/output/temporal_check.json` | No leakage between nearby days; the next two months were 0.05-0.14 min harder (buses ran later), which monthly retraining is for |
+| `model/leakage_test.ipynb` | **Leakage test**, the short version to show: random whole weeks vs random days (no leakage between nearby days), and the next two months on the same buses (within 3-8 seconds). Reads `model/output/temporal_check.json` | The random-day split's scores hold up |
 | `rag-ms2/` | Milestone 2 RAG run: full log and the PDFs behind the example retrieval | - |
 
 ## Run
@@ -45,6 +47,44 @@ settings and split, for the 15-min forest and the one without live data (5 and 3
 - **The forest's own 10th-90th range is already honest** (79-80% without any shift); a wider percentile range
   overshoots to 85%. The conformal shift is tiny (-0.02 to -0.08 min here) and stays as a guarantee: it is recomputed
   each month on that month's calibration days, so if the data drifts the range is corrected before the gate checks it.
+
+## Leakage check: random days vs forward in time (`model/temporal_check.py`)
+The served model is tested on random whole days, so most test days have training days right next to them. To check
+that this does not flatter it, the four served forests (same features, settings, conformal shift and `score()` as
+`train_live.py`) were trained on a 14-month snapshot (`1f7706097619`, Sep 2025 - Oct 2026, built by the data step with
+`WINDOW_MONTHS=14` in a scratch folder) in five ways. Each cell is MAE (min) / % inside the 80% range / range width (min):
+
+| Split | test buses | 5 min | 15 min | 30 min | No live data |
+|---|---|---|---|---|---|
+| **B. random days, 14 months** (served split) | 567k | 2.120 / 80.3 / 6.65 | 2.776 / 80.4 / 8.82 | 3.524 / 80.5 / 11.20 | 3.949 / 80.5 / 12.45 |
+| D. random whole weeks, 14 months | 549k | 2.130 / 80.5 / 6.61 | 2.787 / 80.9 / 8.79 | 3.490 / 81.4 / 11.20 | 3.873 / 81.7 / 12.49 |
+| C. random days, the 12 training months only | 470k | 2.205 / 80.4 / 6.60 | 2.848 / 80.5 / 8.70 | 3.585 / 80.9 / 11.11 | 3.991 / 81.0 / 12.32 |
+| **A. forward:** fit Sep 2025 - Aug 2026, test Sep - Oct 2026 | 344k | 2.299 / 78.5 / 6.69 | 3.034 / 78.1 / 8.77 | 3.850 / 77.7 / 10.94 | 4.343 / 77.1 / 12.08 |
+| A2. forward, shift calibrated on Aug 2026 only | 344k | 2.299 / 77.9 / 6.60 | 3.034 / 77.2 / 8.65 | 3.852 / 76.3 / 10.70 | 4.347 / 75.8 / 11.83 |
+| *Same buses:* B on its Sep - Oct 2026 test days | 104k | 2.283 / 79.5 / 6.80 | 3.007 / 79.5 / 8.98 | 3.807 / 79.7 / 11.25 | 4.291 / 79.5 / 12.45 |
+| A on those same buses | 104k | 2.333 / 77.8 / 6.66 | 3.070 / 77.5 / 8.71 | 3.904 / 77.2 / 10.88 | 4.427 / 76.6 / 12.05 |
+| *Same buses:* D on its Sep - Oct 2026 test weeks | 72k | 2.131 / 80.5 / 6.65 | 2.830 / 80.8 / 8.88 | 3.549 / 81.3 / 11.26 | 3.973 / 81.6 / 12.54 |
+| A on those same buses | 72k | 2.180 / 79.2 / 6.56 | 2.893 / 78.9 / 8.70 | 3.653 / 79.0 / 10.92 | 4.111 / 78.6 / 12.09 |
+
+A's calibration days are a random fifth of the 12 training months' days (seed 1, as `split_days`); A2 uses August.
+
+- **No leakage between nearby days.** Holding out whole weeks (D), so most test days have no training day beside
+  them, gives the same errors as random days (B): within 0.08 min, either way, and 80-82% coverage. If neighbouring
+  days leaked, D would be clearly worse.
+- **The next two months were harder, by a fixed amount, for a different reason.** On the same Sep - Oct 2026 buses
+  the forward model is 0.05 (5 min) to 0.14 (no live data) min worse than a model that saw other days of those months,
+  and that gap is the same whether those days were next to the test day (B) or a week or more away (D). The buses
+  simply ran later: average delay 3.49 min in Sep - Oct 2026 vs 2.12 over the training year (2.78 in Sep - Oct 2025),
+  and the forward model's median falls short of the actual delay by 0.85-2.12 min on average there, against 0.39-0.84 on
+  the random-day test days. The model has no
+  month input, so a new level of lateness only reaches it by retraining. The gap does not grow from September to
+  October (5 min: 2.28 -> 2.31).
+- **Coverage drops to 77-78.5% on the forward test** (the shift can't anticipate later buses; calibrating on August
+  alone is worse, 76-78%). This is the case the monthly pipeline covers: it retrains on the latest 12 months and its
+  gate rejects any model outside 77-83% on its test days. The live features carry most of the shift: the 5-min
+  forest loses only 0.05 min.
+- So the random-day numbers we report are not inflated by nearby days; for the month after training expect them to be
+  up to ~0.1 min (live forests) or ~0.15 min (no live data) worse when the buses' overall lateness changes, as in fall 2026.
 
 ## Bus ID: available, not used yet
 The MBTA arrival CSVs we train on have no bus number, only `half_trip_id`. MBTA's LAMP project does publish one:

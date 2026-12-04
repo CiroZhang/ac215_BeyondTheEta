@@ -81,8 +81,10 @@ class TripRequest(BaseModel):
     # the user wrote isn't found; and, as a last resort, the listed place closest to it.
     origin_search: str | None = None
     destination_search: str | None = None
-    origin_near: PlaceName | None = None
-    destination_near: PlaceName | None = None
+    # Plain text, not the list of places, so an odd value here can't make the whole reading fail; plan_trip() uses it
+    # only if it is a listed place.
+    origin_near: str | None = None
+    destination_near: str | None = None
 
 
 # One passage from a past Cambridge construction report, with the report's name, page and link.

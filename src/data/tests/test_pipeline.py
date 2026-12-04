@@ -91,3 +91,37 @@ def test_window_mode_on_sample(data_dir, monkeypatch):
     manifest = read_manifest(data_dir)
     assert manifest["settings"]["months"] == ["2025-10", "2025-10"]
     assert manifest["row_counts"]["rows_out"] == 46
+
+
+# The newest year of the window, three ways (Dec 2026: the window is 2025 and 2026). Not published yet: skipped, the
+# window ends in 2025. Its download fails but last month's files are on disk: those are used (dropping 2026 would train
+# on older data than the live model). It fails and nothing is on disk: the step fails.
+@pytest.mark.parametrize("problem, on_disk, expected", [
+    ("not published", False, "2025 only"),
+    ("download failed", True, "2026 from disk"),
+    ("download failed", False, "exit 1"),
+])
+def test_newest_year_problems(data_dir, monkeypatch, problem, on_disk, expected):
+    from beyond_eta_data import ingest
+    monkeypatch.delenv("YEAR")
+    monkeypatch.setenv("WINDOW_MONTHS", "12")
+    monkeypatch.setattr("beyond_eta_data.window_years", lambda today, months: ["2025", "2026"])
+    if on_disk:  # last month's copy of 2026 (the sample month, named as a 2026 month)
+        (data_dir / "raw" / "2026").mkdir()
+        shutil.copy(next((data_dir / "raw" / "2025").rglob("*.csv")), data_dir / "raw" / "2026" / "2026-01.csv")
+    real = ingest.ensure_raw
+
+    def ensure_raw(raw_dir, year):
+        if year == "2026":
+            raise ingest.NotPublished("not yet") if problem == "not published" else OSError("portal down")
+        return real(raw_dir, year)
+
+    monkeypatch.setattr("beyond_eta_data.ensure_raw", ensure_raw)
+    if expected == "exit 1":
+        with pytest.raises(SystemExit) as exit_info:
+            main()
+        assert exit_info.value.code == 1
+        return
+    main()
+    months = read_manifest(data_dir)["settings"]["months"]
+    assert ("2026-01" in months) == (expected == "2026 from disk")

@@ -8,6 +8,7 @@ portal and downloads again if the year was re-published.
 import json
 import logging
 import shutil
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -32,6 +33,10 @@ SEARCH_URL = "https://www.arcgis.com/sharing/rest/search"
 OWNER = "MBTAHUB_ADMIN"
 
 
+class NotPublished(ValueError):
+    """The MBTA hasn't published this year's file (yet): different from a download that failed."""
+
+
 def item_id(year: str) -> str | None:
     """The portal item for a year: the known ID, or for a newer year, found by its title (None if the
     MBTA hasn't published that year yet). This is how the monthly pipeline picks up 2027 on its own."""
@@ -45,8 +50,8 @@ def item_id(year: str) -> str | None:
 
 
 # Waits before trying the MBTA portal again after a failed request: 1, 2 and 4 minutes, so a short outage or network
-# blip doesn't cost the month's run. After the last try the error goes up and the pipeline's data step fails (the live
-# model stays as it is, and the failed run is emailed).
+# blip doesn't cost the month's run. After the last try the error goes up to main(), which uses the year's files
+# already on disk if there are any, and otherwise fails the data step (the live model stays, the failed run is emailed).
 RETRY_WAITS_S = (60, 120, 240)
 
 
@@ -56,7 +61,8 @@ def retrying(what: str, call):
         try:
             return call()
         except (OSError, ValueError, zipfile.BadZipFile) as e:  # no connection, timeout, HTTP error, bad answer
-            if wait is None:
+            permanent = isinstance(e, urllib.error.HTTPError) and 400 <= e.code < 500 and e.code != 429
+            if wait is None or permanent:  # e.g. 404: the item is gone, waiting won't help
                 raise
             log.warning("%s failed (%s); trying again in %d s", what, e, wait)
             sleep(wait)
@@ -122,7 +128,7 @@ def ensure_raw(raw_dir: Path, year: str) -> None:
         log.warning("downloading %s again: %s", year, reason)
     found = item_id(year)
     if found is None:
-        raise ValueError(f"no download source known for year {year}")
+        raise NotPublished(f"no download source known for year {year}")
 
     item_url = ITEM_URL.format(item_id=found)
     info = retrying("reading the portal item", lambda: _fetch_json(item_url + "?f=json"))

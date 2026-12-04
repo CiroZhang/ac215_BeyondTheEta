@@ -149,3 +149,17 @@ def test_unknown_year_raises(tmp_path):
 
 def test_read_source_for_hand_added_csvs(tmp_path):
     assert "by hand" in ingest.read_source(tmp_path)["note"]
+
+
+# A permanent error (404: the item is gone) isn't tried again: waiting 7 minutes wouldn't help.
+def test_permanent_http_error_is_not_retried(tmp_path, monkeypatch, waits):
+    import urllib.error
+
+    def gone(url, dest):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(ingest, "_fetch_json", lambda url: ITEM_INFO)
+    monkeypatch.setattr(ingest, "_download", gone)
+    with pytest.raises(urllib.error.HTTPError):
+        ingest.ensure_raw(tmp_path / "raw" / "2025", "2025")
+    assert waits == []

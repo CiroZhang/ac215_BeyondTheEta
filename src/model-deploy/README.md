@@ -86,7 +86,7 @@ same data). Nothing model-related is in the image. The service loads the folder 
   revision, no rebuild. Deploy commands: [`../pipeline/README.md`](../pipeline/README.md#the-model-service-reads-the-model-from-the-bucket).
 - **Locally** it defaults to `weights/`. Download a model folder there (all of it, JSON included):
   ```bash
-  gcloud storage cp "gs://beyond-the-eta-ml/models/ff5237b7d195/live_model/*" src/model-deploy/weights/
+  gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
   ```
   or train one with `../model-training/src/train_live.py` (writes a complete folder) and copy it. A folder from
   `live_model.ipynb` has no lookups; add them with `uv run python src/lookups.py <snapshot folder> <model folder>` there. Docker Compose mounts `weights/` into the container the same way Cloud Run mounts the bucket.
