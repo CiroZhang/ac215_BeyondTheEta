@@ -593,6 +593,13 @@ Results: [`logs/improvements_log.txt`](research/model/logs/improvements_log.txt)
 4.06), so random days don't leak through neighbouring days. Holding out Oct–Dec is worse (4.32) because fall runs
 later than the rest of the year, not because of leakage.
 
+**Leakage test on the served model** ([`research/model/leakage_test.ipynb`](research/model/leakage_test.ipynb), from
+[`temporal_check.py`](research/model/temporal_check.py); full table in [`research/README.md`](research/README.md)):
+the four served forests trained on 14 months two more ways. Holding out random whole weeks instead of random days
+scores the same (within a few seconds), so nearby days don't leak. Training on 12 months and testing on the next 2,
+then comparing on the same buses, the random-day model is only 3 to 8 seconds better: the next months were a little
+harder (buses ran later), which is what monthly retraining is for.
+
 **Weather and live data** ([`improvements.ipynb`](research/model/improvements.ipynb)), predicting 15 minutes
 before the bus is due:
 
