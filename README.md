@@ -386,7 +386,9 @@ The deployed api answering a chat request: [`docs/ms3/api_curl.png`](docs/ms3/ap
 
 A Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
 15 minutes from several regions (30 s timeout). nginx forwards it to the api, so it covers both. If it fails, an
-alert policy sends an email (currently to Yanyu). Each service's requests, response times and errors are under Cloud Run →
+alert policy sends an email (currently to Yanyu). Two more alert policies email the same address: **"training pipeline
+run failed"** (any monthly run that fails, e.g. the MBTA download failing after 4 tries) and **"live model getting
+worse"** (the monthly grading on real buses breaks a rule); see [the pipeline README](src/pipeline/README.md). Each service's requests, response times and errors are under Cloud Run →
 service → Metrics, and its logs under Logs, or:
 ```bash
 gcloud run services logs read api --region us-east4 --limit 50
@@ -424,7 +426,7 @@ Every run's decision, evaluation and outcome are saved in `gs://beyond-the-eta-m
 W&B (key read from Secret Manager at run time). Setup, schedule and costs: [`src/pipeline/README.md`](src/pipeline/README.md).
 From the repo root:
 ```bash
-gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v2
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v3
 gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v4
 gcloud auth application-default login       # once
 uv run src/pipeline/pipeline.py             # one run now

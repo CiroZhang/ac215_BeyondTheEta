@@ -21,6 +21,14 @@ def must_not_download(url, dest):
     raise AssertionError("should not download")
 
 
+@pytest.fixture(autouse=True)
+def waits(monkeypatch):
+    """No real waiting between tries; the waits asked for are kept so tests can check them."""
+    asked = []
+    monkeypatch.setattr(ingest, "sleep", asked.append)
+    return asked
+
+
 @pytest.fixture
 def fake_portal(monkeypatch):
     monkeypatch.setattr(ingest, "_fetch_json", lambda url: ITEM_INFO)
@@ -48,7 +56,7 @@ def test_downloads_and_unzips_when_empty(tmp_path, fake_portal):
     assert source["license"] == "CC0"
 
 
-def test_failed_download_leaves_no_csvs(tmp_path, monkeypatch):
+def test_failed_download_leaves_no_csvs(tmp_path, monkeypatch, waits):
     def broken_download(url, dest):
         dest.write_bytes(b"half a zip")
         raise OSError("connection reset")
@@ -59,6 +67,29 @@ def test_failed_download_leaves_no_csvs(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         ingest.ensure_raw(raw_dir, "2025")
     assert not raw_dir.exists()  # nothing moved in, so the next run tries the download again
+    assert waits == [60, 120, 240]  # tried 4 times, waiting 1, 2 and 4 minutes, before giving up
+
+
+# A network blip: the download fails twice (once cut off, leaving a broken zip), then works. The year is downloaded,
+# after waiting 1 and 2 minutes.
+def test_download_is_tried_again_after_a_failure(tmp_path, monkeypatch, waits):
+    tries = []
+
+    def flaky_download(url, dest):
+        tries.append(url)
+        if len(tries) == 1:
+            raise OSError("connection reset")
+        if len(tries) == 2:
+            dest.write_bytes(b"half a zip")  # cut off: not a zip
+            return
+        fake_download(url, dest)
+
+    monkeypatch.setattr(ingest, "_fetch_json", lambda url: ITEM_INFO)
+    monkeypatch.setattr(ingest, "_download", flaky_download)
+    raw_dir = tmp_path / "raw" / "2025"
+    ingest.ensure_raw(raw_dir, "2025")
+    assert (raw_dir / "MBTA_Bus_Arrival_Departure_Times_2025" / "2025-01.csv").exists()
+    assert len(tries) == 3 and waits == [60, 120]
 
 
 def downloaded_year(raw_dir, months=12, portal_modified="2026-10-15T20:12:58+00:00"):

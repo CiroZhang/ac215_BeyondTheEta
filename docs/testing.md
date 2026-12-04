@@ -12,7 +12,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | Service | Cases | Faked | Run |
 | --- | --- | --- | --- |
 | `src/api` | 161 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
-| `src/data` | 33 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
+| `src/data` | 34 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
 | `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 12 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
 | `src/rag` | 28 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
@@ -199,6 +199,7 @@ real code, with outside services faked. *System*: the real page in a real browse
 | `test_skips_download_when_csvs_exist` | 1 | skips download when csvs exist |
 | `test_downloads_and_unzips_when_empty` | 1 | downloads and unzips when empty |
 | `test_failed_download_leaves_no_csvs` | 1 | failed download leaves no csvs |
+| `test_download_is_tried_again_after_a_failure` | 1 | A network blip: the download fails twice (once cut off, leaving a broken zip), then works. The year is downloaded, after waiting 1 and 2 minutes. |
 | `test_skips_download_when_portal_unchanged` | 1 | skips download when portal unchanged |
 | `test_republished_year_is_downloaded_again` | 1 | republished year is downloaded again |
 | `test_missing_months_are_downloaded_again` | 1 | missing months are downloaded again |
