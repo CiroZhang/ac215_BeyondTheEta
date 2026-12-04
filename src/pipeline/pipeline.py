@@ -26,13 +26,16 @@ from kfp import compiler, dsl
 
 PROJECT, REGION = "beyond-the-eta", "us-central1"
 IMAGES = "us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta"
-DATA_IMAGE, TRAINING_IMAGE = f"{IMAGES}/data:v2", f"{IMAGES}/model-training:v2"
+DATA_IMAGE, TRAINING_IMAGE = f"{IMAGES}/data:v3", f"{IMAGES}/model-training:v4"
 GCS = "/gcs/beyond-the-eta-ml"  # the bucket, which Vertex AI mounts like a local folder
 DATA_DIR = f"{GCS}/data"
 MODELS = f"{GCS}/models"              # model folders: models/<snapshot>/live_model/<run>/
 LOGS = f"{GCS}/prediction-logs"       # what the model service logged (it mounts this folder)
 RUNS = f"{GCS}/pipeline-runs"         # each run's decision, evaluation and promotion record
 SERVICE = "projects/beyond-the-eta/locations/us-east4/services/model"
+# The account every step runs as: it may run pipelines, read and write the bucket, pull our images, update the model
+# service (deploying it as model-sa) and read the W&B key, and nothing else (not the project's default Editor account).
+SERVICE_ACCOUNT = "pipeline-sa@beyond-the-eta.iam.gserviceaccount.com"
 SERVICE_MODELS = "/models"            # where the model service sees gs://beyond-the-eta-ml/models
 WANDB_SECRET = "projects/beyond-the-eta/secrets/wandb-api-key/versions/latest"  # W&B key in Secret Manager
 # The 30 bus routes the model covers (since Dec 2026; it was 1, 66, 70 and 86): every route into Harvard Square, and
@@ -190,15 +193,18 @@ def promote(run_dir: str, service: str, service_models: str, bucket_models: str)
 def pipeline():
     run_id = dsl.PIPELINE_JOB_NAME_PLACEHOLDER
     run_dir = f"{RUNS}/{dsl.PIPELINE_JOB_NAME_PLACEHOLDER}"
-    current = live_model_dir(service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS)
-    snapshot = (data().set_env_variable("DATA_DIR", DATA_DIR).set_env_variable("WINDOW_MONTHS", "12")
+    # No step is ever taken from Vertex's cache (set here, so the compiled job has it however it is submitted): a cached
+    # data step would reuse last month's snapshot, and a cached live_model_dir an old answer about the live model.
+    current = live_model_dir(service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).set_caching_options(False)
+    snapshot = (data().set_caching_options(False).set_env_variable("DATA_DIR", DATA_DIR).set_env_variable("WINDOW_MONTHS", "12")
                 .set_env_variable("ROUTES", ROUTES).set_cpu_limit("8").set_memory_limit("32G"))
-    trained = (train_live(current_dir=current.output, run_id=run_id, run_dir=run_dir).after(snapshot)
+    trained = (train_live(current_dir=current.output, run_id=run_id, run_dir=run_dir).after(snapshot).set_caching_options(False)
                .set_env_variable("WANDB_SECRET", WANDB_SECRET)  # only the secret's name: the job never holds the key
                .set_cpu_limit("16").set_memory_limit("64G"))  # 30 routes: ~8x the rows of the first 4
-    (evaluate_live(current_dir=current.output, out=f"{run_dir}/live_eval.json").after(snapshot)
+    (evaluate_live(current_dir=current.output, out=f"{run_dir}/live_eval.json").after(snapshot).set_caching_options(False)
      .set_env_variable("WANDB_SECRET", WANDB_SECRET).set_cpu_limit("8").set_memory_limit("32G"))
-    promote(run_dir=run_dir, service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).after(trained)
+    (promote(run_dir=run_dir, service=SERVICE, service_models=SERVICE_MODELS, bucket_models=MODELS).after(trained)
+     .set_caching_options(False))
 
 
 # What it does: Compiles the pipeline to a job file, then either only checks it (--compile-only), submits one run now,
@@ -220,7 +226,8 @@ if __name__ == "__main__":
                                  pipeline_root="gs://beyond-the-eta-ml/pipeline-root",
                                  enable_caching=False)  # no caching: rerun the steps every time
     if args.schedule:
-        schedule = job.create_schedule(cron=SCHEDULE, display_name="beyond-eta-monthly", max_concurrent_run_count=1)
+        schedule = job.create_schedule(cron=SCHEDULE, display_name="beyond-eta-monthly", max_concurrent_run_count=1,
+                                       service_account=SERVICE_ACCOUNT)
         print(f"scheduled: {schedule.resource_name} ({SCHEDULE})")
     else:
-        job.submit()
+        job.submit(service_account=SERVICE_ACCOUNT)

@@ -27,9 +27,10 @@ Submitted on branch `milestone4`.
 | 1 | Design document: UI mockups and flow, solution and technical architecture, data flow, sequence diagram, API contract, code organization | [`docs/application_design_document.md`](docs/application_design_document.md), sections 1–7; diagram sources in [`docs/ms4/diagrams/`](docs/ms4/diagrams/) | Screenshots of the app: [`docs/ms4/screen_flow.png`](docs/ms4/screen_flow.png), `docs/ms4/ui_*.png` |
 | 2 | Frontend and API in containers, running locally with one command; URL and port documented | `docker compose up --build` ([Run locally](#run-locally-docker-compose)): the page at http://localhost:8080/app, the api's docs at http://localhost:8000/docs | _to be added_ |
 | 3 | CI with GitHub Actions: build, lint and test on every push and pull request, each component on its own | [`.github/workflows/ci.yml`](.github/workflows/ci.yml); [Continuous integration](#continuous-integration); [`.github/ci.md`](.github/ci.md). Only the services a change touches are tested and built | Actions tab: _to be added_ |
-| 4 | Unit, integration and system tests, at least 50% coverage, reported in CI | `src/*/tests/`; every test check runs `pytest --cov-fail-under=50` and shows a coverage table | Coverage: api _%, data _%, model-deploy _%, model-training _%, rag 94% |
+| 4 | Unit, integration and system tests, at least 50% coverage, reported in CI | `src/*/tests/`; every test check runs `pytest --cov-fail-under=50` and shows a coverage table | Coverage: api 99%, data 94%, model-deploy 95%, model-training 78%, rag 94% |
 | 5 | Test documentation: strategy, tools, how to run the tests by hand | Strategy and tools: [`.github/ci.md`](.github/ci.md#test-strategy); every test by service: [`docs/testing.md`](docs/testing.md); commands: [Continuous integration](#continuous-integration) | |
 | 6 | API contract | [`docs/ms4/api/API.md`](docs/ms4/api/API.md); interactive docs at https://api-229039346162.us-east4.run.app/docs | |
+| 7 | Least-privilege service accounts (MS3 question) | One account per service and for the pipeline, each with only the roles its code uses: [Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run) | |
 
 ### Milestone 3 feedback
 
@@ -59,9 +60,12 @@ Submitted on branch `milestone4`.
 - **App:** 30 bus routes and 84 places, address lookup, trips with two buses or a stop, MBTA alerts on the
   proposed routes, and today's timetable with live predictions.
 - **Pipeline:** the live model is retrained, graded and promoted monthly in Vertex AI, with a rollback if the new
-  model doesn't answer.
+  model doesn't answer. The live model now covers 30 routes: average error 2.25–3.71 min, 79–80% of buses inside
+  the 80% range.
 - **Monitoring:** every prediction is logged and graded against actual arrivals, with alerts.
 - **Reliability:** timeouts, retries and fallbacks for every outside call.
+- **Security:** each service and the pipeline runs as its own least-privilege service account instead of the
+  project's default Editor account ([Deploy to Google Cloud](#deploy-to-google-cloud-cloud-run)).
 - **Data:** cleaning version 3 (Boston clock with daylight saving, checked month by month) and a rolling 12-month
   window.
 - **RAG:** a version ID for each index, stored with DVC.
@@ -253,9 +257,9 @@ is listed in [`docs/testing.md`](docs/testing.md)):
 | Service | Tests | What they cover |
 | --- | --- | --- |
 | api | 161 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, MBTA alerts, retries and fallbacks, rate limit; the real page in Chrome (system tests) |
-| data | 33 | cleaning rules, the clock check, download and re-download logic, snapshot IDs, the full pipeline on sample data |
+| data | 34 | cleaning rules, the clock check, download and re-download logic, snapshot IDs, the full pipeline on sample data |
 | model-deploy | 37 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
-| model-training | 10 | the go-live gate and the alert rules, on a small made-up snapshot |
+| model-training | 12 | the go-live gate and the alert rules, on a small made-up snapshot |
 | rag | 28 | PDF chunking and re-indexing, index version and manifest, retrieval order, `GET /search` answer shape, `/health`, `/version` and `/docs`, report download, the entry point |
 | `.github` | 6 | which services a change tests and builds |
 
@@ -289,8 +293,8 @@ A service only needs the address of what it calls, so they are deployed in this 
 | `frontend` | https://frontend-229039346162.us-east4.run.app | api (nginx forwards `/chat`, `/warm` and `/health`) | `API_UPSTREAM` |
 
 rag's image builds the search index (download + ingest) at build time, so the service starts ready; if rag
-can't be reached, the chat replies without construction notices. The api runs as the project's default
-service account, which is how it reaches Gemini on Vertex AI without a key. `--max-instances 2` caps how many
+can't be reached, the chat replies without construction notices. Each service runs as its own service account
+(below); the api's is how it reaches Gemini on Vertex AI without a key. `--max-instances 2` caps how many
 copies of each service run at once.
 
 **Access:** to build and deploy, your Google account needs the **Editor** and **Cloud Run Admin** roles on
@@ -315,9 +319,9 @@ gcloud builds submit src/frontend --region=us-east4 --tag us-east4-docker.pkg.de
 **Deploy**, in order:
 ```bash
 # model: the full command, with the bucket mounts and LIVE_MODEL_DIR, is in src/pipeline/README.md ("The model service reads the model from the bucket")
-gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
-gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
-gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
+gcloud run deploy rag --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag:v1 --region us-east4 --port 8001 --memory 2Gi --max-instances 2 --cpu-boost --allow-unauthenticated --service-account rag-sa@beyond-the-eta.iam.gserviceaccount.com --command=uv --args=run,--locked,python,-m,beyond_eta_rag.serve
+gcloud run deploy api --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api:v2 --region us-east4 --port 8000 --max-instances 2 --allow-unauthenticated --service-account api-sa@beyond-the-eta.iam.gserviceaccount.com --set-secrets MBTA_API_KEY=mbta-api-key:latest --set-env-vars GOOGLE_CLOUD_PROJECT=beyond-the-eta,MODEL_URL=https://model-229039346162.us-east4.run.app/predict,RAG_URL=https://rag-229039346162.us-east4.run.app
+gcloud run deploy frontend --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend:v2 --region us-east4 --max-instances 2 --allow-unauthenticated --service-account frontend-sa@beyond-the-eta.iam.gserviceaccount.com --set-env-vars API_UPSTREAM=https://api-229039346162.us-east4.run.app
 ```
 Our Harvard project does not allow `--no-invoker-iam-check`, so services are made public with
 `--allow-unauthenticated`.
@@ -341,13 +345,14 @@ needs rebuilding when the service's code changes.
 - **Switch models by hand:** `gcloud run services update model --region us-east4 --update-env-vars LIVE_MODEL_DIR=/models/<snapshot>/live_model/<run>`
   (each switch the pipeline makes is in `gs://beyond-the-eta-ml/serving-history.jsonl`).
 - **Check** which model answers: `curl https://model-229039346162.us-east4.run.app/health` gives `model_version`.
-- **MBTA API key** (optional, not set up yet; free at https://api-v3.mbta.com; without one MBTA allows only 20 requests
-  a minute): keep it in Secret Manager, let the services' account read it, and add
-  `--set-secrets MBTA_API_KEY=mbta-api-key:latest` to the deploy:
+- **MBTA API key** (free at https://api-v3.mbta.com; without one the MBTA allows only 20 requests a minute, with one
+  1,000): kept in Secret Manager as `mbta-api-key`, readable only by `api-sa`, and given to the api as an environment
+  variable at run time (`--set-secrets MBTA_API_KEY=mbta-api-key:latest`), never in the image or the repo. Without it
+  the api still works, at the lower limit:
   ```bash
   printf '%s' '<key>' | gcloud secrets create mbta-api-key --data-file=-
   gcloud secrets add-iam-policy-binding mbta-api-key --role=roles/secretmanager.secretAccessor \
-    --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
+    --member=serviceAccount:api-sa@beyond-the-eta.iam.gserviceaccount.com
   ```
 - To go back to the Milestone 2 model without rebuilding:
   `gcloud run services update-traffic model --region us-east4 --to-revisions model-00001-s8t=100`.
@@ -362,6 +367,21 @@ curl https://api-229039346162.us-east4.run.app/health
 curl -X POST https://api-229039346162.us-east4.run.app/chat -H "Content-Type: application/json" -d '{"message": "I am leaving SEC for Widener at 8am"}'
 curl "https://rag-229039346162.us-east4.run.app/search?q=Construction%20on%20Mount%20Auburn%20Street"   # rag alone: 3 passages
 ```
+**Service accounts (least privilege).** No service runs as the project's default account (which has Editor on the
+whole project). Each has its own, with only what its code uses, so a compromised public service can't touch the rest:
+
+| Account | Used by | Access |
+| --- | --- | --- |
+| `frontend-sa` | frontend | none (it only forwards to the api) |
+| `rag-sa` | rag | none (its index is in the image) |
+| `api-sa` | api | Gemini (`roles/aiplatform.user`); read the `mbta-api-key` secret |
+| `model-sa` | model | `roles/storage.objectUser` on `gs://beyond-the-eta-ml` (read models, write prediction logs) |
+| `pipeline-sa` | Vertex pipeline and its monthly schedule | `roles/aiplatform.user`; `roles/storage.objectAdmin` on the bucket; `roles/artifactregistry.reader` on the repository; `roles/run.developer` on the `model` service and `roles/iam.serviceAccountUser` on `model-sa` (to switch models); read the `wandb-api-key` secret |
+
+Created once by the project Owner (`gcloud iam service-accounts create <name>`, then one `add-iam-policy-binding` per
+row). To undo for one service if something breaks, redeploy it with
+`--service-account 229039346162-compute@developer.gserviceaccount.com`.
+
 Interactive docs: https://api-229039346162.us-east4.run.app/docs
 
 The deployed api answering a chat request: [`docs/ms3/api_curl.png`](docs/ms3/api_curl.png).
@@ -370,7 +390,9 @@ The deployed api answering a chat request: [`docs/ms3/api_curl.png`](docs/ms3/ap
 
 A Cloud Monitoring uptime check (`frontend health`) calls the frontend's `/health` every
 15 minutes from several regions (30 s timeout). nginx forwards it to the api, so it covers both. If it fails, an
-alert policy sends an email (currently to Yanyu). Each service's requests, response times and errors are under Cloud Run →
+alert policy sends an email (currently to Yanyu). Two more alert policies email the same address: **"training pipeline
+run failed"** (any monthly run that fails, e.g. the MBTA download failing after 4 tries) and **"live model getting
+worse"** (the monthly grading on real buses breaks a rule); see [the pipeline README](src/pipeline/README.md). Each service's requests, response times and errors are under Cloud Run →
 service → Metrics, and its logs under Logs, or:
 ```bash
 gcloud run services logs read api --region us-east4 --limit 50
@@ -408,8 +430,8 @@ Every run's decision, evaluation and outcome are saved in `gs://beyond-the-eta-m
 W&B (key read from Secret Manager at run time). Setup, schedule and costs: [`src/pipeline/README.md`](src/pipeline/README.md).
 From the repo root:
 ```bash
-gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v2
-gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v2
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v3
+gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v4
 gcloud auth application-default login       # once
 uv run src/pipeline/pipeline.py             # one run now
 uv run src/pipeline/pipeline.py --schedule  # the monthly schedule
@@ -468,8 +490,8 @@ files on disk are used and a warning is logged.
 
 | Container | Data version used |
 | --- | --- |
-| `data` | the latest 12 months, cleaning version 3: snapshot _to be added_ |
-| `model` | pipeline run `1039674624444465152` (shown on `/health`), trained on snapshot _to be added_ |
+| `data` | the latest 12 months (Nov 2025 - Oct 2026), cleaning version 3, 30 routes: snapshot `42bf66d69fab` |
+| `model` | pipeline run `1039674624444465152` (shown on `/health`), trained on snapshot `42bf66d69fab` |
 | `rag` | 141 Cambridge construction PDFs (2022–2026), index version `96726ce3a6a9` (shown on `/health`), stored with DVC |
 | sample | `samples/data/processed/30d6796fdf1c/` (67 real rows in, 46 out) |
 | `api` | no data of its own; calls `model` and `rag` |
@@ -611,7 +633,23 @@ model container needs `quantile-forest` and a live MBTA feed for the live featur
 any time, so there is one quantile forest per horizon, each with the base features plus this trip's live data (how late
 the bus is now, how old that reading is, how many timepoints it still has to pass). The previous-bus and route features
 are left out because the service keeps no log of the day's arrivals; that costs nothing (MAE 2.722 vs 2.725 at 15 min).
-Results on the same 91 test days ([`logs/live_model_log.txt`](research/model/logs/live_model_log.txt)):
+**Live now (30 routes, Dec 2):** retrained by the pipeline (run `1039674624444465152`, snapshot `42bf66d69fab`, Nov
+2025 - Oct 2026) and scored on its random held-out test quarter of the days (2.1M arrivals, a 600k sample scored). Its
+`metrics.json` is in `gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/`:
+
+| Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
+| --- | --- | --- | --- | --- |
+| 5 min ahead | ≤ 5 min | 2.25 | 79.7% | 7.0 |
+| 15 min ahead | 6–15 min | 2.92 | 79.6% | 9.1 |
+| 30 min ahead | 16–30 min | 3.50 | 79.4% | 10.8 |
+| No live data | > 30 min, another day, no reading | 3.71 | 79.2% | 11.4 |
+
+Against the 4-route model below: about 11 to 12 seconds worse at 5 and 15 min (2.25 vs 2.07, 2.92 vs 2.72), about
+the same at 30 min (3.50 vs 3.46) and better without live data (3.71 vs 3.88), with the 80% range still holding. The
+test buses differ (26 more routes, many busier), so this is a rough comparison, not a like-for-like one.
+
+**First live model (4 routes: 1, 66, 70, 86; Nov 12 to Dec 2).** Results on the same 91 test days
+([`logs/live_model_log.txt`](research/model/logs/live_model_log.txt)):
 
 | Forest | Served for | MAE (min) | Inside 80% range | Width (min) |
 | --- | --- | --- | --- | --- |
@@ -630,7 +668,7 @@ Results on the same 91 test days ([`logs/live_model_log.txt`](research/model/log
 - **Weather is returned to riders, not used by the model**, with a heavy-snow flag (above 0.5 cm/h buses ran twice as late).
 
 **Model version served.** The live forests (`live_forest_{5,15,30,none}.joblib`), read from the bucket: now the ones from
-pipeline run `1039674624444465152` (snapshot _to be added_); from Nov 28 the ones the pipeline trained on Nov 2025 - Oct 2026
+pipeline run `1039674624444465152` (snapshot `42bf66d69fab`, 30 routes, since Dec 2); from Nov 28 the ones the pipeline trained on Nov 2025 - Oct 2026
 (snapshot `a0064dacec00`, run `9009647386099712000`); Nov 12-28 the
 first ones, from `live_model.ipynb` on snapshot `ff5237b7d195`. `/health` shows the version served. The Milestone 2 random forest and MLP are no longer served (they
 are in git history and `data/models/ff5237b7d195/`); their scores are kept above for comparison.
@@ -744,10 +782,11 @@ What MS3 delivered, kept as submitted on branch `milestone3`; the sections above
 - **Frontend:** nginx serves the page and forwards `/chat`, so the browser uses one address.
 - **Cost controls (from the Nov 12 meeting):** `/chat` is rate-limited (20 a minute and 500 a day per api copy,
   then `429` before any Gemini call), on top of `--max-instances 2` ([Cost controls](#cost-controls)).
-- **Model (deployed on Cloud Run since Nov 12, `model:v2`):** random held-out test days (checked for leakage), weather and live features, and an adaptive 80% range.
+- **Model (on Cloud Run since Nov 12; 30 routes since Dec 2):** random held-out test days (checked for leakage), weather and live features, and an adaptive 80% range.
   The live model is four quantile forests (5, 15 and 30 min ahead, and one without live data) that use how late the
-  bus is right now (MBTA live API) and return the weather forecast. Average error 2.07–3.88 min vs 4.06 for the
-  Milestone 2 model. Training: `research/model/live_model.ipynb`, now retrained monthly by the [pipeline](src/pipeline/README.md); serving and tests: `src/model-deploy`; how to
+  bus is right now (MBTA live API) and return the weather forecast. Average error on the 30 routes 2.25–3.71 min,
+  with 79–80% of buses inside the 80% range (the first live model, on 4 routes: 2.07–3.88 vs 4.06 for the Milestone 2
+  model). Training: `research/model/live_model.ipynb`, now retrained monthly by the [pipeline](src/pipeline/README.md); serving and tests: `src/model-deploy`; how to
   deploy: [Deploying the live model](#deploying-the-live-model).
 
 ## Milestone 2 (archive)

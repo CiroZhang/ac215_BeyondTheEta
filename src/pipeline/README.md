@@ -14,9 +14,9 @@ data ────────────┼──> train_live ──> promote
 | Step | Image | Reads | Writes |
 |---|---|---|---|
 | **live_model_dir** | python (google-cloud-run) | the Cloud Run `model` service's `LIVE_MODEL_DIR` | the folder of the model that is live now |
-| **data** | `data:v2` | MBTA's yearly zips (downloads the years it needs) | `data/processed/<snapshot>/`: the latest **12 months** (e.g. Nov 2025 - Oct 2026), skipped if that snapshot exists |
-| **train_live** (8 vCPU, 32 GB) | `model-training:v2`, `train_live.py` | the snapshot; the live model | `models/<snapshot>/live_model/<run>/` (4 forests, `live_forest.json`, `stop_lookup.json`, `ride_times.json`, `metrics.json`); `pipeline-runs/<run>/decision.json`; W&B |
-| **evaluate_live** | `model-training:v2`, `evaluate_live.py` | `prediction-logs/` (what the service predicted) + the snapshot (what the buses did) | `pipeline-runs/<run>/live_eval.json`: MAE and coverage on real buses, per forest; W&B |
+| **data** | `data:v3` | MBTA's yearly zips (downloads the years it needs) | `data/processed/<snapshot>/`: the latest **12 months** (e.g. Nov 2025 - Oct 2026), skipped if that snapshot exists |
+| **train_live** (16 vCPU, 64 GB) | `model-training:v4`, `train_live.py` | the snapshot; the live model | `models/<snapshot>/live_model/<run>/` (4 forests, `live_forest.json`, `stop_lookup.json`, `ride_times.json`, `metrics.json`); `pipeline-runs/<run>/decision.json`; W&B |
+| **evaluate_live** | `model-training:v4`, `evaluate_live.py` | `prediction-logs/` (what the service predicted) + the snapshot (what the buses did) | `pipeline-runs/<run>/live_eval.json`: MAE and coverage on real buses, per forest; W&B |
 | **promote** | python (google-cloud-run) | `decision.json` | a new Cloud Run revision pointing at the new folder; `pipeline-runs/<run>/promotion.json`; `serving-history.jsonl` |
 
 All paths are in the bucket `gs://beyond-the-eta-ml`, which Vertex AI mounts at `/gcs/beyond-the-eta-ml/`.
@@ -60,23 +60,33 @@ and the mean error, overall and per forest, next to what the model scored on its
 | MAE | more than 1 min worse than the model's own test-day MAE | the model has drifted |
 | Bias | predictions on average more than 2 min early or late (all forests) | something systematic changed (or broke) |
 
-Each alert is in `live_eval.json` (`alerts`) and logged as an ERROR line with `"event": "live_model_alert"`. To get an
-email for it (one-time setup), make a log-based metric and an alert policy on it:
-```bash
-gcloud logging metrics create live_model_alerts --description="Live model alerts from evaluate_live" \
-  --log-filter='resource.type="ml_job" AND textPayload:"live_model_alert"'
-# then Cloud Monitoring -> Alerting -> Create policy -> metric logging/user/live_model_alerts, above 0 -> email
-```
+Each alert is in `live_eval.json` (`alerts`) and logged as an ERROR line with `"event": "live_model_alert"`. A
+log-based alert policy in Cloud Monitoring, **"live model getting worse"** (filter `resource.type="ml_job" AND
+"live_model_alert"`), emails the team's alert address (the same one as the uptime check) at most once an hour.
+
+**Why monthly and not weekly:** grading needs the actual arrival times, and the MBTA publishes those only as monthly
+files; its live API has no history of past arrivals. Problems with the live inputs show at once instead (the model's
+`/health` and the api's `model_failed` / `mbta_failed` logs). Grading sooner would mean recording arrivals ourselves from
+the MBTA's live vehicle positions: a next step.
 The weekday bug of Nov 28 (the model saw every weekday as unknown) is the kind of failure these rules catch on the
 first monthly run; the tests in `src/model-training/tests/test_live_pipeline.py` check each rule.
 
 ## Failure cases
+Every failure ends with the live model still serving. A failed run is emailed: the Cloud Monitoring alert policy
+**"training pipeline run failed"** matches the ERROR entry Vertex AI writes when a `beyond-eta-training` job fails
+(`resource.type="aiplatform.googleapis.com/PipelineJob"`, `PipelineJobLogEntry`) and emails the team's alert address.
+Rerun by hand once fixed: `cd src/pipeline && uv run pipeline.py`.
+
 | What fails | What happens | Riders |
 |---|---|---|
-| MBTA's portal is down | Years already in the bucket are used as they are (the re-publish check is skipped); a year never downloaded makes `data` fail | Live model unchanged |
+| The MBTA download fails (network blip, portal busy) | Tried 4 times, waiting 1, 2 and 4 minutes (`RETRY_WAITS_S` in `src/data/src/beyond_eta_data/ingest.py`); a cut-off download is started over. The new files are moved in only once complete, so the old copy is never damaged | - |
+| The download still fails after 4 tries | `data` fails, the run fails and is emailed; training and promote don't run | Live model unchanged |
+| MBTA's portal is down for the re-publish check | Years already in the bucket are used as they are (the re-publish check is skipped); a year never downloaded makes `data` fail | Live model unchanged |
+| The data downloads but is wrong (format change, wrong clock) | `data`'s checks stop it (e.g. the first weekday bus outside 03:30-06:30); the run fails and is emailed | Live model unchanged |
+| The data passes the checks but trains a worse model | The gate keeps the live model (see Guards) | Live model unchanged |
 | The newest year isn't published yet (early January) | `data` skips it and uses the 12 months it has | - |
 | A step crashes (out of memory, bug) | The run fails; later steps don't run | Live model unchanged |
-| W&B key missing or unreadable | Training and grading still run; they just don't log to W&B | - |
+| W&B key missing, unreadable or refused, or W&B down | Training and grading still run; they just don't log to W&B (a note in the log) | - |
 | No prediction logs yet (first month) | `evaluate_live` reports 0 graded stops; it doesn't block training | - |
 | The model service has no `LIVE_MODEL_DIR` | The new model is compared with nothing: only the coverage check applies | - |
 
@@ -88,6 +98,7 @@ per request there. A new model is just a new `LIVE_MODEL_DIR`, with no rebuild. 
 gcloud builds submit src/model-deploy --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5
 gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model:v5 --region us-east4 \
   --port 8001 --memory 4Gi --cpu-boost --max-instances 2 --allow-unauthenticated --execution-environment gen2 \
+  --service-account model-sa@beyond-the-eta.iam.gserviceaccount.com \
   --add-volume 'name=models,type=cloud-storage,bucket=beyond-the-eta-ml,readonly=true,mount-options=only-dir=models;implicit-dirs' \
   --add-volume-mount volume=models,mount-path=/models \
   --add-volume 'name=predlogs,type=cloud-storage,bucket=beyond-the-eta-ml,mount-options=only-dir=prediction-logs;implicit-dirs' \
@@ -101,23 +112,24 @@ gcloud run deploy model --image us-east4-docker.pkg.dev/beyond-the-eta/beyond-th
 ```bash
 gcloud services enable aiplatform.googleapis.com secretmanager.googleapis.com
 gcloud storage buckets create gs://beyond-the-eta-ml --location=us-central1
-# W&B key in Secret Manager, readable by the account pipeline runs use (the project's default compute account)
+# W&B key in Secret Manager, readable only by the account pipeline runs use (pipeline-sa)
 printf '%s' "<W&B key>" | gcloud secrets create wandb-api-key --data-file=-
 gcloud secrets add-iam-policy-binding wandb-api-key --role=roles/secretmanager.secretAccessor \
-  --member=serviceAccount:229039346162-compute@developer.gserviceaccount.com
+  --member=serviceAccount:pipeline-sa@beyond-the-eta.iam.gserviceaccount.com
 ```
 The pipeline passes only the secret's name; the scripts read the key at run time, so it never appears in the job
 definition. Without the secret, training still runs and just doesn't log to W&B.
 
-**Permissions:** the pipeline's jobs run as the project's default compute account (Editor), which can read and write
-the bucket and update the Cloud Run service. The model service runs as the same account, which is how it reads and
-writes its bucket folders.
+**Permissions:** every pipeline step, and the monthly schedule, runs as `pipeline-sa` (`SERVICE_ACCOUNT` in
+`pipeline.py`), not the project's default Editor account. It may run pipelines, read and write the bucket, pull our
+images, update the `model` service (deploying it as `model-sa`) and read the W&B key, and nothing else. The model
+service runs as `model-sa`, which may only read and write the bucket. See "Service accounts" in the main README.
 
 ## Run (from the repo root)
 Rebuild an image whenever its code changes:
 ```bash
-gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v2
-gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v2
+gcloud builds submit src/data --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/data:v3
+gcloud builds submit src/model-training --region=us-east4 --tag us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model-training:v4
 ```
 Then:
 ```bash

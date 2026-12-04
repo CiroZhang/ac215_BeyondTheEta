@@ -13,6 +13,7 @@ import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from time import sleep
 
 log = logging.getLogger("beyond_eta_data")
 
@@ -41,6 +42,24 @@ def item_id(year: str) -> str | None:
     results = _fetch_json(f"{SEARCH_URL}?{query}").get("results", [])
     found = [r["id"] for r in results if r.get("title") == title and r.get("owner") == OWNER]
     return found[0] if found else None
+
+
+# Waits before trying the MBTA portal again after a failed request: 1, 2 and 4 minutes, so a short outage or network
+# blip doesn't cost the month's run. After the last try the error goes up and the pipeline's data step fails (the live
+# model stays as it is, and the failed run is emailed).
+RETRY_WAITS_S = (60, 120, 240)
+
+
+def retrying(what: str, call):
+    """Run call(), trying again after each wait in RETRY_WAITS_S if the network or the portal fails."""
+    for wait in (*RETRY_WAITS_S, None):
+        try:
+            return call()
+        except (OSError, ValueError, zipfile.BadZipFile) as e:  # no connection, timeout, HTTP error, bad answer
+            if wait is None:
+                raise
+            log.warning("%s failed (%s); trying again in %d s", what, e, wait)
+            sleep(wait)
 
 
 def _fetch_json(url: str) -> dict:
@@ -106,7 +125,7 @@ def ensure_raw(raw_dir: Path, year: str) -> None:
         raise ValueError(f"no download source known for year {year}")
 
     item_url = ITEM_URL.format(item_id=found)
-    info = _fetch_json(item_url + "?f=json")
+    info = retrying("reading the portal item", lambda: _fetch_json(item_url + "?f=json"))
 
     # Work in a side folder and move the files in only at the end, so a crash halfway
     # never leaves a partial set of CSVs that a later run would mistake for a full year.
@@ -115,9 +134,12 @@ def ensure_raw(raw_dir: Path, year: str) -> None:
     partial.mkdir(parents=True)
     zip_path = partial / "download.zip"
     log.info("downloading %s from %s", info.get("name"), item_url + "/data")
-    _download(item_url + "/data", zip_path)
-    with zipfile.ZipFile(zip_path) as z:
-        z.extractall(partial)  # extractall drops ".." and absolute paths in member names
+
+    def download_and_unzip():  # tried again as a whole: a cut-off download gives a broken zip
+        _download(item_url + "/data", zip_path)  # starts the file over each time
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(partial)  # extractall drops ".." and absolute paths in member names
+    retrying("downloading the year's zip", download_and_unzip)
     zip_path.unlink()
 
     source = {
