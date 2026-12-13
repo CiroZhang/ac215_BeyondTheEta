@@ -1,0 +1,98 @@
+# Retraining when the code changes: when CI passes on main and the merge changed the data step, the training code or
+# the pipeline, builds the data and model-training images from that commit and submits one run of the Vertex AI
+# pipeline with them (data -> train_live -> evaluate_live -> promote). The pipeline's gate decides whether the new
+# model goes live (src/pipeline/README.md). New data is covered by the pipeline's monthly schedule.
+# Setup: .github/cd.md.
+name: Retrain
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: retrain
+  cancel-in-progress: false
+
+env:
+  REGISTRY: us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  retrain:
+    name: Build training images and submit the pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: >-
+      vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 2
+      - name: Did the training code change?
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! git rev-parse -q --verify HEAD^1 >/dev/null; then
+            echo "retrain=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^src/(data|model-training|pipeline)/'; then
+            echo "retrain=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "retrain=false" >> "$GITHUB_OUTPUT"
+            echo "No change to src/data, src/model-training or src/pipeline: nothing to retrain." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: google-github-actions/auth@v2
+        if: steps.changed.outputs.retrain == 'true'
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+        if: steps.changed.outputs.retrain == 'true'
+      - uses: docker/setup-buildx-action@v3
+        if: steps.changed.outputs.retrain == 'true'
+      - name: Sign Docker in to Artifact Registry
+        if: steps.changed.outputs.retrain == 'true'
+        run: gcloud auth configure-docker us-east4-docker.pkg.dev --quiet
+      - name: Build and push the data image
+        if: steps.changed.outputs.retrain == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: src/data
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.REGISTRY }}/data:${{ env.SHA }}
+          cache-from: type=gha,scope=data
+          cache-to: type=gha,mode=max,scope=data
+      - name: Build and push the model-training image
+        if: steps.changed.outputs.retrain == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: src/model-training
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.REGISTRY }}/model-training:${{ env.SHA }}
+          cache-from: type=gha,scope=model-training
+          cache-to: type=gha,mode=max,scope=model-training
+      - uses: astral-sh/setup-uv@v6
+        if: steps.changed.outputs.retrain == 'true'
+      - name: Submit one pipeline run with these images
+        if: steps.changed.outputs.retrain == 'true'
+        env:
+          DATA_IMAGE: ${{ env.REGISTRY }}/data:${{ env.SHA }}
+          TRAINING_IMAGE: ${{ env.REGISTRY }}/model-training:${{ env.SHA }}
+        run: |
+          uv run src/pipeline/pipeline.py | tee submit.log
+          {
+            echo "### Retraining submitted for ${SHA::7}"
+            echo
+            grep '^submitted:' submit.log || true
+            echo
+            echo "The run trains, grades and (if the gate allows) promotes the new model; watch it in Vertex AI -> Pipelines."
+          } >> "$GITHUB_STEP_SUMMARY"

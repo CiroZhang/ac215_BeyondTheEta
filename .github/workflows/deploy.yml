@@ -1,0 +1,163 @@
+# Continuous deployment to Kubernetes (GKE). Runs when CI (ci.yml: lint, unit tests with 70% coverage, builds and the
+# integration tests) passes on main, i.e. after a pull request is merged. Builds the images the merge changed, pushes
+# them to Artifact Registry tagged with the commit, and rolls them out on the cluster; a rollout that doesn't become
+# healthy is undone. Setup (cluster, service account, repository variables): .github/cd.md.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      services:
+        description: "Services to deploy: all, or a comma-separated list of frontend, api, model-deploy, rag"
+        default: all
+
+permissions:
+  contents: read
+  id-token: write  # to sign in to Google Cloud with Workload Identity Federation (no key stored in GitHub)
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false  # never stop a rollout half-way; the next deployment waits
+
+env:
+  REGISTRY: us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  NAMESPACE: ${{ vars.K8S_NAMESPACE || 'beyond-eta' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Which services to deploy: the services this merge changed (the same rules as CI, .github/changed_services.py),
+  # whether the Kubernetes manifests changed, or what was asked for by hand.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    if: >-
+      vars.GKE_CLUSTER != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+      manifests: ${{ steps.pick.outputs.manifests }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 2  # the merge and the main it was merged into
+      - name: Services to deploy
+        id: pick
+        env:
+          ASKED: ${{ github.event.inputs.services }}
+        run: |
+          deployable='["frontend", "api", "model-deploy", "rag"]'
+          if [ -n "$ASKED" ] && [ "$ASKED" != "all" ]; then
+            services=$(python3 -c 'import json,sys; print(json.dumps([s.strip() for s in sys.argv[1].split(",") if s.strip()]))' "$ASKED")
+            manifests=false
+          elif [ "$ASKED" = "all" ] || ! git rev-parse -q --verify HEAD^1 >/dev/null; then
+            services=$deployable
+            manifests=true
+          else
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            built=$(echo "$changed" | python3 .github/changed_services.py | sed -n 's/^build=//p')
+            services=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(json.dumps([s for s in json.loads(sys.argv[2]) if s in d]))' "$deployable" "$built")
+            manifests=$(echo "$changed" | grep -q '^k8s/' && echo true || echo false)
+          fi
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "manifests=$manifests" >> "$GITHUB_OUTPUT"
+          echo "### Deploying ${SHA::7}: services $services, manifests $manifests" >> "$GITHUB_STEP_SUMMARY"
+
+  # Builds each changed image and pushes it as <image>:<commit> and <image>:latest.
+  build:
+    name: Build and push (${{ matrix.service }})
+    needs: plan
+    if: needs.plan.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60  # rag downloads and indexes every construction report while building
+    strategy:
+      fail-fast: true
+      matrix:
+        service: ${{ fromJSON(needs.plan.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Sign Docker in to Artifact Registry
+        run: gcloud auth configure-docker us-east4-docker.pkg.dev --quiet
+      - name: Image name
+        id: image
+        run: echo "name=$REGISTRY/${{ matrix.service == 'model-deploy' && 'model' || matrix.service }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: src/${{ matrix.service }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ env.SHA }}
+            ${{ steps.image.outputs.name }}:latest
+          build-args: BUILD_INDEX=1  # rag only: build the search index into the image, as served
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # Applies the manifests if they changed, then points each changed Deployment at its new image and waits for it
+  # to become healthy (readiness probes on /health); if it doesn't, the Deployment is rolled back and the job fails.
+  rollout:
+    name: Roll out on GKE
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' && (needs.plan.outputs.services != '[]' || needs.plan.outputs.manifests == 'true') }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_LOCATION || 'us-east4' }}
+      - name: Apply the manifests
+        if: needs.plan.outputs.manifests == 'true'
+        run: |
+          if [ -f k8s/kustomization.yaml ]; then kubectl apply -k k8s/; else kubectl apply -f k8s/; fi
+      - name: Roll out the new images
+        env:
+          SERVICES: ${{ needs.plan.outputs.services }}
+        run: |
+          for service in $(echo "$SERVICES" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'); do
+            name=${service/model-deploy/model}  # the model-deploy folder is the "model" Deployment and image
+            echo "::group::$name -> $REGISTRY/$name:$SHA"
+            kubectl -n "$NAMESPACE" set image "deployment/$name" "$name=$REGISTRY/$name:$SHA"
+            kubectl -n "$NAMESPACE" annotate "deployment/$name" kubernetes.io/change-cause="deploy ${SHA::7} (run $GITHUB_RUN_ID)" --overwrite
+            if ! kubectl -n "$NAMESPACE" rollout status "deployment/$name" --timeout=10m; then
+              echo "::error::$name did not become healthy; rolling back"
+              kubectl -n "$NAMESPACE" rollout undo "deployment/$name"
+              kubectl -n "$NAMESPACE" rollout status "deployment/$name" --timeout=5m || true
+              exit 1
+            fi
+            echo "::endgroup::"
+          done
+          kubectl -n "$NAMESPACE" get deployments -o wide | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test the public app
+        if: vars.APP_URL != ''
+        run: |
+          for i in $(seq 30); do
+            curl -sf "${{ vars.APP_URL }}/health" && curl -sf -o /dev/null "${{ vars.APP_URL }}/app" && exit 0
+            sleep 10
+          done
+          echo "::error::${{ vars.APP_URL }} is not answering after the rollout"; exit 1
