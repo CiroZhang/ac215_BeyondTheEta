@@ -1,95 +1,132 @@
 # Lint everything, then test (with coverage) and build each service whose files changed, on each push and pull request.
 # Which services: .github/changed_services.py (a change in src/<service>/ tests and builds only that service).
+# The workflow's name, shown in GitHub's Actions tab.
 name: CI
 
+# Runs on every push (any branch) and every pull request.
 on:
   push:
   pull_request:
 
+# CI may only read the code: it can't push, comment or change anything on GitHub (least privilege).
 permissions:
   contents: read
 
+# One run per branch (or pull request): a newer push cancels the older run still going.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Every run step uses bash, so a failing command (even inside a pipe) fails the step.
 defaults:
   run:
-    shell: bash  # with pipefail, so a failing command in a pipe fails the step
-
+    shell: bash 
+    
 jobs:
-  # Works out which services this push or pull request touched, for the test and build matrices below.
+  # Job 1: works out which services changed, for the test and build jobs.
   changes:
     name: Changes
     runs-on: ubuntu-latest
+    # The two lists handed to the test and build jobs (saved by the "pick" step).
     outputs:
       test: ${{ steps.pick.outputs.test }}
       build: ${{ steps.pick.outputs.build }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5  # get the code
         with:
-          fetch-depth: 0  # the history, to compare with the base
+          fetch-depth: 0  # with its full history, to compare
+
       - name: Services changed
-        id: pick
+        id: pick  # used above as steps.pick
+
+        # Set variable BASE: the version before (a PR's target branch, or the commit before a push).
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+
+        # If version before is empty or doesn't exist: run all services.
+        # Else: compare before vs now and run only the services that changed. Save the lists as outputs and show them in the log.
         run: |
           if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            python3 .github/changed_services.py --all >> "$GITHUB_OUTPUT"  # new branch or unknown base: everything
+            python3 .github/changed_services.py --all >> "$GITHUB_OUTPUT"  # no BASE: everything
           else
             git diff --name-only "$BASE" "$GITHUB_SHA" | python3 .github/changed_services.py >> "$GITHUB_OUTPUT"
           fi
-          cat "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"  # show the lists in the log
 
+  # Job 2: always checks the whole repo for style and simple mistakes, at the same time as job 1.
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
+      # Uses a new empty computer: download the code, then install uv (to run ruff below).
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
+
+      # Check Python style and simple mistakes with ruff
       - name: Python (ruff, settings in ruff.toml)
         run: uvx ruff@0.17.6 check --output-format=github .
+
+      # Install Node.js
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
+
+      # Check the frontend's JavaScript with ESLint
       - name: Frontend (ESLint)
         working-directory: src/frontend
         run: |
           npm ci
           npm run lint
+
+      # Check docker-compose.yml is valid.
       - name: docker-compose.yml is valid
         run: docker compose config --quiet
+
+      # Test the script that picks which services CI runs (job 1).
       - name: Which services CI runs (tests for changed_services.py)
         run: uvx pytest@9.1.1 -q .github
 
+  # Job 3: one job per changed service, in parallel: install locked dependencies, run tests with coverage >= 50%.
   test:
     name: Test (${{ matrix.service }})
     needs: changes
     if: needs.changes.outputs.test != '[]'
     runs-on: ubuntu-latest
+    # One failing service doesn't cancel the others.
     strategy:
       fail-fast: false
+      # One job per service in job 1's test list.
       matrix:
         # each entry: {service, package}; all of them are api, data, model-deploy, model-training (package src) and rag
         include: ${{ fromJSON(needs.changes.outputs.test) }}
+        
+    # Every command runs inside the service's folder.
     defaults:
       run:
         working-directory: src/${{ matrix.service }}
     steps:
+      # Download the code, then install uv (reusing downloaded packages while uv.lock is the same).
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           cache-dependency-glob: src/${{ matrix.service }}/uv.lock
+
+      # Install the exact locked versions; fails if uv.lock is out of date.
       - name: Install
         run: uv sync --locked
+
+      # Run all tests with coverage of our package. Fails if a test fails or coverage is under 50%.
+      # Saves junit.xml and coverage.xml, and a copy of the output (pytest.log) for the next step.
       - name: Unit and integration tests, coverage at least 50%
         run: |
           uv run --locked pytest -rf \
             --cov=${{ matrix.package }} --cov-report=term-missing --cov-report=xml \
             --cov-fail-under=50 --junitxml=junit.xml | tee pytest.log
+
+      # Even if tests failed: add the test count and coverage table to the run's summary page.
       - name: Report results
         if: ${{ !cancelled() }}
         run: |
@@ -100,6 +137,8 @@ jobs:
             echo
             uv run --locked coverage report --format=markdown
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Even if tests failed: save junit.xml and coverage.xml as downloads (artifacts).
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -108,18 +147,23 @@ jobs:
             src/${{ matrix.service }}/junit.xml
             src/${{ matrix.service }}/coverage.xml
 
+  # Job 4: one job per changed service, in parallel: build its Docker image (never pushed).
   build:
     name: Build (${{ matrix.service }})
     needs: changes
     if: needs.changes.outputs.build != '[]'
     runs-on: ubuntu-latest
+    # One job per service in job 1's build list; one failing doesn't cancel the others.
     strategy:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.build) }}
     steps:
+      # Download the code and set up Docker's builder (needed for the cache below).
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
+
+      # Build the image from src/<service>/Dockerfile, reusing layers from earlier builds.
       - name: Build image
         uses: docker/build-push-action@v6
         with:

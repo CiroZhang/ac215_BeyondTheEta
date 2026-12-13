@@ -35,6 +35,8 @@ def fake_portal(monkeypatch):
     monkeypatch.setattr(ingest, "_download", fake_download)
 
 
+# What it checks: when CSVs are already on disk without a SOURCE.json (added by hand), nothing is downloaded.
+# Why it matters: otherwise every run would re-download a large zip, and hand-added samples would be overwritten.
 def test_skips_download_when_csvs_exist(tmp_path, monkeypatch):
     raw_dir = tmp_path / "raw" / "2025"
     raw_dir.mkdir(parents=True)
@@ -43,6 +45,8 @@ def test_skips_download_when_csvs_exist(tmp_path, monkeypatch):
     ingest.ensure_raw(raw_dir, "2025")
 
 
+# What it checks: with no CSVs, the year is downloaded, unzipped, the zip removed, and SOURCE.json written.
+# Why it matters: without this the pipeline has no raw data, and no record of which portal copy it came from.
 def test_downloads_and_unzips_when_empty(tmp_path, fake_portal):
     raw_dir = tmp_path / "raw" / "2025"
     ingest.ensure_raw(raw_dir, "2025")
@@ -56,6 +60,8 @@ def test_downloads_and_unzips_when_empty(tmp_path, fake_portal):
     assert source["license"] == "CC0"
 
 
+# What it checks: a download that keeps failing is tried 4 times (waits 1, 2, 4 min) and leaves no partial CSVs.
+# Why it matters: a half-downloaded year would look complete and the model would train on missing months.
 def test_failed_download_leaves_no_csvs(tmp_path, monkeypatch, waits):
     def broken_download(url, dest):
         dest.write_bytes(b"half a zip")
@@ -70,8 +76,8 @@ def test_failed_download_leaves_no_csvs(tmp_path, monkeypatch, waits):
     assert waits == [60, 120, 240]  # tried 4 times, waiting 1, 2 and 4 minutes, before giving up
 
 
-# A network blip: the download fails twice (once cut off, leaving a broken zip), then works. The year is downloaded,
-# after waiting 1 and 2 minutes.
+# What it checks: a download that fails twice (once cut off as a broken zip) is retried and works after 1 and 2 min.
+# Why it matters: a short network blip would otherwise cost the whole monthly run.
 def test_download_is_tried_again_after_a_failure(tmp_path, monkeypatch, waits):
     tries = []
 
@@ -101,6 +107,8 @@ def downloaded_year(raw_dir, months=12, portal_modified="2026-10-15T20:12:58+00:
     (raw_dir / "SOURCE.json").write_text(json.dumps({"portal_modified": portal_modified}))
 
 
+# What it checks: a downloaded year is not downloaded again when the portal's modified time matches SOURCE.json.
+# Why it matters: re-downloading the same year every month would waste time and bandwidth.
 def test_skips_download_when_portal_unchanged(tmp_path, monkeypatch):
     raw_dir = tmp_path / "raw" / "2025"
     downloaded_year(raw_dir)
@@ -109,6 +117,8 @@ def test_skips_download_when_portal_unchanged(tmp_path, monkeypatch):
     ingest.ensure_raw(raw_dir, "2025")
 
 
+# What it checks: when the MBTA re-publishes a year, the new copy replaces the old files and SOURCE.json.
+# Why it matters: the model would keep training on an outdated copy of the data.
 def test_republished_year_is_downloaded_again(tmp_path, fake_portal):
     raw_dir = tmp_path / "raw" / "2025"
     downloaded_year(raw_dir, portal_modified="2025-06-01T00:00:00+00:00")  # an older copy
@@ -122,6 +132,8 @@ def test_republished_year_is_downloaded_again(tmp_path, fake_portal):
     assert not (tmp_path / "raw" / "2025.old").exists()
 
 
+# What it checks: a finished year with only 11 of 12 monthly CSVs is downloaded again.
+# Why it matters: a deleted month would silently leave a gap in the training data.
 def test_missing_months_are_downloaded_again(tmp_path, fake_portal):
     raw_dir = tmp_path / "raw" / "2025"
     downloaded_year(raw_dir, months=11)  # e.g. one monthly file was deleted
@@ -130,6 +142,8 @@ def test_missing_months_are_downloaded_again(tmp_path, fake_portal):
                               "2025-01.csv").read_text()
 
 
+# What it checks: when the portal can't be reached, the 12 CSVs already on disk are used and nothing is downloaded.
+# Why it matters: being offline would otherwise fail the run even though the data is already there.
 def test_offline_keeps_files_on_disk(tmp_path, monkeypatch):
     def offline(url):
         raise OSError("no internet")
@@ -142,16 +156,21 @@ def test_offline_keeps_files_on_disk(tmp_path, monkeypatch):
     assert len(list(raw_dir.rglob("*.csv"))) == 12
 
 
+# What it checks: asking for a year with no known download (1999) raises an error naming the year.
+# Why it matters: the pipeline would otherwise carry on with no data instead of failing clearly.
 def test_unknown_year_raises(tmp_path):
     with pytest.raises(ValueError, match="1999"):
         ingest.ensure_raw(tmp_path / "raw" / "1999", "1999")
 
 
+# What it checks: with no SOURCE.json, read_source returns a note saying the CSVs were added by hand.
+# Why it matters: the manifest would otherwise have no record of where the raw data came from.
 def test_read_source_for_hand_added_csvs(tmp_path):
     assert "by hand" in ingest.read_source(tmp_path)["note"]
 
 
-# A permanent error (404: the item is gone) isn't tried again: waiting 7 minutes wouldn't help.
+# What it checks: a permanent HTTP error (404: the item is gone) fails at once, with no retries or waits.
+# Why it matters: waiting 7 minutes wouldn't help, it would only delay the failed run and its alert.
 def test_permanent_http_error_is_not_retried(tmp_path, monkeypatch, waits):
     import urllib.error
 

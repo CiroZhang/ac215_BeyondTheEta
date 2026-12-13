@@ -1,0 +1,19 @@
+# `kubectl apply -k k8s/` deploys everything below. deploy.yml sets each image's tag (the last commit that changed that
+# service) and live-model.env before applying, so only services whose code changed get new pods.
+namespace: beyond-eta
+resources:
+  - namespace.yaml
+  - serviceaccounts.yaml
+  - model.yaml
+  - rag.yaml
+  - api.yaml
+  - frontend.yaml
+# the model folder to serve, as a ConfigMap; a changed folder restarts the model pods (the name gets a new hash)
+configMapGenerator:
+  - name: live-model
+    envs: [live-model.env]
+images:
+  - {name: model, newName: us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/model, newTag: initial}
+  - {name: rag, newName: us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/rag, newTag: initial}
+  - {name: api, newName: us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/api, newTag: initial}
+  - {name: frontend, newName: us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta/frontend, newTag: initial}

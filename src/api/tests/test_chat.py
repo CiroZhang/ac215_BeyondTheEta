@@ -44,6 +44,8 @@ def facts_for(*legs, notices=(), problems=None):
                              legs=list(legs), notices=list(notices), problems=problems or {})
 
 
+# What it checks: Reply facts hold the leave day, clock times, routes, construction notices and finished buses, as JSON.
+# Why it matters: Gemini writes the reply from these, so wrong times reach riders; non-JSON facts break the Vertex call.
 def test_reply_facts_include_computed_clock_times_and_notices():
     reply_facts = facts_for(planned([route("Bus 66", 16, 23, departures=[484, 494])], finished=["Bus 86"]),
                             notices=[NOTICE])
@@ -66,6 +68,8 @@ def test_reply_facts_include_computed_clock_times_and_notices():
     json.dumps(reply_facts)  # The Vertex request must accept these facts as ordinary JSON.
 
 
+# What it checks: Buses we couldn't get times for are unavailable (not finished), and timetable-only routes say so.
+# Why it matters: Riders would be told a bus stopped for the night when only our data failed.
 def test_unavailable_buses_are_named_and_not_called_finished_for_the_night():
     timetable_bus = score(name="Bus 66", path=[], bus=[[1, 2]], times=[484],
                           legs=[Leg(label="Bus 66 leg", med=8, p90=8)], predicted=False)
@@ -75,6 +79,8 @@ def test_unavailable_buses_are_named_and_not_called_finished_for_the_night():
     assert leg["routes"][1]["reliability"] == "timetable only"
 
 
+# What it checks: The first route is "recommended"; a later one is "usually faster but riskier" only if really quicker.
+# Why it matters: Riders couldn't tell the safe choice from the fast gamble, or would be told a slower route is faster.
 def test_roles_mark_the_recommended_and_the_faster_but_riskier_route():
     steady_walk = route("Walk", 20, 21)
     quicker_bus = route("Bus 66", 15, 25)
@@ -86,7 +92,8 @@ def test_roles_mark_the_recommended_and_the_faster_but_riskier_route():
     assert [route.get("role") for route in bus_first] == ["recommended", None]
 
 
-# A trip with a stop has one entry per leg, each with its own start time; problems sit at the top level.
+# What it checks: A trip with a stop has one entry per leg, each with its own start time; problems sit at the top level.
+# Why it matters: Gemini would mix up the legs' times, or repeat a problem like a missing start once per leg.
 def test_each_leg_has_its_own_facts_and_problems_stay_on_top():
     second = PlannedLeg(Trip(origin=WIDENER, destination=SEC, leave_at="08:17"), [], [], [], True, 497)
     reply_facts = facts_for(planned([route("Bus 66", 17, 24)]), second, problems={"missing": ["start"]})
@@ -96,6 +103,8 @@ def test_each_leg_has_its_own_facts_and_problems_stay_on_top():
     assert reply_facts["missing"] == ["start"]
 
 
+# What it checks: Minutes become 12-hour clock times, including midnight, noon and past midnight (1470 is 12:30 AM).
+# Why it matters: Riders would see wrong times in the reply.
 @pytest.mark.parametrize("minutes, expected", [
     (0, "12:00 AM"),
     (480, "8:00 AM"),
@@ -107,7 +116,8 @@ def test_format_clock_time(minutes, expected):
     assert format_clock_time(minutes) == expected
 
 
-# Runs the real ask_gemini() with a fake Google client that hands back the settings it received.
+# What it checks: Real ask_gemini() (fake Google client) uses Vertex AI, our project, global, 15 s, JSON, temperature 0.
+# Why it matters: Calls would go to the wrong project or hang, and answers wouldn't be steady JSON we can read.
 def test_ask_gemini_uses_vertex_ai_in_our_project(monkeypatch):
     client_settings = {}
 
@@ -134,6 +144,8 @@ def test_ask_gemini_uses_vertex_ai_in_our_project(monkeypatch):
     assert answer.config.temperature == 0
 
 
+# What it checks: If the Google client raises (like 503 overloaded), ask_gemini() returns None instead of crashing.
+# Why it matters: A Gemini outage would crash the chat instead of letting the api handle it.
 def test_ask_gemini_returns_none_when_vertex_fails(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test-project")
 

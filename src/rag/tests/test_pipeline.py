@@ -5,6 +5,8 @@ import pytest
 import beyond_eta_rag
 
 
+# What it checks: A failing ingest stops the run with exit code 1, is logged to last_run.txt, and query never runs.
+# Why it matters: A failed step must fail the container so the team sees it, not let later steps run on a broken index.
 def test_failed_step_stops_the_run_and_is_logged(data_dir, monkeypatch):
     monkeypatch.setattr("sys.argv", ["beyond-eta-rag", "--skip-download"])  # nothing to ingest: that step fails
     with pytest.raises(SystemExit) as exit_:

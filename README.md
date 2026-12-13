@@ -89,6 +89,7 @@ Submitted on branch `milestone4`.
 - [Setup](#setup)
 - [Run locally (Docker Compose)](#run-locally-docker-compose)
 - [Continuous integration](#continuous-integration)
+- [Deploy to Kubernetes (GKE)](#deploy-to-kubernetes-gke)
 - [Deploy to Google Cloud (Cloud Run)](#deploy-to-google-cloud-cloud-run)
 - [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai)
 - [Data and preprocessing](#data-and-preprocessing)
@@ -176,58 +177,64 @@ every machine installs the same versions.
 **Prerequisites**
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Docker Compose)
 - [uv](https://docs.astral.sh/uv/) (only needed for local development and tests)
-- For the chat: the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and access to our Google Cloud
-  project `beyond-the-eta` with the Vertex AI User role (ask Yanyu)
+- Only for real Gemini or the real model locally (the default local run needs neither): the
+  [gcloud CLI](https://cloud.google.com/sdk/docs/install) and access to our Google Cloud project `beyond-the-eta`
+  with the Vertex AI User role (ask Yanyu)
 
-**Credentials.** The chat uses Gemini through Vertex AI in our Google Cloud project, so there is no API key.
-Log in once with your Google account:
+**Credentials (only for real Gemini locally).** Gemini runs through Vertex AI in our Google Cloud project, so there
+is no API key. Log in once with your Google account:
 ```bash
 gcloud auth application-default login
 ```
-This saves a login file in `~/.config/gcloud/` (macOS/Linux). Compose shares it with the api container,
-read-only, at run time (`volumes` in `docker-compose.yml`); it is never copied into an image or committed.
-Without it the app still runs, and the chat replies that it can't reach Gemini. The `.gitignore` also excludes
+This saves a login file in `~/.config/gcloud/` (macOS/Linux). `docker-compose.vertex.yml` shares it with the api
+container, read-only, at run time; it is never copied into an image or committed. The `.gitignore` also excludes
 `.env`, `*.json.key` and `secrets/`, so no key file reaches the repo. On Cloud Run the api uses its own
 service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
-**Before the first run (one time).** Two steps, both needing access to our Google Cloud project `beyond-the-eta`:
-log in for Gemini ([Setup → Credentials](#setup)), and download a model folder (below). Everything else
-starts with `docker compose up --build`. They can't be avoided: Gemini runs and is billed in our project, so it
-needs a Google identity instead of a key in the repo, and the model folder (about 560 MB) is too large for git.
-
-From the repo root, first get a live model folder: the four forests (about 140 MB each; the live model, on 30 routes), their `live_forest.json`, and
-the stop details and ride times built from the same data (`stop_lookup.json`, `ride_times.json`), none of which are in
-git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
-access to the `beyond-the-eta` Google Cloud project; without it, train one ([`src/model-deploy/README.md`](src/model-deploy/README.md#the-live-model)):
-```bash
-gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
-```
-Without them the `model` container stops at startup, so the `api` never starts. Then:
+**No setup needed.** On a fresh clone, from the repo root:
 ```bash
 docker compose up --build
 ```
 Then open http://localhost:8080/app and ask about a trip, for example "How do I get from the SEC to Widener at
 8:30?", "Longwood to Central Square at 9am" (two buses with a change) or "MIT to Widener to the SEC" (a trip with a
-stop). The app covers 84 named places, and any address near its 30 MBTA bus routes, ([`src/api/README.md`](src/api/README.md)).
-The api's interactive docs are at http://localhost:8000/docs.
+stop). The api's interactive docs are at http://localhost:8000/docs.
 
-What happens, in order:
+This needs no Google Cloud login and no download, because two stand-ins are used by default:
+- **Sample model:** `src/model-deploy/sample_model/` (a few MB, in git). It has the same inputs, forests, calibration
+  and folder layout as the live model, but 10 trees per forest fitted on a sample of the 30-route data, so its errors
+  are a little larger. It is built by `src/model-training/src/sample_model.py`.
+- **Fake Gemini** (`GEMINI_MODE=fake`, `src/api/src/beyond_eta_api/fake_gemini.py`): simple rules read the places
+  ("from X to Y", nicknames like "SEC"), the time and the bus, and a fixed template writes the reply. The routes and
+  times are computed by the same code either way. Each reply ends with "(Demo mode: ...)".
+
+To use the real ones (needs access to the `beyond-the-eta` Google Cloud project):
+```bash
+# real model (~560 MB)
+mkdir -p src/model-deploy/weights
+gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
+MODEL_DIR=./src/model-deploy/weights docker compose up --build
+# real Gemini on Vertex AI (after `gcloud auth application-default login`, see Setup)
+docker compose -f docker-compose.yml -f docker-compose.vertex.yml up --build
+```
+
+What starts:
 
 | Service | What it does | First run | Later runs |
 | --- | --- | --- | --- |
-| `data` | downloads the 2025 MBTA zip if `data/raw/2025/` is empty, incomplete or re-published, cleans it, writes a snapshot, exits | ~1–2 min | ~3 s (snapshot already exists) |
-| `model` | loads the saved models and serves `POST /predict` on port 8001 | seconds | seconds |
-| `rag` | downloads the construction PDFs, indexes them, then serves `GET /search` | up to ~10 min | quick (unchanged PDFs are skipped) |
+| `model` | loads the model folder and serves `POST /predict` on port 8001 | seconds | seconds |
+| `rag` | downloads the construction PDFs, indexes them, then serves `GET /search` | up to ~10 min (replies have no construction notices until then) | quick (unchanged PDFs are skipped) |
 | `api` | serves `POST /chat` on port 8000 | seconds | seconds |
 | `frontend` | serves the page on port 8080 | seconds | seconds |
+
+The data pipeline (`data`, and retraining with `model-training`) runs only when asked:
+`docker compose --profile pipeline up --build`. It downloads the MBTA data and writes a snapshot to `data/`.
 
 Useful commands:
 ```bash
 docker compose logs data                  # one service's logs
 docker compose run --build --rm --no-deps data   # run one service on its own
-docker compose up --build --no-deps model rag api frontend # just the app, without the data pipeline
 docker compose down                       # stop and remove the containers
 ```
 
@@ -278,6 +285,16 @@ cd src/frontend && npm ci && npm run lint
 cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=50
 # <package>: beyond_eta_api, beyond_eta_data, beyond_eta_model (model-deploy) or beyond_eta_rag
 ```
+
+## Deploy to Kubernetes (GKE)
+
+The four app containers also run on a GKE Autopilot cluster (`beyond-eta`, `us-east4`), defined in [`k8s/`](k8s/).
+Each service is a Deployment with a HorizontalPodAutoscaler that scales it on CPU (the api from 2 to 6 copies), and
+only the frontend has a public address. **Every merge into `main` deploys automatically**: once CI passes,
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) builds and pushes only the services whose code changed,
+applies `k8s/` with `kubectl apply -k`, waits for every service to be healthy, and rolls a service back if it isn't.
+GitHub logs in to Google with Workload Identity Federation, so no key is stored. Setup, the scaling demo
+(`k8s/load_test.sh`) and notes: [`k8s/README.md`](k8s/README.md).
 
 ## Deploy to Google Cloud (Cloud Run)
 

@@ -1,0 +1,5 @@
+# Everything the app runs on Kubernetes lives in this one namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: beyond-eta

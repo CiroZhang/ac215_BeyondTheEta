@@ -56,8 +56,8 @@ def page():
         browser.close()
 
 
-# While the api works, a thinking bubble shows and Send is disabled; then the reply, its sources, the routes under it,
-# and a map that opens and closes.
+# What it checks: a thinking bubble shows and Send is off while waiting; then the reply, its source, routes and a map.
+# Why it matters: this is the main chat flow riders use; if it broke the page would be useless.
 def test_a_question_shows_the_reply_routes_sources_and_map(site, page, gemini, monkeypatch):
     gemini_wait = threading.Event()
 
@@ -90,7 +90,8 @@ def test_a_question_shows_the_reply_routes_sources_and_map(site, page, gemini, m
     sync_api.expect(page.locator(".results .map")).to_be_hidden()
 
 
-# Clicking a route selects it, and Details shows its steps; Back returns to the chat.
+# What it checks: clicking a route selects it, Details shows its steps, and Back returns to the chat.
+# Why it matters: riders use Details to see where to walk and which bus to take.
 def test_route_details(site, page):
     page.goto(site)
     page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
@@ -103,7 +104,8 @@ def test_route_details(site, page):
     sync_api.expect(page.locator("#chat")).to_be_visible()
 
 
-# A reply without routes (one place missing) adds no results; earlier results stay; New chat clears everything.
+# What it checks: a reply without routes (start missing) adds no results, earlier results stay, and New chat clears all.
+# Why it matters: riders must not lose earlier routes on a follow-up, and New chat must really start over.
 def test_reply_without_routes_adds_no_results_and_new_chat_clears(site, page, gemini):
     page.goto(site)
     page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
@@ -121,7 +123,8 @@ def test_reply_without_routes_adds_no_results_and_new_chat_clears(site, page, ge
     sync_api.expect(page.locator("#examples")).to_be_visible()
 
 
-# A server error and the chat limit each get their own message, and Send works again afterwards.
+# What it checks: a server error (500) and the chat limit (429) each show their own message, and Send works again after.
+# Why it matters: riders know whether to retry now or wait, and aren't stuck with a dead Send button.
 @pytest.mark.parametrize("status, detail, expected", [
     (500, "boom", "Something went wrong on our side. Please try again in a moment."),
     (429, "Too many requests right now. Please try again in a minute.",
@@ -141,7 +144,8 @@ def test_errors_get_their_own_message(site, page, monkeypatch, status, detail, e
     sync_api.expect(page.locator("#send")).to_be_enabled()
 
 
-# A trip with a stop shows one results block per leg, each labeled and with its own map.
+# What it checks: a trip with a stop shows one results block per leg, each labeled ("Leg 1 of 2") and with its own map.
+# Why it matters: riders need to tell each leg's routes and map apart.
 def test_a_trip_with_a_stop_shows_one_block_per_leg(site, page, gemini):
     gemini.trip = gemini.trip.model_copy(update={"stops": ["Widener Library"],
                                                  "destination": "Harvard Science and Engineering Complex"})
@@ -156,7 +160,8 @@ def test_a_trip_with_a_stop_shows_one_block_per_leg(site, page, gemini):
     sync_api.expect(page.locator(".results").first.locator(".map")).to_be_hidden()
 
 
-# A two-bus trip draws both bus parts on its map: the walking line, two bus lines, and the start and end circles.
+# What it checks: a two-bus trip's map draws the walking line, both bus lines, and the start and end circles.
+# Why it matters: riders need to see where they change buses.
 def test_a_connection_shows_both_buses_on_the_map(site, page, gemini, services):
     services.schedule.update({"70": ["2026-11-02T08:50:00-05:00"], "1": ["2026-11-02T08:55:00-05:00"]})
     services.arrival.update({"70": ("2026-11-02T09:01-05:00", "2026-11-02T09:12-05:00"),
@@ -172,7 +177,8 @@ def test_a_connection_shows_both_buses_on_the_map(site, page, gemini, services):
     assert 2 <= page.locator(".tl-axis span").count() <= 7
 
 
-# New chat works while a question is still being answered: it clears at once, and the late answer never appears.
+# What it checks: New chat while a question is being answered clears at once, and the late answer never appears.
+# Why it matters: an old answer popping into a fresh chat would confuse riders.
 def test_new_chat_while_waiting_cancels_the_question(site, page, gemini, monkeypatch):
     gemini_wait = threading.Event()
 
@@ -194,8 +200,8 @@ def test_new_chat_while_waiting_cancels_the_question(site, page, gemini, monkeyp
     sync_api.expect(page.locator(".results")).to_have_count(0)
 
 
-# The Coverage button opens the areas we serve; every route the api offers appears there and no other, and the count
-# at the top matches. Back returns to the chat.
+# What it checks: Coverage lists every route the api offers and no other, the count at the top matches, and Back works.
+# Why it matters: riders must not be told we cover a route we don't, or miss one we do.
 def test_coverage_lists_every_route_the_api_offers(site, page):
     page.goto(site)
     page.get_by_role("button", name="Coverage", exact=True).click()
@@ -206,9 +212,10 @@ def test_coverage_lists_every_route_the_api_offers(site, page):
     sync_api.expect(page.locator("#chat")).to_be_visible()
 
 
-# "Need to be there by": each route says whether it makes it, from its usual and latest arrival, and the summary names
-# the safest route. Leaving at 8:00, Bus 66 arrives 8:18-8:25, Walk 8:25-8:27, Bus 86 8:21-8:28 (conftest.py).
+# What it checks: "Need to be there by" rates routes by usual and latest arrival, names the safest, rejects far times.
+# Why it matters: riders with a class or meeting need a route that gets them there even when it runs late.
 def test_be_there_by_marks_each_route(site, page):
+    # Leaving at 8:00, Bus 66 arrives 8:18-8:25, Walk 8:25-8:27, Bus 86 8:21-8:28 (conftest.py).
     page.goto(site)
     page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
     page.locator(".deadline input").fill("08:26")
@@ -224,7 +231,8 @@ def test_be_there_by_marks_each_route(site, page):
     sync_api.expect(page.locator(".verdict")).to_have_count(0)
 
 
-# The follow-up buttons under the answer send a follow-up question; the trip is remembered on the start screen.
+# What it checks: the follow-up buttons send a follow-up question (Trip back), and the trip is kept on the start screen.
+# Why it matters: riders can ask for the trip back or repeat a trip in one click.
 def test_follow_ups_and_recent_trips(site, page):
     page.goto(site)
     page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
@@ -237,14 +245,16 @@ def test_follow_ups_and_recent_trips(site, page):
     sync_api.expect(page.locator(".shortcut")).to_contain_text("Harvard Science and Engineering Complex → Widener Library")
 
 
-# A shared link asks its question as soon as the page opens.
+# What it checks: a shared link (?q=...) asks its question as soon as the page opens and shows the routes.
+# Why it matters: a shared link that didn't ask would land people on an empty chat.
 def test_shared_link_asks_its_question(site, page):
     page.goto(f"{site}?q=SEC%20to%20Widener%20at%208am")
     sync_api.expect(page.locator(".msg.user")).to_have_text("SEC to Widener at 8am")
     sync_api.expect(page.locator(".tl-row")).to_have_count(3)
 
 
-# The race puts a dot on the map for every route plus the selected route's "latest" dot, and labels each on arrival.
+# What it checks: the race puts a dot per route plus the selected route's "latest" dot, and labels each on arrival.
+# Why it matters: the race shows riders how the routes really compare; wrong dots or order would mislead them.
 def test_race_the_routes(site, page):
     page.emulate_media(reduced_motion="reduce")  # the race jumps to the end
     page.goto(site)
@@ -258,7 +268,8 @@ def test_race_the_routes(site, page):
     sync_api.expect(page.locator(".race-clock")).to_have_text("8:25 AM")  # the last to arrive: walking, and Bus 66 when late
 
 
-# Details shows the journey with the clock time of each step and the arrival range.
+# What it checks: Details shows each step's clock time (from 8:00) and the arrival range (9 in 10 trips by 8:25 AM).
+# Why it matters: riders plan by clock times, so wrong ones could make them miss the bus.
 def test_details_journey_times(site, page):
     page.goto(site)
     page.get_by_role("button", name="How do I get from the SEC to Widener Library?").click()
@@ -279,9 +290,8 @@ def fake_forecast():
                        "precipitation_probability": [80] * 72, "snowfall": [0.8] * 72, "is_day": [1] * 72}}
 
 
-# The side cards: the weather now, the next hours, the trip's weather (with the heavy-snow note from our data), and,
-# once there is a trip, the MBTA alerts on its routes only (a delay on the 66; not the one on Bus 1). Each route also
-# gets the assistant's line, and the 66's mentions its alert.
+# What it checks: weather now, next hours and at trip time (heavy-snow note), and only alerts on the trip's routes.
+# Why it matters: riders see snow and their own routes' delays (the 66's, noted in its line), not Bus 1's.
 def test_weather_alerts_and_route_lines(site, page, services):
     page.route(WEATHER, lambda route: route.fulfill(json=fake_forecast()))
     services.alerts = [
@@ -311,7 +321,8 @@ def test_weather_alerts_and_route_lines(site, page, services):
     sync_api.expect(page.locator("#resultsArea .results")).to_have_count(1)  # on the right, next to the chat
 
 
-# The MBTA alerts and the forecast can't be reached: each card says so, and the chat still works.
+# What it checks: when the MBTA alerts and the forecast can't be reached, each card says so and the chat still works.
+# Why it matters: a side service failing must not stop riders from getting routes.
 def test_side_cards_when_their_services_are_down(site, page, services):
     services.fail["alerts"] = 1
     page.goto(site)

@@ -11,6 +11,7 @@ from typing import NamedTuple
 from google import genai
 from google.genai import types
 
+from . import fake_gemini
 from .alerts import trip_alerts
 from .places import BusOption, Transfer, bus_options, find_place, search_place, transfer_options
 from .rag import construction_notices
@@ -80,6 +81,9 @@ def fallback_reply(legs: list["PlannedLeg"], plans: list[TripPlan]) -> str:
 # Sends one request to Gemini through Vertex AI in our Google Cloud project and gives back its answer.
 # chat_reply() calls it twice, to read the message and to write the reply; it gives back None if Gemini can't be reached.
 def ask_gemini(instructions: str, contents: str, schema: type | None = None):
+    # GEMINI_MODE=fake (local demos): simple rules instead of Gemini, so no Google Cloud login is needed (fake_gemini.py).
+    if os.environ.get("GEMINI_MODE", "vertex") == "fake":
+        return fake_gemini.answer(contents, schema)
     config = types.GenerateContentConfig(
         system_instruction=instructions,
         temperature=0,

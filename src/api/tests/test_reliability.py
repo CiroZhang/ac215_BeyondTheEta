@@ -30,6 +30,8 @@ def legs(*minutes):
     return [Leg(label="leg", med=med, p90=p90) for med, p90 in minutes]
 
 
+# What it checks: Usual time adds the legs' usual times; latest adds their spreads combined (square root), rounded.
+# Why it matters: Riders would see wrong usual and latest times, and wrong reliability levels.
 def test_score_adds_usual_times_and_combines_spreads():
     # usual 4 + 9 + 3 = 16; latest 16 + sqrt(1² + 7² + 1²) = 16 + 7.1 -> 23; gap 7 -> Medium
     route = score("Bus 66", [], [[1, 2]], [484], legs((4, 5), (9, 16), (3, 4)))
@@ -39,13 +41,15 @@ def test_score_adds_usual_times_and_combines_spreads():
     assert (rounded.p90, rounded.level) == (8, "Low")
 
 
+# What it checks: The gap between usual and latest sets the level: 3 or less High, 4 to 7 Medium, 8 or more Low.
+# Why it matters: Riders would be told a shaky route is reliable, or the other way round.
 @pytest.mark.parametrize("gap, level", [(3, "High"), (4, "Medium"), (7, "Medium"), (8, "Low")])
 def test_level_follows_the_gap_between_usual_and_latest(gap, level):
     assert score("Walk", [], None, [], legs((10, 10 + gap))).level == level
 
 
-# Leave the SEC at 8:00 and reach the stop at 8:05 (485); the model says Bus 66 arrives 8:13 (493), latest 8:20 (500).
-# Bus 66 leaves at 8:05, so there is no wait; Bus 86 leaves at 8:09, so a 4-minute wait, then 8:09 -> 8:16 (latest 8:23).
+# What it checks: At 8:00, Bus 66 (8:05) has no wait, Bus 86 (8:09) a 4-min wait; MBTA and model get right stop, time.
+# Why it matters: Riders would see wrong waits and ride times, or the model would be asked about the wrong bus.
 def test_bus_route_takes_the_next_bus_and_shows_the_wait_and_the_ride(services):
     bus_66, bus_86, _ = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)[0]
     assert [(leg.label, leg.med, leg.p90) for leg in bus_66.legs] == [
@@ -62,6 +66,8 @@ def test_bus_route_takes_the_next_bus_and_shows_the_wait_and_the_ride(services):
         "route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-02T08:05"}
 
 
+# What it checks: Routes are ranked by latest arrival, then usual time, with buses the model couldn't predict last.
+# Why it matters: The recommended route might not be the one most likely to get riders there on time.
 def test_ranked_by_latest_arrival_then_usual_with_unpredicted_buses_last(monkeypatch):
     routes = [score("A", [], None, [], legs((20, 25))), score("B", [], None, [], legs((18, 25))),
               score("C", [], None, [], legs((24, 24))), score("D", [], None, [], legs((10, 10)), predicted=False)]
@@ -70,7 +76,8 @@ def test_ranked_by_latest_arrival_then_usual_with_unpredicted_buses_last(monkeyp
         [routes[2], routes[1], routes[0], routes[3]], ["Bus 86"], ["Bus 1"])
 
 
-# The model gets 30 s (a sleeping model takes about 30 s to start); timing the buses at once gives the same routes in order.
+# What it checks: The MBTA gets 5 s and the model 30 s; timing the buses at once gives the same routes, same order.
+# Why it matters: A sleeping model takes about 30 s to start, so a shorter wait fails; parallel must not reorder routes.
 def test_model_gets_30_seconds_and_parallel_timing_keeps_the_order(services, monkeypatch):
     one_at_a_time = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
     assert services.timeouts[:2] == [5, 30]  # the MBTA schedule, then the model
@@ -78,7 +85,8 @@ def test_model_gets_30_seconds_and_parallel_timing_keeps_the_order(services, mon
     assert trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY) == one_at_a_time
 
 
-# The requests below are the MBTA schedule and the model call for Bus 66, then for Bus 86.
+# What it checks: When the model fails once, it's asked again (MBTA, model, model) and Bus 66 still gets Medium.
+# Why it matters: One short network blip would turn a predicted bus into a timetable-only one.
 def test_a_failed_call_is_tried_once_more(services):
     services.fail["model"] = 1
     routes, unavailable, _ = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
@@ -87,7 +95,8 @@ def test_a_failed_call_is_tried_once_more(services):
         "https://api-v3.mbta.com/schedules", reliability.MODEL_URL, reliability.MODEL_URL]
 
 
-# Reach the stop at 8:05 (485); the timetable has Bus 66 at the Upper Busway at 8:12 (492) and Bus 86 at 8:15 (495)
+# What it checks: Model down: each bus is timed by the timetable (66 at 8:12, 86 at 8:15), with no level, and logged.
+# Why it matters: Riders would lose bus options whenever the model is down, instead of getting timetable times.
 def test_model_down_times_each_bus_by_the_timetable(services, capsys):
     services.fail["model"] = 4  # both tries, for both buses
     routes, unavailable, _ = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
@@ -103,6 +112,8 @@ def test_model_down_times_each_bus_by_the_timetable(services, capsys):
     assert events == ["retry", "model_failed", "retry", "model_failed"]
 
 
+# What it checks: With the MBTA down, only the walk is left, both buses are unavailable, and each failure is logged.
+# Why it matters: An MBTA outage would crash planning, or wrongly say the buses are finished for the night.
 def test_mbta_down_leaves_walking_and_lists_the_buses_as_unavailable(services, capsys):
     services.fail["mbta"] = 4
     routes, unavailable, finished = trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
@@ -112,12 +123,15 @@ def test_mbta_down_leaves_walking_and_lists_the_buses_as_unavailable(services, c
     assert [(e["event"], e["bus"]) for e in errors] == [("mbta_failed", "Bus 66"), ("mbta_failed", "Bus 86")]
 
 
-# No bus connects Kendall Square and Waltham Center, and walking takes well over the 60-minute cap
+# What it checks: Kendall Sq to Waltham Center (no bus, walk over 60-min cap) gives no routes, only asks for the walk.
+# Why it matters: Riders would be offered an hours-long walk, and we'd call the MBTA and model for nothing.
 def test_no_bus_and_a_long_walk_give_no_routes_and_ask_nothing(services):
     assert ranked_routes(*trip_between("Kendall Square", "Waltham Center"), 480, SERVICE_DAY) == ([], [], [])
     assert [url.startswith(reliability.WALK_ROUTER_URL) for url in services.urls()] == [True]  # only the walk is asked
 
 
+# What it checks: Clock times before 3 AM count as late that night (00:30 is minute 1470) and turn back the same.
+# Why it matters: Late-night trips would be put on the wrong day and get the wrong buses.
 @pytest.mark.parametrize("clock, minute", [("08:00", 480), ("14:24", 864), ("03:00", 180),
                                            ("00:30", 1470), ("02:59", 1619)])
 def test_times_before_3am_count_as_late_that_night(clock, minute):
@@ -125,7 +139,8 @@ def test_times_before_3am_count_as_late_that_night(clock, minute):
     assert hhmm(minute) == clock
 
 
-# The MBTA's format (with seconds) and the model's (minutes only); Tuesday times keep their date
+# What it checks: MBTA (with seconds) and model (minutes only) times become service minutes; Tuesday keeps its date.
+# Why it matters: Buses after midnight would look like they leave before the trip starts.
 @pytest.mark.parametrize("timestamp, minutes", [
     ("2026-11-02T08:04:00-05:00", 484),
     ("2026-11-03T00:00:00-05:00", 1440),
@@ -135,6 +150,8 @@ def test_service_times_keep_the_date(timestamp, minutes):
     assert service_minutes(timestamp, SERVICE_DAY) == minutes
 
 
+# What it checks: At 00:34 the MBTA is asked for Monday's timetable at 24:34; a bus ending its trip (None) is skipped.
+# Why it matters: After midnight riders would get the next day's buses, or none at all.
 def test_departures_ask_for_the_service_day_timetable_after_midnight(services):
     services.schedule["66"] = ["2026-11-03T00:37:00-05:00", "2026-11-03T00:50:00-05:00", None]
     assert departures("2561", "66", to_minute("00:34"), SERVICE_DAY) == [(1477, "66-0"), (1490, "66-1")]
@@ -144,6 +161,8 @@ def test_departures_ask_for_the_service_day_timetable_after_midnight(services):
         "filter[min_time]": "24:34", "sort": "departure_time", "page[limit]": "3"}
 
 
+# What it checks: At 00:12 the model is asked about 2026-11-03T00:12 (next date); its answer becomes minutes 1461, 1468.
+# Why it matters: The model would predict for the wrong day, giving wrong late-night arrival times.
 def test_model_gets_the_trip_and_next_date_after_midnight(services):
     services.arrival["66"] = ("2026-11-03T00:21-05:00", "2026-11-03T00:28-05:00")
     assert bus_arrival("66", "2561", "76123", to_minute("00:12"), SERVICE_DAY) == (1461, 1468)
@@ -151,8 +170,8 @@ def test_model_gets_the_trip_and_next_date_after_midnight(services):
         "route": "66", "start_id": "2561", "stop_id": "76123", "scheduled": "2026-11-03T00:12"}
 
 
-# Boston time decides the day: 10 PM Monday in Boston is already Tuesday in UTC.
-# Without a time zone the fake clock gives UTC, like a Cloud Run server. Times are UTC; Boston is UTC-5 in November.
+# What it checks: The service day and "today" or "tomorrow" follow the Boston clock, even on a UTC server clock.
+# Why it matters: On Cloud Run (UTC), 10 PM Monday is already Tuesday, so riders would get the wrong day's timetable.
 @pytest.mark.parametrize("utc_now, leave_at, expected", [
     (datetime(2026, 11, 4, 14, 0), "09:00", (date(2026, 11, 4), "today")),     # Wednesday 9 AM, leaving now
     (datetime(2026, 11, 4, 14, 0), "08:45", (date(2026, 11, 4), "today")),     # 15 minutes ago still counts as today
@@ -170,6 +189,8 @@ def test_service_day_follows_the_boston_clock(monkeypatch, utc_now, leave_at, ex
     assert service_day(to_minute(leave_at)) == expected
 
 
+# What it checks: Every MBTA and model request in a trip uses the given service date (2026-11-02).
+# Why it matters: Parts of one trip could be timed against different days' timetables.
 def test_the_given_date_is_used_for_every_request_in_a_trip(services):
     trip_routes(*trip_between(SEC, WIDENER), 480, SERVICE_DAY)
     schedules = [url for url in services.urls() if "mbta.com" in url]
@@ -178,7 +199,8 @@ def test_the_given_date_is_used_for_every_request_in_a_trip(services):
     assert [json.loads(r.data)["scheduled"][:10] for r in model_calls] == ["2026-11-02"] * 2
 
 
-# MODEL_URL and RAG_URL are read when the files load, so they are reloaded here
+# What it checks: MODEL_URL and RAG_URL come from settings (read at load, so reloaded), else the Docker network names.
+# Why it matters: The api would call the wrong model or rag address on Cloud Run or in Docker.
 def test_model_and_rag_addresses_come_from_settings(monkeypatch):
     monkeypatch.setenv("MODEL_URL", "https://model.example.run.app/predict")
     monkeypatch.setenv("RAG_URL", "https://rag.example.run.app")
@@ -191,8 +213,8 @@ def test_model_and_rag_addresses_come_from_settings(monkeypatch):
     assert importlib.reload(rag).RAG_URL == "http://rag:8001"
 
 
-# Each kind of bad MBTA answer is caught: an HTTP error (like its 429 when we go over its keyless limit), an answer that
-# isn't JSON, and JSON without the fields we read. The bus is listed as unavailable, and the failure is logged.
+# What it checks: An MBTA HTTP error (like 429), non-JSON, or JSON missing fields leaves both buses unavailable, logged.
+# Why it matters: One bad MBTA answer (like going over its keyless limit) would crash the whole chat.
 @pytest.mark.parametrize("bad_answer", ["http 429", "not json", "missing fields"])
 def test_every_kind_of_bad_mbta_answer_leaves_the_bus_unavailable(bad_answer, services, monkeypatch, capsys):
     import io
@@ -218,8 +240,8 @@ def test_every_kind_of_bad_mbta_answer_leaves_the_bus_unavailable(bad_answer, se
     assert events.count("mbta_failed") == 2
 
 
-# Walking the whole way comes from the walking router (25 min between the SEC and Widener in the fake), along its path,
-# and is asked for only once per pair of places; the walk back comes from the same answer.
+# What it checks: The whole walk (25 min, SEC to Widener) comes from the walking router, asked once for both directions.
+# Why it matters: Riders would get rough walk times, and we'd call the router more than needed.
 def test_whole_walk_comes_from_the_router_and_is_asked_once(services):
     sec, widener = trip_between(SEC, WIDENER)[:2]
     assert reliability.walk_route(sec, widener)[0] == 25
@@ -227,7 +249,8 @@ def test_whole_walk_comes_from_the_router_and_is_asked_once(services):
     assert [url.startswith(reliability.WALK_ROUTER_URL) for url in services.urls()] == [True]
 
 
-# Without the router, the straight-line estimate (23 min) and a straight line; it's asked again next time.
+# What it checks: Router down: the walk uses the straight-line estimate (23 min) and line; router is asked next time.
+# Why it matters: A router outage would leave no walking option, or the estimate would stick after the router is back.
 def test_whole_walk_falls_back_to_the_estimate_when_the_router_is_down(services, capsys):
     services.fail["walk"] = 2
     sec, widener = trip_between(SEC, WIDENER)[:2]
@@ -251,6 +274,8 @@ def connection_times(services, bus_70_leaves="08:50"):
     return next(route for route in routes if route.name == "Bus 66 → Bus 70")
 
 
+# What it checks: The 66 then 70 connection is timed leg by leg (usual 62, latest 76, Low); the 70 is asked after 8:42.
+# Why it matters: Riders changing buses would see wrong waits and arrival times, or a second bus they can't catch.
 def test_a_connection_is_timed_bus_by_bus(services):
     route = connection_times(services)
     assert [(leg.label, leg.med, leg.p90) for leg in route.legs] == [
@@ -269,14 +294,16 @@ def test_a_connection_is_timed_bus_by_bus(services):
     assert "filter%5Bmin_time%5D=08%3A42" in bus_70_asked
 
 
-# If the 70 left at 8:48, a late 66 (8:49, plus the 1-minute walk) would miss it: the connection is tight.
+# What it checks: If the 70 leaves at 8:48, a late 66 (8:49, plus 1-min walk) misses it; the wait says so, rated Low.
+# Why it matters: Riders would trust a connection that often fails and get stranded at the change stop.
 def test_a_tight_connection_says_so_and_is_rated_low(services):
     route = connection_times(services, bus_70_leaves="08:48")
     assert ("Wait for Bus 70 (a late Bus 66 can miss it)", 6, 6) in [(leg.label, leg.med, leg.p90) for leg in route.legs]
     assert route.level == "Low"
 
 
-# With no more first buses that night, or no second bus after the first arrives, the connection is finished for the night.
+# What it checks: With no more first buses that night, or no second bus after the first arrives, it's finished.
+# Why it matters: Riders would be offered a connection that can't be made that night.
 @pytest.mark.parametrize("no_more", ["66", "70"])
 def test_a_connection_with_no_more_buses_is_finished(no_more, services):
     services.schedule.update({"66": ["2026-11-02T08:15:00-05:00"], "70": ["2026-11-02T08:50:00-05:00"],
@@ -286,7 +313,8 @@ def test_a_connection_with_no_more_buses_is_finished(no_more, services):
     assert finished == ["Bus 66 → Bus 70"]
 
 
-# The MBTA failing during a connection leaves it unavailable, like a single bus.
+# What it checks: The MBTA failing during a connection leaves it unavailable, like a single bus.
+# Why it matters: An MBTA outage would crash planning, or wrongly call the connection finished for the night.
 def test_a_connection_is_unavailable_when_the_mbta_fails(services):
     services.fail["mbta"] = 2  # both tries for the first bus
     origin, destination = find_place("Longwood Medical Area"), find_place("Central Square")
@@ -294,7 +322,8 @@ def test_a_connection_is_unavailable_when_the_mbta_fails(services):
     assert unavailable == ["Bus 66 → Bus 70"]
 
 
-# With an MBTA key set (MBTA_API_KEY, from Secret Manager on Cloud Run), the schedule lookups send it; without, they don't.
+# What it checks: With MBTA_API_KEY set (Secret Manager on Cloud Run), lookups send it as X-api-key; else they don't.
+# Why it matters: Without the key the deployed api would hit the MBTA's lower keyless limit and get 429s.
 def test_mbta_key_is_sent_only_when_set(services, monkeypatch):
     monkeypatch.setattr(reliability, "MBTA_KEY", "")
     departures("2561", "66", to_minute("08:00"), SERVICE_DAY)

@@ -13,9 +13,8 @@ def alert(id, effect, entities, start="2026-11-01T00:00:00-04:00", end=None):
                                      "active_period": [{"start": start, "end": end}]}}
 
 
-# SEC -> Widener at 8:00 offers Bus 66 and Bus 86, both from N Harvard St @ Western Ave (2561) to Harvard (76123).
-# Kept: a delay on the whole 66, and a stop move on the 86 at 2561 (where you get on). Left out: a stop move on the 86
-# at a stop you don't use, a delay on Bus 1 (not proposed), and a 66 detour that only starts the next day.
+# What it checks: Only alerts live at 8:00 on Bus 66 or 86 (whole route, or your boarding stop) reach page and Gemini.
+# Why it matters: Riders would see alerts for buses, stops or days they don't use; all routes share one alerts call.
 def test_only_alerts_on_the_proposed_routes_reach_the_page_and_gemini(gemini, services):
     services.alerts = [
         alert("delay66", "DELAY", [{"route": "66"}]),
@@ -33,7 +32,8 @@ def test_only_alerts_on_the_proposed_routes_reach_the_page_and_gemini(gemini, se
     assert sum("/alerts" in url for url in services.urls()) == 1  # one call for all routes
 
 
-# With no alert on the trip's routes, Gemini isn't told about alerts at all (nothing to talk about).
+# What it checks: With no alert on the trip's routes, the page gets an empty list and Gemini isn't told about alerts.
+# Why it matters: Gemini would otherwise have nothing real to talk about and could mention alerts that don't apply.
 def test_no_alerts_means_nothing_for_gemini(gemini, services):
     services.alerts = [alert("bus1", "DELAY", [{"route": "1"}])]
     data = client.post("/chat", json={"message": "SEC to Widener at 8"}).json()
@@ -41,8 +41,8 @@ def test_no_alerts_means_nothing_for_gemini(gemini, services):
     assert "service_alerts" not in gemini.facts()
 
 
-# The MBTA's alerts can't be reached: the routes still come back, the page is told the alerts are unknown (None), and
-# the failure is remembered for 2 minutes, so the next chat doesn't ask again.
+# What it checks: If MBTA alerts can't be reached, routes still come back, alerts are None, and the next chat won't ask.
+# Why it matters: An alerts outage would break trip planning; the failure is kept 2 minutes so chats don't slow down.
 def test_alerts_down_still_gives_routes_and_isnt_asked_again(gemini, services):
     services.fail["alerts"] = 1
     data = client.post("/chat", json={"message": "SEC to Widener at 8"}).json()
@@ -52,9 +52,8 @@ def test_alerts_down_still_gives_routes_and_isnt_asked_again(gemini, services):
     assert sum("/alerts" in url for url in services.urls()) == 1
 
 
-# SEC -> Widener rides the 66 and 86 Outbound (MBTA direction_id 0). Left out: a 66 detour for Inbound only
-# (direction_id 1) and one cancelled 66 trip (we can't tell if it's the rider's bus). Kept: a 66 delay for Outbound.
-# An alert in a shape we don't expect (no header) is skipped, without breaking the chat.
+# What it checks: Only the Outbound 66 delay is kept; Inbound-only, single-trip and no-header alerts are left out.
+# Why it matters: Riders would see alerts for the wrong direction or trip, and one odd alert could break the chat.
 def test_direction_single_trip_and_odd_alerts(gemini, services):
     services.alerts = [
         alert("inbound66", "DETOUR", [{"route": "66", "direction_id": 1}]),
@@ -67,8 +66,8 @@ def test_direction_single_trip_and_odd_alerts(gemini, services):
     assert data["trips"][0]["routes"]
 
 
-# Gemini's "closest listed place" is plain text: a value that isn't one of our places is ignored (the place is then not
-# covered), instead of making the whole reading fail.
+# What it checks: A Gemini "closest listed place" that isn't one of our places is ignored; the start is not covered.
+# Why it matters: That plain-text guess would otherwise make the whole reading of the message fail.
 def test_a_closest_place_not_in_the_list_is_ignored(gemini, services):
     from beyond_eta_api.schemas import TripRequest
     gemini.trip = TripRequest(origin="other", destination="Widener Library", leave_at="08:00", route=None,

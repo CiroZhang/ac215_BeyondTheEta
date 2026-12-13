@@ -12,11 +12,15 @@ def scores(mae, cover):
     return {"mae_min": mae, "cover_%": cover, "width_min": 8.0, "rows": 1000}
 
 
+# What it checks: A new model goes live when it covers about 80% and is at most 0.05 min worse (MAE) than the live one.
+# Why it matters: Otherwise good new models would never go live, and riders would keep getting older predictions.
 def test_gate_promotes_a_model_that_is_as_good_and_well_calibrated():
     d = gate({"5": scores(2.10, 79.5), "none": scores(3.95, 79.0)}, {"5": scores(2.08, 77.0), "none": scores(4.5, 74.0)})
     assert d["promote"] and all(c["ok"] for c in d["checks"])  # 0.02 worse at 5 min is within the tolerance
 
 
+# What it checks: A new model is kept out if one forest has a worse MAE or its range does not cover about 80% of buses.
+# Why it matters: A worse or badly calibrated model would go live and give riders wrong times and ranges.
 def test_gate_keeps_the_live_model_when_a_forest_is_worse_or_off_80():
     worse = gate({"5": scores(2.20, 79.5)}, {"5": scores(2.10, 79.0)})
     assert not worse["promote"] and "MAE" in worse["checks"][0]["reasons"][0]
@@ -24,6 +28,8 @@ def test_gate_keeps_the_live_model_when_a_forest_is_worse_or_off_80():
     assert not off["promote"] and "covers 74.0%" in off["checks"][0]["reasons"][0]
 
 
+# What it checks: The conformal shift widens a too-narrow range until it holds 80% of the test values.
+# Why it matters: Without it the 80% range shown to riders would miss the bus far more often than it says.
 def test_conformal_shift_makes_the_range_hold_80_percent():
     rng = np.random.default_rng(0)
     y = rng.normal(0, 1, 5000)
@@ -33,6 +39,8 @@ def test_conformal_shift_makes_the_range_hold_80_percent():
     assert abs(((y >= lo - shift) & (y <= hi + shift)).mean() - 0.8) < 0.01
 
 
+# What it checks: Grading matches a departure to its bus by timetable time, and the arrival by that same trip.
+# Why it matters: A wrong match grades predictions against the wrong bus, so the monthly live report would be wrong.
 def test_grading_matches_departures_by_time_and_arrivals_by_trip(tmp_path):
     t = pd.Timestamp("2026-10-20 12:15", tz="UTC")
     actual = pd.DataFrame({
@@ -96,6 +104,8 @@ def run_train(monkeypatch, data, models, run_dir, current=""):
     return json.loads((run_dir / "decision.json").read_text())
 
 
+# What it checks: Training writes all model and lookup files; a rerun on the same snapshot never swaps the live model.
+# Why it matters: The pipeline would break on a missing file, or swap the live model each month with no new data.
 def test_train_live_end_to_end_and_same_data_is_never_switched(tmp_path, monkeypatch):
     fake_snapshot(tmp_path / "data")
     first = run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run1")
@@ -114,7 +124,8 @@ def test_train_live_end_to_end_and_same_data_is_never_switched(tmp_path, monkeyp
     assert json.loads((folder / "live_forest.json").read_text())["features_version"] == 2
 
 
-# Same data but fixed training code (the live model has an older features_version): the guard lets it through.
+# What it checks: Same data but a newer features_version than the live model is not blocked by the same-data check.
+# Why it matters: A training-code fix (like the weekday fix) could not reach riders until a new data snapshot came in.
 def test_same_data_with_fixed_training_code_may_replace_the_live_model(tmp_path, monkeypatch):
     fake_snapshot(tmp_path / "data")
     run_train(monkeypatch, tmp_path / "data", tmp_path / "models", tmp_path / "run1")
@@ -126,6 +137,8 @@ def test_same_data_with_fixed_training_code_may_replace_the_live_model(tmp_path,
     assert not any("same data snapshot" in r for c in second["checks"] for r in c.get("reasons", []))
 
 
+# What it checks: stop_lookup gives each stop's details; ride_times gives ride times between stops, forward only.
+# Why it matters: The model service uses these lookups; wrong ones would give riders wrong stops and ride times.
 def test_lookups_from_the_snapshot(tmp_path):
     from lookups import ride_times, stop_lookup
     fake_snapshot(tmp_path)
@@ -137,9 +150,8 @@ def test_lookups_from_the_snapshot(tmp_path):
     assert "1|Inbound|1-4|1-1" not in rides  # only forward along the trip
 
 
-# The weekday must reach the model as the same text the model service sends ("0" to "6"). The Nov 2025 - Oct 2026
-# snapshot stores it as a float (2.0); as text that was "2.0", so the model served from Nov 28 saw every weekday as
-# unknown. load_snapshot() now gives "0" to "6" whatever the snapshot's type.
+# What it checks: load_snapshot turns the weekday into "0" to "6" text, even when the snapshot stores it as a float.
+# Why it matters: If not, the served model sees every weekday as unknown (the Nov 28 bug) and predictions get worse.
 def test_weekday_is_the_text_the_service_sends(tmp_path):
     from features import load_snapshot
     fake_snapshot(tmp_path)
@@ -158,15 +170,16 @@ def graded(predictions, cover, mae, mean_error=0.0):
             "mean_error_min": mean_error}
 
 
-# The live model behaves as it promised on its test days: no alert.
+# What it checks: No alert is raised when the live model's coverage, MAE and bias stay close to its test-day numbers.
+# Why it matters: False alerts would make the team chase problems that are not there.
 def test_no_alert_when_the_live_model_keeps_its_promise():
     report = {"promised_on_test_days": {"15": {"mae_min": 2.8}, "none": {"mae_min": 4.0}},
               "by_forest": {"15": graded(500, 78.0, 3.1), "none": graded(900, 79.5, 4.2)}, "overall": graded(1400, 79, 3.8, -0.4)}
     assert alerts(report) == []
 
 
-# Coverage far under 80%, MAE well above what was promised, and predictions leaning early: each raises its alert.
-# (The weekday bug of Nov 28 would have shown as all three.) Too few graded stops are not judged.
+# What it checks: Low coverage, MAE over the promise and an early bias each raise an alert; small samples are skipped.
+# Why it matters: Without alerts a broken live model (like the Nov 28 weekday bug) would keep serving riders unnoticed.
 def test_alerts_when_predictions_get_worse():
     report = {"promised_on_test_days": {"15": {"mae_min": 2.8}, "none": {"mae_min": 4.0}},
               "by_forest": {"15": graded(500, 61.0, 4.6), "none": graded(900, 79.0, 4.1), "5": graded(20, 10.0, 9.0)},
@@ -175,8 +188,8 @@ def test_alerts_when_predictions_get_worse():
     assert found == {("15", "coverage"), ("15", "mae"), ("all", "bias")}
 
 
-# W&B is optional: a key with a trailing newline (as `echo` saves it) is cleaned before W&B sees it, and W&B failing
-# (a bad key, W&B down) only prints a note, never stops training.
+# What it checks: The W&B key's trailing newline is stripped, and a W&B failure only prints a note instead of raising.
+# Why it matters: A bad key or W&B being down would otherwise stop the monthly training run.
 def test_wandb_problems_never_stop_training(monkeypatch, capsys):
     import sys
     import types
@@ -193,8 +206,8 @@ def test_wandb_problems_never_stop_training(monkeypatch, capsys):
     assert "W&B logging failed" in capsys.readouterr().out
 
 
-# A run on the same data as the live model has a "same data" check without scores: W&B still gets every forest's
-# scores and the summary (it once stopped at that check).
+# What it checks: W&B still gets every forest's scores and the summary when a same-data check (no scores) is present.
+# Why it matters: Same-data runs would be missing from W&B (it once stopped at that check), so they can't be tracked.
 def test_wandb_logs_a_same_data_run(monkeypatch):
     import sys
     import types
