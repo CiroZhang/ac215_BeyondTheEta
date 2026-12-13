@@ -16,6 +16,8 @@ is the data: a year of MBTA scheduled vs. actual bus times and Cambridge constru
 
 **Slides (MS4):** [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf)
 
+**Milestone 5 documents** (CI/CD, tests, ML pipeline, API, design): [`docs/ms5/`](docs/ms5/README.md)
+
 ## Milestone 4 deliverables
 
 Where each item from the [Milestone 4 guidelines](https://harvard-iacs.github.io/2026-AC215/milestone4/) lives.
@@ -243,14 +245,16 @@ uv run pytest            # api, data, model-deploy and rag have test suites
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request, on
 GitHub's servers. A first check, `Changes`, picks the services a change touches; lint then runs with those services'
-tests and builds. Any red check means something to fix. Full details,
-including how to fix common failures: [`.github/ci.md`](.github/ci.md).
+tests and builds. On every pull request (and on `main`), the integration tests start the real containers and call
+them over HTTP. Any red check means something to fix. Full details, including how to fix common failures:
+[`.github/ci.md`](.github/ci.md).
 
 | Job | Checks | What it runs |
 | --- | --- | --- |
-| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint on the page's JavaScript (`src/frontend`), `docker compose config` |
-| Test | up to 5: api, data, model-deploy, model-training, rag | pytest with coverage; fails if a test fails or coverage is under 50% |
+| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint on the page's JavaScript and its 11 unit tests (`npm test` in `src/frontend`), `docker compose config` |
+| Test | up to 5: api, data, model-deploy, model-training, rag | pytest with coverage; fails if a test fails or coverage is under 70% |
 | Build | up to 6: one per service | `docker build` for each image, nothing pushed (rag with `BUILD_INDEX=0`: no report download) |
+| Integration | 1, on pull requests and `main` | the frontend, api, model and rag images started with [`tests/integration/docker-compose.yml`](tests/integration/docker-compose.yml) (Gemini and the MBTA faked), then 14 tests over HTTP: a trip question through nginx and every service, each service's contract and errors ([`tests/integration/README.md`](tests/integration/README.md)) |
 
 **Test suites** (unit, integration and system; all run offline, with outside services replaced by fakes; every test
 is listed in [`docs/testing.md`](docs/testing.md)):
@@ -274,10 +278,28 @@ summary page shows the test count and a coverage table; `junit.xml` and `coverag
 **Run the same checks locally:**
 ```bash
 uvx ruff check .                                   # from the repo root; add --fix for import order
-cd src/frontend && npm ci && npm run lint
-cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=50
+cd src/frontend && npm ci && npm run lint && npm test
+cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=70
 # <package>: beyond_eta_api, beyond_eta_data, beyond_eta_model (model-deploy) or beyond_eta_rag
 ```
+
+**Coverage** (at least 70% per service, enforced in CI): api 99%, data 93%, model-deploy 93%, model-training 78%,
+rag 94%. What isn't unit tested (the Vertex pipeline definition, the page's JavaScript, entry points, live MBTA calls)
+and what checks it instead: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why).
+
+## Continuous deployment and retraining
+
+After a pull request is merged and CI passes on `main` (including the integration tests), two workflows run
+([`.github/cd.md`](.github/cd.md), with the one-time setup):
+
+| Workflow | When | What it does |
+| --- | --- | --- |
+| [Deploy](.github/workflows/deploy.yml) | CI green on `main`; or by hand (Actions → Deploy → Run workflow) | builds the images the merge changed, pushes them to Artifact Registry tagged with the commit, `kubectl set image` on the GKE cluster and waits for the rollout to be healthy; undoes it if not; smoke-tests the public app |
+| [Retrain](.github/workflows/retrain.yml) | CI green on `main` and the merge changed `src/data/`, `src/model-training/` or `src/pipeline/` | builds the data and training images from that commit and submits one Vertex AI pipeline run with them; the new model goes live only if it passes the pipeline's gate ([ML pipeline](#ml-pipeline-vertex-ai)) |
+
+New data is retrained on by the pipeline's monthly schedule. Sign-in to Google Cloud is keyless (Workload Identity
+Federation), as a `github-deploy` service account that may only push images, deploy to the cluster and submit
+pipeline runs.
 
 ## Deploy to Google Cloud (Cloud Run)
 
