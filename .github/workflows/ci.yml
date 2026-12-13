@@ -1,10 +1,13 @@
 # Lint everything, then test (with coverage) and build each service whose files changed, on each push and pull request.
 # Which services: .github/changed_services.py (a change in src/<service>/ tests and builds only that service).
+# On every pull request and on main, also integration tests against the running services (tests/integration/).
+# A green run on main starts the deployment (deploy.yml) and, for training code, retraining (retrain.yml).
 name: CI
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -59,6 +62,9 @@ jobs:
         run: |
           npm ci
           npm run lint
+      - name: Frontend unit tests (node --test)
+        working-directory: src/frontend
+        run: npm test
       - name: docker-compose.yml is valid
         run: docker compose config --quiet
       - name: Which services CI runs (tests for changed_services.py)
@@ -85,11 +91,11 @@ jobs:
           cache-dependency-glob: src/${{ matrix.service }}/uv.lock
       - name: Install
         run: uv sync --locked
-      - name: Unit and integration tests, coverage at least 50%
+      - name: Unit and integration tests, coverage at least 70%
         run: |
           uv run --locked pytest -rf \
             --cov=${{ matrix.package }} --cov-report=term-missing --cov-report=xml \
-            --cov-fail-under=50 --junitxml=junit.xml | tee pytest.log
+            --cov-fail-under=70 --junitxml=junit.xml | tee pytest.log
       - name: Report results
         if: ${{ !cancelled() }}
         run: |
@@ -128,3 +134,46 @@ jobs:
           build-args: BUILD_INDEX=0  # rag only: skip downloading and indexing the reports
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # Integration tests against the running services (tests/integration/README.md): the real frontend, api, model and
+  # rag images started together with Docker Compose, Gemini and the MBTA faked, called over HTTP. Every pull request,
+  # and every push to main (the deployment waits for it).
+  integration:
+    name: Integration (running API)
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose -f tests/integration/docker-compose.yml
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/model-deploy/uv.lock
+      - name: Stand-in model folder
+        working-directory: src/model-deploy
+        run: uv run --locked --no-dev python ../../tests/integration/make_model.py ../../tests/integration/model
+      - name: Build and start frontend, api, model, rag and the fakes
+        run: $COMPOSE up --build --detach --wait --wait-timeout 600
+      - name: Integration tests
+        run: uvx pytest@9.1.1 tests/integration -v -rf --junitxml=integration-junit.xml | tee integration.log
+      - name: Report results
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Integration (running API)"
+            echo
+            echo "**Tests:** $(grep -E '[0-9]+ (passed|failed|error)' integration.log | tail -1 | tr -d '=' | xargs)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Service logs
+        if: failure()
+        run: $COMPOSE logs --no-color --timestamps
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-integration
+          path: integration-junit.xml
+      - name: Stop the stack
+        if: always()
+        run: $COMPOSE down --volumes

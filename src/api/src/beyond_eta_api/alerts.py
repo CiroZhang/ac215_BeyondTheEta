@@ -9,10 +9,10 @@ from time import monotonic
 from pydantic import ValidationError
 
 from .places import BusOption, Transfer
-from .reliability import BOSTON, FAILED, log_event, mbta_request
+from .reliability import BOSTON, FAILED, MBTA_URL, log_event, mbta_request
 from .schemas import ROUTES, Alert
 
-ALERTS_URL = "https://api-v3.mbta.com/alerts"
+ALERTS_URL = f"{MBTA_URL}/alerts"
 DIRECTIONS = {0: "Outbound", 1: "Inbound"}  # the MBTA's direction_id for buses, as RIDES names the directions
 TIMEOUT_S = 4  # the alerts are extra: a slow MBTA shouldn't hold up the reply
 CACHE_S = 120  # one MBTA call every 2 minutes at most, for all our routes, whatever the number of chats

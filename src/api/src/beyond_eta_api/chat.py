@@ -77,6 +77,25 @@ def fallback_reply(legs: list["PlannedLeg"], plans: list[TripPlan]) -> str:
             f"left out. {ROUTES_ONLY}")
 
 
+# Where Gemini is asked: Vertex AI in our Google Cloud project, unless GEMINI_BASE_URL names a stand-in. Only the
+# integration tests (tests/integration/) set it: CI has no Google Cloud credentials, so they run a fake Gemini.
+GEMINI_BASE_URL = os.environ.get("GEMINI_BASE_URL", "")
+
+
+# What it does: Gives the Gemini client: Vertex AI in our project, or the stand-in at GEMINI_BASE_URL when it is set.
+# In the project: ask_gemini() makes one for each request; 15-second timeout either way.
+def gemini_client() -> genai.Client:
+    if GEMINI_BASE_URL:
+        return genai.Client(api_key="integration-test",
+                            http_options=types.HttpOptions(base_url=GEMINI_BASE_URL, timeout=15000))
+    return genai.Client(
+        vertexai=True,
+        project=os.environ["GOOGLE_CLOUD_PROJECT"],
+        location="global",
+        http_options=types.HttpOptions(timeout=15000),
+    )
+
+
 # Sends one request to Gemini through Vertex AI in our Google Cloud project and gives back its answer.
 # chat_reply() calls it twice, to read the message and to write the reply; it gives back None if Gemini can't be reached.
 def ask_gemini(instructions: str, contents: str, schema: type | None = None):
@@ -87,12 +106,7 @@ def ask_gemini(instructions: str, contents: str, schema: type | None = None):
         response_schema=schema,
     )
     try:
-        client = genai.Client(
-            vertexai=True,
-            project=os.environ["GOOGLE_CLOUD_PROJECT"],
-            location="global",
-            http_options=types.HttpOptions(timeout=15000),
-        )
+        client = gemini_client()
         return client.models.generate_content(model=MODEL, contents=contents, config=config)
     except Exception as err:  # noqa: BLE001
         log_event("ERROR", "gemini_failed", error=err)

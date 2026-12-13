@@ -1,4 +1,4 @@
-// Lints the JavaScript inside index.html (CI: npm ci && npm run lint).
+// Lints the JavaScript inside index.html and the unit tests in tests/ (CI: npm ci && npm run lint).
 import js from "@eslint/js";
 import html from "eslint-plugin-html";
 import globals from "globals";
@@ -13,5 +13,9 @@ export default [
       sourceType: "script",
       globals: { ...globals.browser, L: "readonly" }, // L: Leaflet, loaded from unpkg
     },
+  },
+  {
+    files: ["tests/**/*.mjs"],
+    languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: globals.node },
   },
 ];

@@ -142,3 +142,19 @@ def test_ask_gemini_returns_none_when_vertex_fails(monkeypatch):
 
     monkeypatch.setattr(chat.genai, "Client", broken)
     assert ask_gemini("instructions", "message") is None
+
+
+# The integration tests (tests/integration/) set GEMINI_BASE_URL so the api asks a fake Gemini instead of Vertex AI.
+def test_ask_gemini_uses_the_stand_in_when_gemini_base_url_is_set(monkeypatch):
+    client_settings = {}
+
+    def client(**kwargs):
+        client_settings.update(kwargs)
+        return SimpleNamespace(models=SimpleNamespace(generate_content=lambda model, contents, config: "answer"))
+
+    monkeypatch.setattr(chat, "GEMINI_BASE_URL", "http://fakes:9000/gemini")
+    monkeypatch.setattr(chat.genai, "Client", client)
+    assert ask_gemini("instructions", "message") == "answer"
+    assert "vertexai" not in client_settings
+    assert client_settings["http_options"].base_url == "http://fakes:9000/gemini"
+    assert client_settings["http_options"].timeout == 15000

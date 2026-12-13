@@ -39,6 +39,8 @@ secrets/
 # a model folder (forests ~90 MB each + lookups) downloaded to run locally; the real ones are in
 # gs://beyond-the-eta-ml/models/, not in git (src/model-deploy/README.md)
 /src/model-deploy/weights/
+# the stand-in model folder the integration tests build (tests/integration/make_model.py)
+/tests/integration/model/
 
 # frontend lint tools
 node_modules/

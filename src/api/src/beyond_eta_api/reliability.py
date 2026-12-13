@@ -40,6 +40,9 @@ MODEL_TIMEOUT_S = 30
 # requests a minute; with one, 1,000.
 MBTA_KEY = os.environ.get("MBTA_API_KEY", "")
 
+# The MBTA V3 API's address. Only the integration tests (tests/integration/) set MBTA_URL, to a stand-in MBTA.
+MBTA_URL = os.environ.get("MBTA_URL", "https://api-v3.mbta.com")
+
 
 # What it does: Gives an MBTA request with our key attached when one is set, else the plain URL.
 # In the project: departures() and timetable_arrival() send their MBTA schedule lookups through it.
@@ -134,7 +137,7 @@ def departures(stop_id: str, route: str, after: int, service_day: date) -> list[
         "sort": "departure_time",
         "page[limit]": 3,
     })
-    schedule = fetch_json(mbta_request(f"https://api-v3.mbta.com/schedules?{query}"), timeout=5)["data"]
+    schedule = fetch_json(mbta_request(f"{MBTA_URL}/schedules?{query}"), timeout=5)["data"]
 
     buses = []
     for bus in schedule:
@@ -161,7 +164,7 @@ def bus_arrival(route: str, start_id: str, stop_id: str, scheduled: int, service
 # trip_routes() uses it only when Ciro's model can't be reached, so that bus still shows, without a prediction.
 def timetable_arrival(trip_id: str, stop_id: str, service_day: date) -> int:
     query = urllib.parse.urlencode({"filter[trip]": trip_id, "filter[stop]": stop_id, "filter[date]": str(service_day)})
-    stop_times = fetch_json(mbta_request(f"https://api-v3.mbta.com/schedules?{query}"), timeout=5)["data"]
+    stop_times = fetch_json(mbta_request(f"{MBTA_URL}/schedules?{query}"), timeout=5)["data"]
     return service_minutes(stop_times[0]["attributes"]["arrival_time"], service_day)
 
 
