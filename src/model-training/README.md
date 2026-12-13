@@ -4,6 +4,7 @@ The training code the [pipeline](../pipeline/README.md) runs every month: it tra
 decides whether it may replace the one being served, and grades the served model's logged predictions on real buses.
 The model it trains is served by [`../model-deploy`](../model-deploy/README.md). The notebooks and experiments behind its
 design are in [`../../research`](../../research/README.md).
+The model itself (features, forests, calibration, gate, scores) is summarized in [`MODEL.md`](MODEL.md).
 
 ## Where everything is
 | File | What it is |

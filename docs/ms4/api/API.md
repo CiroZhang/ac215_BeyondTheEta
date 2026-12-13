@@ -1,4 +1,4 @@
-# Beyond the ETA: API reference
+# Beyond the ETA: API reference 
 
 How the frontend, the api and the internal model and rag services talk to each other. If this file and the code
 disagree, the code is right.
