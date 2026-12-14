@@ -4,6 +4,8 @@ The app runs on a GKE Autopilot cluster, `beyond-eta` in `us-east4`, namespace `
 containers as on Cloud Run. Every merge into `main` deploys automatically once CI passes, and each service scales with
 its load.
 
+**Live on GKE:** http://136.90.109.82/app (first deployed Dec 14, 2026)
+
 | Service | Reached at | Copies (autoscaled on CPU) | Google account (Workload Identity) |
 |---|---|---|---|
 | `frontend` | public IP (LoadBalancer), `/app` | 1–3 | none |
@@ -43,6 +45,7 @@ and read the Cloud Run `model` service.
 ## Scaling demo
 
 ```bash
+gcloud components install gke-gcloud-auth-plugin   # once; kubectl needs it to log in to GKE
 gcloud container clusters get-credentials beyond-eta --region us-east4
 k8s/load_test.sh            # 4 minutes of requests to the api's /health from inside the cluster
 kubectl -n beyond-eta get hpa,pods   # in another terminal, or watch with -w
@@ -51,6 +54,16 @@ kubectl -n beyond-eta get hpa,pods   # in another terminal, or watch with -w
 The api starts with 2 copies. Under load its CPU passes 50% and the autoscaler adds copies, up to 6. About 5 minutes
 after the load stops it goes back to 2. The test calls `/health`, so it never calls Gemini and writes no prediction
 logs.
+
+First run (Dec 14, 2026, 40 loops for 240 s):
+
+| Time into the test | api CPU (of requested) | api copies |
+|---|---|---|
+| 0–15 s | 1% | 2 |
+| 30 s | 108% | 2 → 4 |
+| 45 s | 181% | 6 |
+| 1–4 min | 55–66% | 6 (the maximum) |
+| after | 5% | 6, back to 2 about 5 min later |
 
 ## Notes
 

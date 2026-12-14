@@ -289,12 +289,13 @@ cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=50
 ## Deploy to Kubernetes (GKE)
 
 The four app containers also run on a GKE Autopilot cluster (`beyond-eta`, `us-east4`), defined in [`k8s/`](k8s/).
+**Live on GKE:** http://136.90.109.82/app.
 Each service is a Deployment with a HorizontalPodAutoscaler that scales it on CPU (the api from 2 to 6 copies), and
 only the frontend has a public address. **Every merge into `main` deploys automatically**: once CI passes,
 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) builds and pushes only the services whose code changed,
 applies `k8s/` with `kubectl apply -k`, waits for every service to be healthy, and rolls a service back if it isn't.
 GitHub logs in to Google with Workload Identity Federation, so no key is stored. Setup, the scaling demo
-(`k8s/load_test.sh`) and notes: [`k8s/README.md`](k8s/README.md).
+(`k8s/load_test.sh`; in our run the api went from 2 to 6 copies within 45 s) and notes: [`k8s/README.md`](k8s/README.md).
 
 ## Deploy to Google Cloud (Cloud Run)
 
