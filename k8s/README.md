@@ -71,7 +71,7 @@ First run (Dec 14, 2026, 40 loops for 240 s):
   to 6 times higher. A shared counter, for example in Redis, would fix that.
 - **Model changes:** the monthly pipeline switches the model on Cloud Run. Kubernetes picks up the same model folder at
   its next deploy, or when you start Deploy by hand.
-- **MBTA key:** the api reads `MBTA_API_KEY` from the Kubernetes secret `mbta-api-key` if it exists. Without the
+- **MBTA key:** the api and the model read `MBTA_API_KEY` from the Kubernetes secret `mbta-api-key` (created Dec 14, 2026). It isn't in git; deploys leave it alone. Without the
   secret it works with the MBTA's free limit. Someone with access to the key creates the secret:
   `kubectl -n beyond-eta create secret generic mbta-api-key --from-literal=key=<key>`.
 - **Cost:** Autopilot bills for what pods request. With the minimum copies that's about 2 vCPU and 6 GiB, plus the

@@ -25,6 +25,9 @@ spec:
               valueFrom: {configMapKeyRef: {name: live-model, key: LIVE_MODEL_DIR}}
             - name: PREDICTION_LOG_DIR
               value: /prediction-logs
+            # optional: the MBTA key for live bus readings, from the same secret as the api (k8s/README.md)
+            - name: MBTA_API_KEY
+              valueFrom: {secretKeyRef: {name: mbta-api-key, key: key, optional: true}}
           volumeMounts:
             - {name: models, mountPath: /models, readOnly: true}
             - {name: prediction-logs, mountPath: /prediction-logs}
