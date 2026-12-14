@@ -31,6 +31,8 @@ def read_manifest(data_dir: Path) -> dict:
     return json.loads((data_dir / "processed" / snapshot_id / "manifest.json").read_text())
 
 
+# What it checks: main() on the real October 2025 sample writes a manifest with the expected row counts and date range.
+# Why it matters: this is the end-to-end check that cleaning still gives the model the right rows.
 def test_pipeline_on_sample(data_dir):
     main()
     manifest = read_manifest(data_dir)
@@ -50,6 +52,8 @@ def test_pipeline_on_sample(data_dir):
                                       "last_service_date": "2025-10-15"}
 
 
+# What it checks: running main() twice on the same data keeps the first snapshot (created_at unchanged).
+# Why it matters: otherwise every run would rewrite the same snapshot and downstream steps would retrain for nothing.
 def test_rerun_with_same_data_skips(data_dir):
     main()
     first = read_manifest(data_dir)
@@ -57,6 +61,8 @@ def test_rerun_with_same_data_skips(data_dir):
     assert read_manifest(data_dir)["created_at"] == first["created_at"]  # not rewritten
 
 
+# What it checks: with no CSVs and no known download (year 1999), main() exits with code 1.
+# Why it matters: a non-zero exit stops docker compose before the model trains on nothing.
 def test_no_data_and_no_download_source_exits_with_error(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("YEAR", "1999")  # no CSVs and no known download, so nothing to clean
@@ -65,6 +71,8 @@ def test_no_data_and_no_download_source_exits_with_error(tmp_path, monkeypatch):
     assert exit_info.value.code == 1  # non-zero, so docker compose stops before the model
 
 
+# What it checks: window_years lists the years covering the latest 12 complete months: Dec 2026 gives 2025 and 2026.
+# Why it matters: a wrong year list would download the wrong data or miss the newest months.
 def test_window_years_cover_the_latest_complete_months():
     from datetime import date
 
@@ -74,6 +82,8 @@ def test_window_years_cover_the_latest_complete_months():
     assert window_years(date(2027, 2, 8), 12) == ["2026", "2027"]  # Feb 2026 - Jan 2027
 
 
+# What it checks: pick_window keeps the latest 12 monthly files across years (Nov 2025 to Oct 2026).
+# Why it matters: the model would train on older months or on more or fewer than 12 months.
 def test_window_keeps_the_latest_months_across_years(tmp_path):
     from beyond_eta_data import pick_window
     files = [tmp_path / "2025" / f"MBTA-Bus-Arrival-Departure-Times_2025-{m:02d}.csv" for m in range(1, 13)]
@@ -82,6 +92,8 @@ def test_window_keeps_the_latest_months_across_years(tmp_path):
     assert [p.name[-11:-4] for p in picked] == ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]
 
 
+# What it checks: in window mode, main() finds the 2025-10 sample by its name and cleans it to the same 46 rows.
+# Why it matters: the monthly scheduled run uses window mode, so it must clean the same as a single-year run.
 def test_window_mode_on_sample(data_dir, monkeypatch):
     # the sample is one month (2025-10); in window mode it is picked up from raw/2025 by its name
     monkeypatch.delenv("YEAR")
@@ -93,9 +105,8 @@ def test_window_mode_on_sample(data_dir, monkeypatch):
     assert manifest["row_counts"]["rows_out"] == 46
 
 
-# The newest year of the window, three ways (Dec 2026: the window is 2025 and 2026). Not published yet: skipped, the
-# window ends in 2025. Its download fails but last month's files are on disk: those are used (dropping 2026 would train
-# on older data than the live model). It fails and nothing is on disk: the step fails.
+# What it checks: newest year not published: skipped; download fails with files on disk: used; with none: exit 1.
+# Why it matters: dropping on-disk data would train on older data than the live model; with nothing, it must fail.
 @pytest.mark.parametrize("problem, on_disk, expected", [
     ("not published", False, "2025 only"),
     ("download failed", True, "2026 from disk"),

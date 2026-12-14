@@ -1,7 +1,12 @@
-# Runs the pipeline in order: data -> model and rag -> api, plus the frontend
+# The app: model and rag -> api -> frontend. `docker compose up --build` works on a fresh clone with no Google Cloud
+# login: the model runs the small sample model in src/model-deploy/sample_model/ and the api uses fake Gemini.
+# For the real model:  MODEL_DIR=./src/model-deploy/weights docker compose up --build   (download it first, README)
+# For real Gemini:     docker compose -f docker-compose.yml -f docker-compose.vertex.yml up --build   (needs ADC login)
+# The data step (and retraining) runs only when asked: docker compose --profile pipeline up --build
 services:
   data:
     build: ./src/data
+    profiles: ["pipeline"]
     # repo's data/ folder: raw CSVs in data/raw/2025, snapshots out to data/processed
     volumes:
       - ./data:/data
@@ -10,7 +15,7 @@ services:
   # docker compose run --build --rm --no-deps model-training
   model-training:
     build: ./src/model-training
-    profiles: ["training"]
+    profiles: ["pipeline"]
     environment:
       - WANDB_API_KEY  # from your shell; logs the run to W&B
     volumes:
@@ -24,10 +29,11 @@ services:
     # model API: POST localhost:8001/predict
     ports:
       - "8001:8001"
-    # the live model is not in the image (as on Cloud Run): the folder you downloaded into weights/ is mounted, and
-    # every prediction is logged to data/prediction-logs/
+    # the model is not in the image (as on Cloud Run): a model folder is mounted, by default the small sample model
+    # (in git); MODEL_DIR=./src/model-deploy/weights uses a real one you downloaded. Every prediction is logged to
+    # data/prediction-logs/
     volumes:
-      - ./src/model-deploy/weights:/live-model:ro
+      - ${MODEL_DIR:-./src/model-deploy/sample_model}:/live-model:ro
       - ./data/prediction-logs:/prediction-logs
     environment:
       - LIVE_MODEL_DIR=/live-model
@@ -36,9 +42,6 @@ services:
       test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 5s
       retries: 12
-    depends_on:
-      data:
-        condition: service_completed_successfully
 
   rag:
     build: ./src/rag
@@ -53,28 +56,23 @@ services:
     volumes:
       - ./src/rag/data:/app/data
       - rag-model-cache:/root/.cache/chroma
-    depends_on:
-      data:
-        condition: service_completed_successfully
 
   api:
     build: ./src/api
     ports:
       - "8000:8000"   # HOST:CONTAINER
-    
-    # Gemini through Vertex AI
+    # fake Gemini by default (no login needed); docker-compose.vertex.yml switches to Gemini on Vertex AI
     environment:
-      - GOOGLE_CLOUD_PROJECT=beyond-the-eta
-      - GOOGLE_APPLICATION_CREDENTIALS=/app/adc.json
-    volumes:
-      - ~/.config/gcloud/application_default_credentials.json:/app/adc.json:ro
+      - GEMINI_MODE=fake
+      - MBTA_API_KEY  # optional, from your shell; without it MBTA allows 20 requests a minute
 
     depends_on:
       model:
         condition: service_healthy
+      # not waiting for rag: its first start downloads and indexes the reports (~10 min). Until it is ready, replies
+      # just have no construction notices.
       rag:
-        condition: service_healthy
-        required: false  # if rag fails, start the api anyway
+        condition: service_started
 
   frontend:
     build: ./src/frontend

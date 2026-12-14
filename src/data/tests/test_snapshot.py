@@ -10,17 +10,23 @@ SOURCES = [{"file": "a.csv", "sha256": "aaa"}, {"file": "b.csv", "sha256": "bbb"
 SETTINGS = {"routes": ["1", "66"], "year": "2025"}
 
 
+# What it checks: file_sha256 gives the same hash as hashlib's sha256 for the file's bytes.
+# Why it matters: a wrong hash would break snapshot ids, so changed raw data might not make a new snapshot.
 def test_file_sha256_matches_hashlib(tmp_path):
     p = tmp_path / "f.csv"
     p.write_bytes(b"hello")
     assert file_sha256(p) == hashlib.sha256(b"hello").hexdigest()
 
 
+# What it checks: the same sources, settings and code give the same snapshot id, in any file order.
+# Why it matters: otherwise identical data would get a new id and the pipeline would redo work and retrain for nothing.
 def test_same_inputs_give_same_id_in_any_file_order():
     assert (make_snapshot_id(SOURCES, SETTINGS, 1, "code")
             == make_snapshot_id(SOURCES[::-1], SETTINGS, 1, "code"))
 
 
+# What it checks: changing a file hash, the settings, the cleaning version or clean.py itself gives a new snapshot id.
+# Why it matters: otherwise changed data or rules would reuse an old snapshot and the model would train on stale data.
 def test_any_changed_input_gives_a_new_id():
     base = make_snapshot_id(SOURCES, SETTINGS, 1, "code")
     changed_file = [{"file": "a.csv", "sha256": "zzz"}, SOURCES[1]]
@@ -30,17 +36,23 @@ def test_any_changed_input_gives_a_new_id():
     assert make_snapshot_id(SOURCES, SETTINGS, 1, "edited") != base  # clean.py edited, same version
 
 
+# What it checks: a snapshot folder with no manifest (e.g. a crashed run) doesn't count as existing.
+# Why it matters: a half-written snapshot would be skipped as done and the model would read incomplete data.
 def test_snapshot_without_manifest_counts_as_missing(tmp_path):
     (tmp_path / "abc123").mkdir()  # e.g. a run that crashed before writing the manifest
     assert not snapshot_exists(tmp_path, "abc123")
 
 
+# What it checks: a snapshot whose stop_events.parquet was deleted doesn't count as existing.
+# Why it matters: the pipeline would skip rebuilding it and training would fail on a missing file.
 def test_snapshot_without_data_file_counts_as_missing(tmp_path):
     out = write_snapshot(pd.DataFrame({"route": ["66"]}), tmp_path, {"snapshot_id": "abc123"})
     (out / "stop_events.parquet").unlink()  # e.g. deleted by hand
     assert not snapshot_exists(tmp_path, "abc123")
 
 
+# What it checks: write_snapshot saves the data and a manifest, and mark_latest points LATEST at it.
+# Why it matters: the model step reads LATEST to find its data; a bad pointer would train on the wrong snapshot.
 def test_write_snapshot_then_exists_and_latest(tmp_path):
     df = pd.DataFrame({"route": ["66"], "delay_min": [2.5]})
     out = write_snapshot(df, tmp_path, {"snapshot_id": "abc123"})

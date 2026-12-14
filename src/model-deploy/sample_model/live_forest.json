@@ -1,0 +1,49 @@
+{
+  "snapshot_id": "42bf66d69fab",
+  "run_id": "sample-42bf66d69fab",
+  "features_version": 2,
+  "trained_through": "2026-10-31",
+  "level": 0.8,
+  "quantiles": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "params": {
+    "n_estimators": 10,
+    "min_samples_leaf": 50,
+    "fit_rows": 40000
+  },
+  "missing": -999.0,
+  "categorical": [
+    "route",
+    "direction_id",
+    "stop_id",
+    "standard_type",
+    "point_type",
+    "day_of_week"
+  ],
+  "numeric": [
+    "time_point_order",
+    "hour_sin",
+    "hour_cos",
+    "sched_min"
+  ],
+  "live": [
+    "live_trip_delay",
+    "live_trip_age_min",
+    "live_trip_stops_ago"
+  ],
+  "horizons": [
+    5,
+    15,
+    30
+  ],
+  "no_live_after_min": 30,
+  "shift": {
+    "5": 0.17499999999999982,
+    "15": 0.3500000000000007,
+    "30": 0.3916666666666666,
+    "none": 0.39166666666666666
+  }
+}

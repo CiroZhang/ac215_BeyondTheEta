@@ -84,8 +84,11 @@ same data). Nothing model-related is in the image. The service loads the folder 
   `/models/ff5237b7d195/live_model` (trained in `live_model.ipynb`) or `/models/<snapshot>/live_model/<pipeline run>/`
   (trained by the pipeline). The monthly pipeline switches models by changing this one setting: Cloud Run makes a new
   revision, no rebuild. Deploy commands: [`../pipeline/README.md`](../pipeline/README.md#the-model-service-reads-the-model-from-the-bucket).
-- **Locally** it defaults to `weights/`. Download a model folder there (all of it, JSON included):
+- **Locally** Docker Compose mounts the small sample model in `sample_model/` (in git, a few MB; built by
+  `../model-training/src/sample_model.py`), so it runs with no download. For the real model, download a folder into
+  `weights/` (all of it, JSON included) and run with `MODEL_DIR=./src/model-deploy/weights docker compose up --build`:
   ```bash
+  mkdir -p src/model-deploy/weights
   gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
   ```
   or train one with `../model-training/src/train_live.py` (writes a complete folder) and copy it. A folder from

@@ -11,6 +11,7 @@ from typing import NamedTuple
 from google import genai
 from google.genai import types
 
+from . import fake_gemini
 from .alerts import trip_alerts
 from .places import BusOption, Transfer, bus_options, find_place, search_place, transfer_options
 from .rag import construction_notices
@@ -77,28 +78,12 @@ def fallback_reply(legs: list["PlannedLeg"], plans: list[TripPlan]) -> str:
             f"left out. {ROUTES_ONLY}")
 
 
-# Where Gemini is asked: Vertex AI in our Google Cloud project, unless GEMINI_BASE_URL names a stand-in. Only the
-# integration tests (tests/integration/) set it: CI has no Google Cloud credentials, so they run a fake Gemini.
-GEMINI_BASE_URL = os.environ.get("GEMINI_BASE_URL", "")
-
-
-# What it does: Gives the Gemini client: Vertex AI in our project, or the stand-in at GEMINI_BASE_URL when it is set.
-# In the project: ask_gemini() makes one for each request; 15-second timeout either way.
-def gemini_client() -> genai.Client:
-    if GEMINI_BASE_URL:
-        return genai.Client(api_key="integration-test",
-                            http_options=types.HttpOptions(base_url=GEMINI_BASE_URL, timeout=15000))
-    return genai.Client(
-        vertexai=True,
-        project=os.environ["GOOGLE_CLOUD_PROJECT"],
-        location="global",
-        http_options=types.HttpOptions(timeout=15000),
-    )
-
-
 # Sends one request to Gemini through Vertex AI in our Google Cloud project and gives back its answer.
 # chat_reply() calls it twice, to read the message and to write the reply; it gives back None if Gemini can't be reached.
 def ask_gemini(instructions: str, contents: str, schema: type | None = None):
+    # GEMINI_MODE=fake (local demos): simple rules instead of Gemini, so no Google Cloud login is needed (fake_gemini.py).
+    if os.environ.get("GEMINI_MODE", "vertex") == "fake":
+        return fake_gemini.answer(contents, schema)
     config = types.GenerateContentConfig(
         system_instruction=instructions,
         temperature=0,
@@ -106,7 +91,12 @@ def ask_gemini(instructions: str, contents: str, schema: type | None = None):
         response_schema=schema,
     )
     try:
-        client = gemini_client()
+        client = genai.Client(
+            vertexai=True,
+            project=os.environ["GOOGLE_CLOUD_PROJECT"],
+            location="global",
+            http_options=types.HttpOptions(timeout=15000),
+        )
         return client.models.generate_content(model=MODEL, contents=contents, config=config)
     except Exception as err:  # noqa: BLE001
         log_event("ERROR", "gemini_failed", error=err)

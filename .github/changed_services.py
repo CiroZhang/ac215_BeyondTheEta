@@ -14,7 +14,10 @@ import sys
 # Services with Python tests, and the package pytest measures coverage for.
 TESTED = {"api": "beyond_eta_api", "data": "beyond_eta_data", "model-deploy": "beyond_eta_model",
           "model-training": "src", "rag": "beyond_eta_rag"}
+
+# Services with a Docker image to build.
 BUILT = ["data", "model-training", "model-deploy", "rag", "api", "frontend"]
+
 # Files that change how CI itself works: any of them runs everything.
 SHARED = (".github/workflows/", ".github/changed_services.py", "ruff.toml")
 

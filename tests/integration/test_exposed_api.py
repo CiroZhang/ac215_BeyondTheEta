@@ -2,7 +2,7 @@
 
 They need the stack in tests/integration/docker-compose.yml up (README.md here); CI starts it on every pull request
 (the `integration` job in .github/workflows/ci.yml). The frontend, api, model and rag are the real images; Gemini, the MBTA, the
-walking router and the address search are stand-ins (fakes.py), so the answers are the same every run.
+walking router and the address search are stand-ins (fakes.py), and Gemini is the api's fake (GEMINI_MODE=fake), so the answers are the same every run.
 Only the Python standard library, so: uvx pytest tests/integration
 """
 import json
@@ -18,7 +18,7 @@ API = os.environ.get("API_URL", "http://localhost:8000")
 MODEL = os.environ.get("MODEL_URL", "http://localhost:8001")
 RAG = os.environ.get("RAG_URL", "http://localhost:8002")
 FAKES = os.environ.get("FAKES_URL", "http://localhost:9000")
-REPLY = "Take Bus 66 from the SEC; it is the surest way to Widener. (integration test reply)"  # fakes.py's reply
+DEMO = "(Demo mode: this reply was written without Gemini.)"  # how the api's fake Gemini ends every reply
 SEC, WIDENER = "Harvard Science and Engineering Complex", "Widener Library"
 
 
@@ -68,12 +68,12 @@ def test_api_publishes_its_contract():
     assert {"/chat", "/health", "/warm"} <= set(spec["paths"])
 
 
-# A trip question sent to nginx goes through every service: Gemini reads it, the MBTA timetable, the model's
+# A trip question sent to nginx goes through every service: (fake) Gemini reads it, the MBTA timetable, the model's
 # predicted range and rating, rag's construction notice, the MBTA alerts, and Gemini writes the reply.
 def test_chat_plans_a_trip_through_every_service():
-    body = chat("I am leaving the SEC for Widener at 8am")
+    body = chat("from SEC to Widener Library at 8am")
 
-    assert body["reply"] == REPLY  # Gemini wrote the reply
+    assert body["reply"].endswith(DEMO) and "Bus" in body["reply"]  # (fake) Gemini wrote the reply
     plan = body["trips"][0]
     assert (plan["trip"]["origin"], plan["trip"]["destination"]) == (SEC, WIDENER)  # Gemini read the message
     names = [route["name"] for route in plan["routes"]]
@@ -81,7 +81,7 @@ def test_chat_plans_a_trip_through_every_service():
     buses = [route for route in plan["routes"] if route["bus"]]
     assert buses, names
     assert all(route["departures"] for route in buses)  # the MBTA's timetable was read
-    # the model service answered: a bus it knows (66 or 86 are in the stand-in model) has a predicted range and rating
+    # the model service answered: Bus 66 or 86 (in the sample model) has a predicted range and rating
     predicted = [r for r in buses if r["level"] is not None and r["name"] in ("Bus 66", "Bus 86")]
     assert predicted, [(r["name"], r["level"]) for r in buses]
     assert all(r["p90"] >= r["med"] > 0 for r in predicted)
@@ -92,15 +92,14 @@ def test_chat_plans_a_trip_through_every_service():
 
     _, requests = call("GET", f"{FAKES}/requests")
     paths = [r["path"] for r in requests]
-    assert sum(p.endswith(":generateContent") for p in paths) >= 2  # read the message, then wrote the reply
     assert "/mbta/schedules" in paths and "/mbta/alerts" in paths
     assert any(p.startswith("/walk/") for p in paths)
 
 
-# A message naming no places gets Gemini's reply and no trip.
+# A message naming no places gets a reply asking where to go, and no trip.
 def test_small_talk_gets_a_reply_and_no_trip():
     body = chat("hello, what can you do?")
-    assert body["reply"] == REPLY
+    assert body["reply"].startswith("Tell me where you're going")
     assert body["trips"] == []
 
 

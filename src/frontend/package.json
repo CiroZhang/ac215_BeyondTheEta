@@ -1,10 +1,10 @@
 {
   "name": "beyond-eta-frontend",
   "private": true,
-  "description": "Lint and unit-test tools for the page; nginx serves index.html as is, with no build step",
+  "description": "Lint and test tools for the page; nginx serves index.html and helpers.js as is, with no build step",
   "scripts": {
-    "lint": "eslint index.html tests/",
-    "test": "node --test tests/*.test.mjs"
+    "lint": "eslint index.html helpers.js tests",
+    "test": "node --test"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

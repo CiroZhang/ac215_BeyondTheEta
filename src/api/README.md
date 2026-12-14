@@ -49,12 +49,15 @@ On your laptop, the api uses your own Google login. Once:
 1. Ask Yanyu to add your Google account to the project with the **Vertex AI User** role.
 2. Install the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and run `gcloud auth application-default login`.
 
-That saves a login file at `~/.config/gcloud/application_default_credentials.json` (macOS/Linux). `docker-compose.yml` shares it with the api container, read-only, at `/app/adc.json` and sets `GOOGLE_CLOUD_PROJECT` and `GOOGLE_APPLICATION_CREDENTIALS`. The file is never copied into the image or committed. On Cloud Run the api uses its service account instead, so no file is needed.
+That saves a login file at `~/.config/gcloud/application_default_credentials.json` (macOS/Linux). `docker-compose.vertex.yml` shares it with the api container, read-only, at `/app/adc.json` and sets `GEMINI_MODE=vertex`, `GOOGLE_CLOUD_PROJECT` and `GOOGLE_APPLICATION_CREDENTIALS`: `docker compose -f docker-compose.yml -f docker-compose.vertex.yml up --build`. The file is never copied into the image or committed. On Cloud Run and Kubernetes the api uses its service account instead, so no file is needed.
+
+**Without a login** (plain `docker compose up`, the default), `GEMINI_MODE=fake` replaces Gemini with `fake_gemini.py`: simple rules read the places, time and bus from the message, and a template writes the reply from the same facts Gemini would get. Routes and times are unchanged; replies end with "(Demo mode: ...)". It is for local demos only.
 
 ## Settings
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `GOOGLE_CLOUD_PROJECT` | (set in `docker-compose.yml`) | Google Cloud project Gemini runs in and bills to |
+| `GEMINI_MODE` | `vertex` | `vertex`: Gemini on Vertex AI; `fake`: the rule-based stand-in for local demos (`fake_gemini.py`; the Compose default) |
+| `GOOGLE_CLOUD_PROJECT` | (set in `docker-compose.vertex.yml`) | Google Cloud project Gemini runs in and bills to |
 | `MODEL_URL` | `http://model:8001/predict` | Ciro's model; set to its Cloud Run address there |
 | `RAG_URL` | `http://rag:8001` | Leo's rag; set to its Cloud Run address there |
 | `WALK_ROUTER_URL` | `https://routing.openstreetmap.de/routed-foot/route/v1/foot` | OpenStreetMap walking router for walking the whole way |

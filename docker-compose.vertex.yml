@@ -1,0 +1,12 @@
+# Real Gemini on Vertex AI for the local app, on top of docker-compose.yml:
+#   gcloud auth application-default login     (once; saves the login file mounted below)
+#   docker compose -f docker-compose.yml -f docker-compose.vertex.yml up --build
+services:
+  api:
+    environment:
+      - GEMINI_MODE=vertex
+      - GOOGLE_CLOUD_PROJECT=beyond-the-eta
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/adc.json
+    # the login file is shared read-only, never copied into the image or committed
+    volumes:
+      - ~/.config/gcloud/application_default_credentials.json:/app/adc.json:ro

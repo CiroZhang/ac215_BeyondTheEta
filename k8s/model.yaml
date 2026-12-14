@@ -1,0 +1,74 @@
+# The model service: loads the live model folder from the bucket at startup and answers POST /predict inside the
+# cluster (http://model:8001). Scales from 1 to 3 copies on CPU; each copy holds the 4 forests in memory (~2.3 GB).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model
+spec:
+  selector:
+    matchLabels: {app: model}
+  template:
+    metadata:
+      labels: {app: model}
+      annotations:
+        gke-gcsfuse/volumes: "true"  # mounts the bucket like Cloud Run does (Cloud Storage FUSE)
+    spec:
+      serviceAccountName: model
+      containers:
+        - name: model
+          image: model
+          ports: [{containerPort: 8001}]
+          env:
+            # which model folder in the bucket to serve; deploy.yml copies the one live on Cloud Run (the pipeline's
+            # latest promotion) into live-model.env
+            - name: LIVE_MODEL_DIR
+              valueFrom: {configMapKeyRef: {name: live-model, key: LIVE_MODEL_DIR}}
+            - name: PREDICTION_LOG_DIR
+              value: /prediction-logs
+            # optional: the MBTA key for live bus readings, from the same secret as the api (k8s/README.md)
+            - name: MBTA_API_KEY
+              valueFrom: {secretKeyRef: {name: mbta-api-key, key: key, optional: true}}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: prediction-logs, mountPath: /prediction-logs}
+          resources:
+            requests: {cpu: "1", memory: 3Gi}
+            limits: {memory: 4Gi}
+          # loading ~560 MB of forests takes up to a few minutes; only then does /health answer
+          startupProbe:
+            httpGet: {path: /health, port: 8001}
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /health, port: 8001}
+            periodSeconds: 10
+      volumes:
+        - name: models
+          csi:
+            driver: gcsfuse.csi.storage.gke.io
+            readOnly: true
+            volumeAttributes: {bucketName: beyond-the-eta-ml, mountOptions: "implicit-dirs,only-dir=models"}
+        - name: prediction-logs
+          csi:
+            driver: gcsfuse.csi.storage.gke.io
+            volumeAttributes: {bucketName: beyond-the-eta-ml, mountOptions: "implicit-dirs,only-dir=prediction-logs"}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model
+spec:
+  selector: {app: model}
+  ports: [{port: 8001, targetPort: 8001}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: model
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: model}
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 60}}

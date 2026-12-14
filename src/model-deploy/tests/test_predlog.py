@@ -10,6 +10,8 @@ TRIP = {"route": "1", "start_id": "110", "stop_id": "187", "scheduled": "2026-10
 NOW = pd.Timestamp("2026-10-19T12:00", tz="America/New_York")  # a day ahead: no MBTA call, no-live forest
 
 
+# What it checks: A prediction writes one .jsonl file with departure and arrival records matching the rider's answer.
+# Why it matters: The monthly pipeline grades the model from these records; without them we can't measure it.
 def test_each_prediction_is_logged_to_the_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("PREDICTION_LOG_DIR", str(tmp_path))
     monkeypatch.setattr(predict_module.live, "weather_at", lambda when: None)
@@ -26,6 +28,8 @@ def test_each_prediction_is_logged_to_the_folder(tmp_path, monkeypatch):
     assert dep["model_version"] == out["model_version"] and dep["stop_id"] == "110"
 
 
+# What it checks: If the log folder can't be written (a file is in the way), predict() still returns a prediction.
+# Why it matters: A full or broken log bucket must never stop riders from getting their bus times.
 def test_logging_problems_never_fail_a_prediction(tmp_path, monkeypatch):
     blocker = tmp_path / "not-a-folder"
     blocker.write_text("a file where the log folder should be")
@@ -34,6 +38,8 @@ def test_logging_problems_never_fail_a_prediction(tmp_path, monkeypatch):
     assert predict([TRIP], now=NOW)[0]["departure"]["predicted"]
 
 
+# What it checks: Without PREDICTION_LOG_DIR, the records still go to stdout as one "predictions" JSON line.
+# Why it matters: Cloud Logging reads stdout, so predictions stay on record even when no log folder is set.
 def test_no_folder_means_stdout_only(monkeypatch, capsys):
     monkeypatch.delenv("PREDICTION_LOG_DIR", raising=False)
     monkeypatch.setattr(predict_module.live, "weather_at", lambda when: None)

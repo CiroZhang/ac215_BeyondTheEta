@@ -2,9 +2,10 @@
 # Same images as production; only their settings point at stand-ins, because CI has no Google Cloud credentials and
 # the real MBTA and Gemini would make the tests slow and different every run.
 #
-#   frontend :8080 (nginx) -> api :8000 -> model :8001 (stand-in forests from make_model.py)
+#   frontend :8080 (nginx) -> api :8000 -> model :8001 (the sample model in src/model-deploy/sample_model/)
 #                                      -> rag :8002 (a one-report index from make_reports.py)
-#                                      -> fakes :9000 (Gemini, MBTA schedules and alerts, walking router, address search)
+#                                      -> fakes :9000 (MBTA schedules and alerts, walking router, address search)
+#   Gemini: the api's own fake (GEMINI_MODE=fake, src/api/src/beyond_eta_api/fake_gemini.py).
 #
 # Run (from the repo root): see tests/integration/README.md. CI: the Integration job in .github/workflows/ci.yml.
 name: beyond-eta-integration
@@ -27,7 +28,7 @@ services:
     ports:
       - "8001:8001"
     volumes:
-      - ./model:/live-model:ro  # written by make_model.py before `up`
+      - ../../src/model-deploy/sample_model:/live-model:ro  # the small sample model kept in git
     environment:
       - LIVE_MODEL_DIR=/live-model
     healthcheck:
@@ -61,7 +62,7 @@ services:
       - MODEL_URL=http://model:8001/predict
       - RAG_URL=http://rag:8001
       - MBTA_URL=http://fakes:9000/mbta
-      - GEMINI_BASE_URL=http://fakes:9000/gemini
+      - GEMINI_MODE=fake
       - WALK_ROUTER_URL=http://fakes:9000/walk
       - GEOCODER_URL=http://fakes:9000/geocode
       - CHAT_LIMIT_PER_MINUTE=100

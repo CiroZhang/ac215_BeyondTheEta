@@ -1,24 +1,18 @@
 """Stand-ins for the outside services the api calls, for the integration tests (only the Python standard library).
 
 One small HTTP server on port 9000 answers as:
-- Gemini (POST /gemini/v1beta/models/<model>:generateContent). Reading a message: a message naming Widener gives the
-  trip from the SEC to Widener Library at 08:00; any other message names no places (small talk). Writing the reply:
-  always REPLY.
 - the MBTA (GET /mbta/schedules, /mbta/alerts): a bus every 10 minutes (at :05, :15, ...) from the time asked, on the
   day asked, due at the stop where you get off 7 minutes after it leaves; no alerts.
 - the walking router (GET /walk/<from>;<to>): 40 minutes, so a bus is the recommended route; the address search (GET /geocode): nothing found.
 GET /requests lists every request received, so the tests can check the api really called each service.
-Started by tests/integration/docker-compose.yml; the api is pointed here with MBTA_URL, GEMINI_BASE_URL,
-WALK_ROUTER_URL and GEOCODER_URL.
+Started by tests/integration/docker-compose.yml; the api is pointed here with MBTA_URL, WALK_ROUTER_URL and
+GEOCODER_URL. Gemini is the api's own fake (GEMINI_MODE=fake).
 """
 import json
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-SEC = "Harvard Science and Engineering Complex"
-WIDENER = "Widener Library"
-REPLY = "Take Bus 66 from the SEC; it is the surest way to Widener. (integration test reply)"
 RIDE_MIN = 7
 WALK_MIN = 40  # longer than the buses, so a bus is recommended and its stops are searched in rag
 received: list[dict] = []
@@ -37,21 +31,6 @@ def boston_offset(day: date) -> str:
 def mbta_time(day: date, minutes: int) -> str:
     moment = datetime.combine(day, datetime.min.time()) + timedelta(minutes=minutes)
     return moment.strftime("%Y-%m-%dT%H:%M:%S") + boston_offset(moment.date())
-
-
-# What it does: What Gemini answers: the trip fields (as JSON text) when asked to read a message, else the reply.
-def gemini(body: dict) -> dict:
-    config = body.get("generationConfig") or {}
-    if config.get("responseMimeType") == "application/json":
-        text = " ".join(part.get("text", "") for item in body.get("contents", []) for part in item.get("parts", []))
-        message = text.rsplit("New message", 1)[-1].lower()
-        trip = "widener" in message
-        answer = json.dumps({"origin": SEC if trip else None, "destination": WIDENER if trip else None, "stops": [],
-                             "leave_at": "08:00" if trip else None, "route": None})
-    else:
-        answer = REPLY
-    return {"candidates": [{"content": {"role": "model", "parts": [{"text": answer}]}, "finishReason": "STOP", "index": 0}],
-            "modelVersion": "fake-gemini"}
 
 
 # What it does: The MBTA's schedules: three departures after filter[min_time], or one trip's arrival (filter[trip]).
@@ -93,14 +72,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer({"code": "Ok", "routes": [{"duration": WALK_MIN * 60, "geometry": ""}]})
         if url.path == "/geocode":
             return self.answer([])
-        return self.answer({"error": f"no fake for {url.path}"}, 404)
-
-    def do_POST(self):  # noqa: N802
-        url = urlsplit(self.path)
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        received.append({"method": "POST", "path": url.path})
-        if url.path.startswith("/gemini/") and url.path.endswith(":generateContent"):
-            return self.answer(gemini(body))
         return self.answer({"error": f"no fake for {url.path}"}, 404)
 
     def log_message(self, format, *args):  # noqa: A002 - keep CI logs to the requests themselves

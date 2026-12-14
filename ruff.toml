@@ -1,11 +1,16 @@
 # Python lint settings for every service; CI runs `ruff check .` from the repo root.
+
+# Lines can be up to 120 characters, the code is Python 3.12, and notebooks are skipped (exploratory, not checked).
 line-length = 120
 target-version = "py312"
-extend-exclude = ["*.ipynb"]  # notebooks are exploratory; lint the services and scripts
+extend-exclude = ["*.ipynb"]
 
+# Rules to check: E and W (code layout), F (likely bugs, e.g. unused imports), I (import order).
+# Except E501 (line too long): long prompt strings and comments are kept on one line on purpose.
 [lint]
-select = ["E", "F", "W", "I"]  # pycodestyle, pyflakes, import order
-ignore = ["E501"]              # long prompt strings and comments are kept on one line on purpose
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
 
+# Which imports are our own code, so they're sorted last (after Python's own and installed packages).
 [lint.isort]
 known-first-party = ["beyond_eta_*", "features", "lookups", "train_live", "evaluate_live"]

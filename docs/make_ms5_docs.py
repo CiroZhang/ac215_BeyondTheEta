@@ -15,7 +15,8 @@ OUT = ROOT / "docs" / "ms5"
 # (copy's name, source, what it covers for MS5)
 DOCS = [
     ("ci.md", ".github/ci.md", "CI: every check, the test strategy, coverage (at least 70%) and what is not unit tested"),
-    ("cd.md", ".github/cd.md", "CD: deploy to Kubernetes on merge to main, retraining on code changes, one-time setup"),
+    ("kubernetes.md", "k8s/README.md", "Kubernetes: the GKE cluster, deploy on merge, the scaling demo and its results"),
+    ("cd.md", ".github/cd.md", "CD: deploy on merge and retraining on code changes, and their setup"),
     ("testing.md", "docs/testing.md", "every test in the repo, by service and file, with its level"),
     ("integration_tests.md", "tests/integration/README.md", "integration tests against the running API (every pull request)"),
     ("ml_pipeline.md", "src/pipeline/README.md", "ML workflow: preprocessing, training, evaluation, the go-live gate and its thresholds, triggers"),

@@ -14,14 +14,12 @@ SUITES = [  # (service folder, coverage package, what the fakes stand in for)
     ("src/model-deploy", "beyond_eta_model", "the MBTA live API and weather; a stand-in model folder"),
     ("src/model-training", "src", "a small made-up snapshot"),
     ("src/rag", "beyond_eta_rag", "the city website; a small offline embedding; PDFs made in the test"),
-    ("src/frontend", None, "the browser objects the page's script touches at start-up (a do-nothing stand-in)"),
     (".github", None, "nothing (pure function)"),
-    ("tests/integration", None, "Gemini, the MBTA, the walking router and the address search (`fakes.py`); the "
-     "frontend, api, model and rag are the real images, running"),
+    ("tests/integration", None, "the MBTA, the walking router and the address search (`fakes.py`), Gemini "
+     "(`GEMINI_MODE=fake`); the frontend, api, model (sample model) and rag are the real images, running"),
 ]
 # Suites whose test files sit in the folder itself (not in tests/), and how to run them.
 RUN = {".github": "uvx pytest .github",
-       "src/frontend": "cd src/frontend && npm ci && npm test",
        "tests/integration": "uvx pytest tests/integration (start the stack first: tests/integration/README.md)"}
 # The level of each test file; anything not listed is a unit test file.
 LEVELS = {
@@ -35,8 +33,6 @@ LEVELS = {
     "src/model-training/tests/test_live_pipeline.py": "Unit + integration",
     "tests/integration/test_exposed_api.py": "Integration, running services",
 }
-# JavaScript test files (Node's test runner): test("name", ...) with the comment lines just above it.
-JS_TEST = re.compile(r"((?:^//.*\n)*)^test\(\"([^\"]+)\"", re.MULTILINE)
 
 
 
@@ -64,6 +60,19 @@ def cases(node: ast.FunctionDef) -> int:
     return n
 
 
+def js_tests(folder: str) -> tuple[int, list[str]]:
+    """The frontend's tests (Node's test runner): each test("name", ...) and its "What it checks:" comment."""
+    total, body = 0, []
+    for f in sorted((ROOT / folder / "tests").glob("*.test.js")):
+        rows = []
+        for name, what in re.findall(r'test\("([^"]+)".*?\n\s*// What it checks: ([^\n]*)', f.read_text(), re.S):
+            total += 1
+            rows.append(f"| {name} | 1 | {what.replace('|', chr(92) + '|')} |")
+        body += [f"#### `{f.relative_to(ROOT).as_posix()}` (Unit)", "", "| Test | Cases | What it checks |",
+                 "| --- | --- | --- |", *rows, ""]
+    return total, body
+
+
 def main() -> None:
     out = ["# Tests", "",
            "Every test in the repo, by service and file: what it checks (from the test itself), its level, and how many",
@@ -74,22 +83,14 @@ def main() -> None:
            "called over HTTP (`tests/integration/`). *System*: the real page in a real browser talking to the real api.", ""]
     summary, sections = [], []
     for folder, package, fakes in SUITES:
-        tests_dir = ROOT / folder / ("" if folder in RUN and folder != "src/frontend" else "tests")
-        files = sorted(tests_dir.glob("test_*.py")) + sorted(tests_dir.glob("*.test.mjs"))
+        tests_dir = ROOT / folder / ("" if folder in RUN else "tests")
+        files = sorted(tests_dir.glob("test_*.py"))
         if not files:
             continue
         total, body = 0, []
         for f in files:
             rel = f.relative_to(ROOT).as_posix()
             rows = []
-            if f.suffix == ".mjs":
-                for comment, name in JS_TEST.findall(f.read_text()):
-                    text = " ".join(line.lstrip("/ ").strip() for line in comment.splitlines()) or name
-                    total += 1
-                    rows.append(f"| `{name}` | 1 | {text.replace('|', chr(92) + '|')} |")
-                body += [f"#### `{rel}` (Unit, JavaScript)", "", "| Test | Cases | What it checks |",
-                         "| --- | --- | --- |", *rows, ""]
-                continue
             lines = f.read_text().splitlines()
             tree = ast.parse(f.read_text())
             for node in tree.body:
@@ -104,6 +105,10 @@ def main() -> None:
         run = RUN.get(folder) or f"cd {folder} && uv run pytest --cov={package} --cov-report=term-missing"
         summary.append(f"| `{folder}` | {total} | {fakes} | `{run}` |")
         sections += [f"### `{where}`", "", *body]
+    total, body = js_tests("src/frontend")
+    summary.append(f"| `src/frontend` | {total} | nothing (pure functions from `helpers.js`) | "
+                   "`cd src/frontend && npm ci && npm test` |")
+    sections += ["### `src/frontend/tests`", "", *body]
     out += ["## Summary", "", "| Service | Cases | Faked | Run |", "| --- | --- | --- | --- |", *summary, "",
             "## All tests", "", *sections]
     (ROOT / "docs" / "testing.md").write_text("\n".join(out).rstrip() + "\n")

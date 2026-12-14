@@ -10,13 +10,48 @@ Brookline, Longwood, Roxbury, Back Bay, Central Square, MIT, Watertown, Waltham.
 any building or street address near these buses. Later milestones plug into existing planners. Our value
 is the data: a year of MBTA scheduled vs. actual bus times and Cambridge construction reports.
 
-**Live app:** https://frontend-229039346162.us-east4.run.app/app
+**Live app:** https://frontend-229039346162.us-east4.run.app/app (Cloud Run) and http://136.90.109.82/app (Kubernetes)
 
 **Team:** Ciro Zhang, Leo Zhang, Mark Hu, Yanyu Lei
 
 **Slides (MS4):** [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf)
 
 **Milestone 5 documents** (CI/CD, tests, ML pipeline, API, design): [`docs/ms5/`](docs/ms5/README.md)
+
+## Milestone 5 deliverables
+
+Where each item from the Milestone 5 guidelines lives.
+
+### Objectives
+
+| Requirement | Where | Evidence |
+| --- | --- | --- |
+| Kubernetes deployment that scales | [`k8s/`](k8s/): a GKE Autopilot cluster with a Deployment, Service and HorizontalPodAutoscaler per service ([Deploy to Kubernetes](#deploy-to-kubernetes-gke)) | Load test: the api went from 2 to 6 copies within 45 s ([`k8s/README.md`](k8s/README.md#scaling-demo)) |
+| Deploy automatically when changes are merged into `main` | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): after CI passes on `main`, builds and pushes the changed images, `kubectl apply -k k8s/`, rollback if unhealthy | [Actions tab, Deploy](https://github.com/CiroZhang/ac215_BeyondTheEta/actions/workflows/deploy.yml) |
+| Unit tests in every container, in CI | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `Test (<service>)` for api, data, model-deploy, model-training, rag; frontend tests in `Lint` ([Continuous integration](#continuous-integration)) | Every test listed in [`docs/testing.md`](docs/testing.md) |
+| Integration tests on the exposed API on every pull request | `Integration (running API)` in `ci.yml`: the real containers started together and called over HTTP ([`tests/integration/`](tests/integration/README.md)) | The check on every pull request |
+| At least 70% coverage for the API and backend; untested code documented | `--cov-fail-under=70` in every `Test` check | api 99%, data 93%, model-deploy 93%, model-training 78%, rag 94%; untested code: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why) |
+| ML pipeline: preprocessing, training, evaluation; retraining on new data or code; deploy only models that pass | Vertex AI pipeline ([ML pipeline](#ml-pipeline-vertex-ai)); monthly schedule (new data) and [`retrain.yml`](.github/workflows/retrain.yml) (code changes); the go-live gate | Gate thresholds and triggers: [`src/pipeline/README.md`](src/pipeline/README.md) |
+| App live for the showcase | http://136.90.109.82/app (GKE) and https://frontend-229039346162.us-east4.run.app/app (Cloud Run) | |
+
+### Milestone 4 feedback
+
+| Feedback | What we did | Where |
+| --- | --- | --- |
+| Running locally needs a Google Cloud login and a model download | `docker compose up --build` works with nothing set up: a small sample model in git (2.3 MB, same 30 routes) and a fake Gemini that reads the message with simple rules. One override file switches to real Gemini, one variable to the full model | [Run locally](#run-locally-docker-compose), [`src/model-deploy/sample_model/`](src/model-deploy/sample_model/), [`src/api/README.md`](src/api/README.md) |
+| Everyone should be able to explain CI | A one-minute walk-through of every check and the deploy | [`.github/ci.md`](.github/ci.md#ci-in-one-minute-what-to-say-when-asked) |
+| No JavaScript tests for the frontend | The page's pure helpers moved to `src/frontend/helpers.js`, with 10 unit tests (Node's test runner) run in CI's Lint check; the rest of the page is covered by the Chrome system tests | [`src/frontend/tests/helpers.test.js`](src/frontend/tests/helpers.test.js), [`docs/testing.md`](docs/testing.md) |
+| The rate limit is counted per instance | Documented: each api copy counts on its own, so the real limit grows with the number of copies; a shared counter (Redis) is the fix | [Cost controls](#cost-controls), [`k8s/README.md`](k8s/README.md#notes) |
+
+## Changes since Milestone 4
+
+- **Kubernetes:** the four app containers run on GKE with autoscaling, deployed by GitHub Actions on every merge into
+  `main`, logging in to Google without a stored key.
+- **Run locally without setup:** sample model and fake Gemini by default.
+- **Frontend tests:** JavaScript unit tests for the page's helpers, in CI.
+- **CI:** coverage gate raised to 70%; integration tests against the running containers on every pull request;
+  retraining when the data or training code changes (`retrain.yml`).
+- **Docs:** CI walk-through, test list regenerated (300 tests).
 
 ## Milestone 4 deliverables
 
@@ -91,6 +126,7 @@ Submitted on branch `milestone4`.
 - [Setup](#setup)
 - [Run locally (Docker Compose)](#run-locally-docker-compose)
 - [Continuous integration](#continuous-integration)
+- [Deploy to Kubernetes (GKE)](#deploy-to-kubernetes-gke)
 - [Deploy to Google Cloud (Cloud Run)](#deploy-to-google-cloud-cloud-run)
 - [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai)
 - [Data and preprocessing](#data-and-preprocessing)
@@ -178,58 +214,64 @@ every machine installs the same versions.
 **Prerequisites**
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Docker Compose)
 - [uv](https://docs.astral.sh/uv/) (only needed for local development and tests)
-- For the chat: the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and access to our Google Cloud
-  project `beyond-the-eta` with the Vertex AI User role (ask Yanyu)
+- Only for real Gemini or the real model locally (the default local run needs neither): the
+  [gcloud CLI](https://cloud.google.com/sdk/docs/install) and access to our Google Cloud project `beyond-the-eta`
+  with the Vertex AI User role (ask Yanyu)
 
-**Credentials.** The chat uses Gemini through Vertex AI in our Google Cloud project, so there is no API key.
-Log in once with your Google account:
+**Credentials (only for real Gemini locally).** Gemini runs through Vertex AI in our Google Cloud project, so there
+is no API key. Log in once with your Google account:
 ```bash
 gcloud auth application-default login
 ```
-This saves a login file in `~/.config/gcloud/` (macOS/Linux). Compose shares it with the api container,
-read-only, at run time (`volumes` in `docker-compose.yml`); it is never copied into an image or committed.
-Without it the app still runs, and the chat replies that it can't reach Gemini. The `.gitignore` also excludes
+This saves a login file in `~/.config/gcloud/` (macOS/Linux). `docker-compose.vertex.yml` shares it with the api
+container, read-only, at run time; it is never copied into an image or committed. The `.gitignore` also excludes
 `.env`, `*.json.key` and `secrets/`, so no key file reaches the repo. On Cloud Run the api uses its own
 service account instead. Details: [`src/api/README.md`](src/api/README.md).
 
 ## Run locally (Docker Compose)
 
-**Before the first run (one time).** Two steps, both needing access to our Google Cloud project `beyond-the-eta`:
-log in for Gemini ([Setup → Credentials](#setup)), and download a model folder (below). Everything else
-starts with `docker compose up --build`. They can't be avoided: Gemini runs and is billed in our project, so it
-needs a Google identity instead of a key in the repo, and the model folder (about 560 MB) is too large for git.
-
-From the repo root, first get a live model folder: the four forests (about 140 MB each; the live model, on 30 routes), their `live_forest.json`, and
-the stop details and ride times built from the same data (`stop_lookup.json`, `ride_times.json`), none of which are in
-git or the image. Compose mounts `src/model-deploy/weights/` into the `model` container. This needs
-access to the `beyond-the-eta` Google Cloud project; without it, train one ([`src/model-deploy/README.md`](src/model-deploy/README.md#the-live-model)):
-```bash
-gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
-```
-Without them the `model` container stops at startup, so the `api` never starts. Then:
+**No setup needed.** On a fresh clone, from the repo root:
 ```bash
 docker compose up --build
 ```
 Then open http://localhost:8080/app and ask about a trip, for example "How do I get from the SEC to Widener at
 8:30?", "Longwood to Central Square at 9am" (two buses with a change) or "MIT to Widener to the SEC" (a trip with a
-stop). The app covers 84 named places, and any address near its 30 MBTA bus routes, ([`src/api/README.md`](src/api/README.md)).
-The api's interactive docs are at http://localhost:8000/docs.
+stop). The api's interactive docs are at http://localhost:8000/docs.
 
-What happens, in order:
+This needs no Google Cloud login and no download, because two stand-ins are used by default:
+- **Sample model:** `src/model-deploy/sample_model/` (a few MB, in git). It has the same inputs, forests, calibration
+  and folder layout as the live model, but 10 trees per forest fitted on a sample of the 30-route data, so its errors
+  are a little larger. It is built by `src/model-training/src/sample_model.py`.
+- **Fake Gemini** (`GEMINI_MODE=fake`, `src/api/src/beyond_eta_api/fake_gemini.py`): simple rules read the places
+  ("from X to Y", nicknames like "SEC"), the time and the bus, and a fixed template writes the reply. The routes and
+  times are computed by the same code either way. Each reply ends with "(Demo mode: ...)".
+
+To use the real ones (needs access to the `beyond-the-eta` Google Cloud project):
+```bash
+# real model (~560 MB)
+mkdir -p src/model-deploy/weights
+gcloud storage cp "gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/*" src/model-deploy/weights/
+MODEL_DIR=./src/model-deploy/weights docker compose up --build
+# real Gemini on Vertex AI (after `gcloud auth application-default login`, see Setup)
+docker compose -f docker-compose.yml -f docker-compose.vertex.yml up --build
+```
+
+What starts:
 
 | Service | What it does | First run | Later runs |
 | --- | --- | --- | --- |
-| `data` | downloads the 2025 MBTA zip if `data/raw/2025/` is empty, incomplete or re-published, cleans it, writes a snapshot, exits | ~1–2 min | ~3 s (snapshot already exists) |
-| `model` | loads the saved models and serves `POST /predict` on port 8001 | seconds | seconds |
-| `rag` | downloads the construction PDFs, indexes them, then serves `GET /search` | up to ~10 min | quick (unchanged PDFs are skipped) |
+| `model` | loads the model folder and serves `POST /predict` on port 8001 | seconds | seconds |
+| `rag` | downloads the construction PDFs, indexes them, then serves `GET /search` | up to ~10 min (replies have no construction notices until then) | quick (unchanged PDFs are skipped) |
 | `api` | serves `POST /chat` on port 8000 | seconds | seconds |
 | `frontend` | serves the page on port 8080 | seconds | seconds |
+
+The data pipeline (`data`, and retraining with `model-training`) runs only when asked:
+`docker compose --profile pipeline up --build`. It downloads the MBTA data and writes a snapshot to `data/`.
 
 Useful commands:
 ```bash
 docker compose logs data                  # one service's logs
 docker compose run --build --rm --no-deps data   # run one service on its own
-docker compose up --build --no-deps model rag api frontend # just the app, without the data pipeline
 docker compose down                       # stop and remove the containers
 ```
 
@@ -251,19 +293,20 @@ them over HTTP. Any red check means something to fix. Full details, including ho
 
 | Job | Checks | What it runs |
 | --- | --- | --- |
-| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint on the page's JavaScript and its 11 unit tests (`npm test` in `src/frontend`), `docker compose config` |
+| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint and unit tests (`npm test`) on the page's JavaScript (`src/frontend`), `docker compose config` |
 | Test | up to 5: api, data, model-deploy, model-training, rag | pytest with coverage; fails if a test fails or coverage is under 70% |
 | Build | up to 6: one per service | `docker build` for each image, nothing pushed (rag with `BUILD_INDEX=0`: no report download) |
-| Integration | 1, on pull requests and `main` | the frontend, api, model and rag images started with [`tests/integration/docker-compose.yml`](tests/integration/docker-compose.yml) (Gemini and the MBTA faked), then 14 tests over HTTP: a trip question through nginx and every service, each service's contract and errors ([`tests/integration/README.md`](tests/integration/README.md)) |
+| Integration | 1, on pull requests and `main` | the frontend, api, model and rag images started with [`tests/integration/docker-compose.yml`](tests/integration/docker-compose.yml) (sample model, fake Gemini, MBTA faked), then 14 tests over HTTP: a trip question through nginx and every service, each service's contract and errors ([`tests/integration/README.md`](tests/integration/README.md)) |
 
 **Test suites** (unit, integration and system; all run offline, with outside services replaced by fakes; every test
 is listed in [`docs/testing.md`](docs/testing.md)):
 
 | Service | Tests | What they cover |
 | --- | --- | --- |
-| api | 163 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, MBTA alerts, retries and fallbacks, rate limit; the real page in Chrome (system tests) |
+| api | 168 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, MBTA alerts, retries and fallbacks, rate limit; the real page in Chrome (system tests) |
 | data | 38 | cleaning rules, the clock check, download and re-download logic, snapshot IDs, the full pipeline on sample data |
-| model-deploy | 37 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
+| model-deploy | 38 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health`, the sample model in git |
+| frontend | 10 | the page's helpers in `helpers.js` (Node's test runner): clock times, HTML escaping, Boston time, route sentences, where a dot is on the map |
 | model-training | 12 | the go-live gate and the alert rules, on a small made-up snapshot |
 | rag | 28 | PDF chunking and re-indexing, index version and manifest, retrieval order, `GET /search` answer shape, `/health`, `/version` and `/docs`, report download, the entry point |
 | `.github` | 6 | which services a change tests and builds |
@@ -287,19 +330,21 @@ cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=70
 rag 94%. What isn't unit tested (the Vertex pipeline definition, the page's JavaScript, entry points, live MBTA calls)
 and what checks it instead: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why).
 
-## Continuous deployment and retraining
+## Deploy to Kubernetes (GKE)
 
-After a pull request is merged and CI passes on `main` (including the integration tests), two workflows run
-([`.github/cd.md`](.github/cd.md), with the one-time setup):
+The four app containers also run on a GKE Autopilot cluster (`beyond-eta`, `us-east4`), defined in [`k8s/`](k8s/).
+**Live on GKE:** http://136.90.109.82/app.
+Each service is a Deployment with a HorizontalPodAutoscaler that scales it on CPU (the api from 2 to 6 copies), and
+only the frontend has a public address. **Every merge into `main` deploys automatically**: once CI passes,
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) builds and pushes only the services whose code changed,
+applies `k8s/` with `kubectl apply -k`, waits for every service to be healthy, and rolls a service back if it isn't.
+GitHub logs in to Google with Workload Identity Federation, so no key is stored. Setup, the scaling demo
+(`k8s/load_test.sh`; in our run the api went from 2 to 6 copies within 45 s) and notes: [`k8s/README.md`](k8s/README.md).
 
-| Workflow | When | What it does |
-| --- | --- | --- |
-| [Deploy](.github/workflows/deploy.yml) | CI green on `main`; or by hand (Actions → Deploy → Run workflow) | builds the images the merge changed, pushes them to Artifact Registry tagged with the commit, `kubectl set image` on the GKE cluster and waits for the rollout to be healthy; undoes it if not; smoke-tests the public app |
-| [Retrain](.github/workflows/retrain.yml) | CI green on `main` and the merge changed `src/data/`, `src/model-training/` or `src/pipeline/` | builds the data and training images from that commit and submits one Vertex AI pipeline run with them; the new model goes live only if it passes the pipeline's gate ([ML pipeline](#ml-pipeline-vertex-ai)) |
-
-New data is retrained on by the pipeline's monthly schedule. Sign-in to Google Cloud is keyless (Workload Identity
-Federation), as a `github-deploy` service account that may only push images, deploy to the cluster and submit
-pipeline runs.
+**Retraining on code changes:** when a merge into `main` changes `src/data/`, `src/model-training/` or `src/pipeline/`,
+[`.github/workflows/retrain.yml`](.github/workflows/retrain.yml) builds those images from that commit and submits one
+Vertex AI pipeline run; the new model goes live only if it passes the pipeline's gate ([ML pipeline](#ml-pipeline-vertex-ai)).
+New data is retrained on by the monthly schedule. Details and setup: [`.github/cd.md`](.github/cd.md).
 
 ## Deploy to Google Cloud (Cloud Run)
 
@@ -431,6 +476,8 @@ The services are public, so three limits keep an exposed endpoint from running u
   limited, so the uptime check keeps working. Change the limits without rebuilding:
   `gcloud run services update api --region us-east4 --update-env-vars CHAT_LIMIT_PER_MINUTE=10,CHAT_LIMIT_PER_DAY=300`.
 - **At most 2 copies** of each service (`--max-instances 2`), so the worst case is 40 chats a minute and 1,000 a day.
+  On Kubernetes the api scales from 2 to 6 copies, and each copy counts on its own, so there the worst case is 120 chats
+  a minute and 3,000 a day.
 - **Budget alert** on the project's billing account (Billing → Budgets & alerts), set by whoever has billing access.
 
 The limit is shared by all visitors because nginx forwards every visitor's chat from the same address. A limit per
