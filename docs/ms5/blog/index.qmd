@@ -55,7 +55,7 @@ Gemini handles the conversation, but only the words. It reads the question into 
 
 The web page, API, model service and construction search each run in their own container on Kubernetes (GKE), which scales them with traffic.
 
-Two loops keep the app current. Every month, a Vertex AI pipeline retrains the forests on new MBTA data and switches to the new model only if it stays calibrated and is no less accurate, switching back if it fails a live check. Every merge into main runs about 280 tests, then builds and deploys only the services that changed, rolling back if health checks fail.
+Two loops keep the app current. Every month, a Vertex AI pipeline retrains the forests on new MBTA data and switches to the new model only if it stays calibrated and is no less accurate, switching back if it fails a live check. Every merge into main runs about 300 tests, then builds and deploys only the services that changed, rolling back if health checks fail.
 
 ![The two update loops: a monthly model pipeline and deployment on every code merge.](../diagrams/how_it_stays_current.png){fig-alt="Two rows. Top: every month, new MBTA data is cleaned and versioned, four forests are trained and checked, and the new model goes live with a rollback if it fails. Bottom: every merge to main is tested, the changed parts are built and deployed to Kubernetes, and health checks roll back a failed deploy."}
 
