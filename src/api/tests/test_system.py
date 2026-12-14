@@ -19,15 +19,17 @@ from beyond_eta_api.schemas import ROUTES as ALL_ROUTES
 
 sync_api = pytest.importorskip("playwright.sync_api")
 PAGE = Path(__file__).resolve().parents[2] / "frontend" / "index.html"
+HELPERS = PAGE.with_name("helpers.js")  # the page loads it first, as nginx serves it next to index.html
 
 
-# Serves the page at /app and everything else (/chat, /warm, /health) from the api, on a free local port.
+# Serves the page at /app (and its helpers.js) and everything else (/chat, /warm, /health) from the api, on a free local port.
 # Gives back the page's address; the server stops when the test ends.
 @pytest.fixture
 def site(monkeypatch):
     monkeypatch.setattr(app_module, "urlopen", lambda url, timeout: io.BytesIO())  # /warm wakes nothing
     both = FastAPI()
     both.add_api_route("/app", lambda: FileResponse(PAGE))
+    both.add_api_route("/helpers.js", lambda: FileResponse(HELPERS, media_type="text/javascript"))
     both.mount("/", app)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

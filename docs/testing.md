@@ -11,12 +11,13 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Service | Cases | Faked | Run |
 | --- | --- | --- | --- |
-| `src/api` | 163 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
+| `src/api` | 168 | Gemini, the MBTA, the model service and rag | `cd src/api && uv run pytest --cov=beyond_eta_api --cov-report=term-missing` |
 | `src/data` | 38 | the MBTA download (small sample CSVs) | `cd src/data && uv run pytest --cov=beyond_eta_data --cov-report=term-missing` |
-| `src/model-deploy` | 37 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
+| `src/model-deploy` | 38 | the MBTA live API and weather; a stand-in model folder | `cd src/model-deploy && uv run pytest --cov=beyond_eta_model --cov-report=term-missing` |
 | `src/model-training` | 12 | a small made-up snapshot | `cd src/model-training && uv run pytest --cov=src --cov-report=term-missing` |
 | `src/rag` | 28 | the city website; a small offline embedding; PDFs made in the test | `cd src/rag && uv run pytest --cov=beyond_eta_rag --cov-report=term-missing` |
 | `.github` | 6 | nothing (pure function) | `uvx pytest .github` |
+| `src/frontend` | 10 | nothing (pure functions from `helpers.js`) | `cd src/frontend && npm ci && npm test` |
 
 ## All tests
 
@@ -26,154 +27,164 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_only_alerts_on_the_proposed_routes_reach_the_page_and_gemini` | 1 | SEC -> Widener at 8:00 offers Bus 66 and Bus 86, both from N Harvard St @ Western Ave (2561) to Harvard (76123). Kept: a delay on the whole 66, and a stop move on the 86 at 2561 (where you get on). Left out: a stop move on the 86 at a stop you don't use, a delay on Bus 1 (not proposed), and a 66 detour that only starts the next day. |
-| `test_no_alerts_means_nothing_for_gemini` | 1 | With no alert on the trip's routes, Gemini isn't told about alerts at all (nothing to talk about). |
-| `test_alerts_down_still_gives_routes_and_isnt_asked_again` | 1 | The MBTA's alerts can't be reached: the routes still come back, the page is told the alerts are unknown (None), and the failure is remembered for 2 minutes, so the next chat doesn't ask again. |
-| `test_direction_single_trip_and_odd_alerts` | 1 | SEC -> Widener rides the 66 and 86 Outbound (MBTA direction_id 0). Left out: a 66 detour for Inbound only (direction_id 1) and one cancelled 66 trip (we can't tell if it's the rider's bus). Kept: a 66 delay for Outbound. An alert in a shape we don't expect (no header) is skipped, without breaking the chat. |
-| `test_a_closest_place_not_in_the_list_is_ignored` | 1 | Gemini's "closest listed place" is plain text: a value that isn't one of our places is ignored (the place is then not covered), instead of making the whole reading fail. |
+| `test_only_alerts_on_the_proposed_routes_reach_the_page_and_gemini` | 1 | What it checks: Only alerts live at 8:00 on Bus 66 or 86 (whole route, or your boarding stop) reach page and Gemini. Why it matters: Riders would see alerts for buses, stops or days they don't use; all routes share one alerts call. |
+| `test_no_alerts_means_nothing_for_gemini` | 1 | What it checks: With no alert on the trip's routes, the page gets an empty list and Gemini isn't told about alerts. Why it matters: Gemini would otherwise have nothing real to talk about and could mention alerts that don't apply. |
+| `test_alerts_down_still_gives_routes_and_isnt_asked_again` | 1 | What it checks: If MBTA alerts can't be reached, routes still come back, alerts are None, and the next chat won't ask. Why it matters: An alerts outage would break trip planning; the failure is kept 2 minutes so chats don't slow down. |
+| `test_direction_single_trip_and_odd_alerts` | 1 | What it checks: Only the Outbound 66 delay is kept; Inbound-only, single-trip and no-header alerts are left out. Why it matters: Riders would see alerts for the wrong direction or trip, and one odd alert could break the chat. |
+| `test_a_closest_place_not_in_the_list_is_ignored` | 1 | What it checks: A Gemini "closest listed place" that isn't one of our places is ignored; the start is not covered. Why it matters: That plain-text guess would otherwise make the whole reading of the message fail. |
 
 #### `src/api/tests/test_api.py` (Integration)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_health` | 1 | health |
-| `test_chat_ranks_routes_by_latest_arrival` | 1 | SEC -> Widener at 8:00, worked out by hand: Bus 66: walk 5 (latest 6), reach the stop 8:05 as the bus leaves, arrive 8:13 (latest 8:20) so ride 8 (15), walk 5 (6) usual 18, latest 18 + sqrt(1² + 7² + 1²) = 25.1 -> 25, gap 7 -> Medium Bus 86: wait 4 (leaves 8:09), ride 7 (14), usual 21, latest 28, Medium. Walk: usual 25, latest 25 + 2 = 27 -> High |
-| `test_reverse_trip_uses_the_stops_for_that_direction` | 1 | reverse trip uses the stops for that direction |
-| `test_asked_route_is_shown_and_searched_for_construction` | 1 | asked route is shown and searched for construction |
-| `test_message_without_a_trip_we_cover_gets_a_reply_only` | 3 | Small talk; one place missing ("how do I get to Widener?"); a place we don't cover ("Logan Airport to Widener") |
-| `test_places_no_bus_connects_get_a_reply_saying_so` | 1 | The Museum of Fine Arts and Waltham Center are both covered, but on the first four routes no bus (or two with one change) goes from one to the other, and walking takes over an hour |
-| `test_unreadable_message_gives_the_fixed_message` | 2 | Gemini can't be reached, or answers in a shape that doesn't fit TripRequest |
-| `test_routes_still_show_if_gemini_fails_to_write` | 2 | Gemini can't be reached for the reply (like the 10/22 outage), or answers with empty text |
-| `test_late_night_leaves_out_buses_that_stopped_and_tells_gemini` | 1 | Leave 1:40 AM, reach the stop 1:45: Bus 66 still has a 1:50 trip, Bus 86 is done for the night Bus 66: walk 5, wait 5, ride 1:50 -> 1:59 (latest 2:06) = 9 (16), walk 5: usual 24, latest 31, behind walking (25, 27) |
-| `test_chat_keeps_nighttime_arrivals_on_the_correct_day` | 3 | These trips cross midnight or 3 AM. The full dates must survive the model call and route calculation. The browser receives durations, while the writing call receives the matching arrival clock times. |
-| `test_message_is_trimmed_and_history_passed_to_gemini` | 1 | message is trimmed and history passed to gemini |
-| `test_no_time_given_means_now_in_boston` | 1 | No time in the message means leaving now, on Boston's 24-hour clock: 1 AM UTC is 8 PM the evening before in Boston Without a time zone the fake clock gives UTC, like a Cloud Run server |
-| `test_bad_requests_are_rejected_before_any_call` | 6 | bad requests are rejected before any call |
-| `test_longest_allowed_message_is_accepted` | 1 | longest allowed message is accepted |
-| `test_page_is_allowed_to_call_the_api` | 1 | The page at localhost:8080 may call the api at localhost:8000 (the browser checks first) |
-| `test_mbta_down_still_answers_with_walking` | 1 | Javier's MS3 question: an MBTA failure used to return a 500. Now the chat still answers, with walking only. |
-| `test_each_chat_writes_one_log_line` | 1 | One JSON line per chat says what happened, so a bad answer can be traced in Cloud Logging. |
-| `test_warm_wakes_the_model_and_rag_and_answers_at_once` | 1 | warm wakes the model and rag and answers at once |
-| `test_warm_wakes_at_most_once_a_minute` | 1 | warm wakes at most once a minute |
-| `test_a_failed_wake_up_is_only_logged` | 1 | a failed wake up is only logged |
-| `test_a_trip_with_a_stop_is_planned_leg_by_leg` | 1 | "SEC to Widener and back": two legs; the second starts at 8:18, when you'd usually arrive by Bus 66 (8:00 + 18 min), from the stops for the other direction. |
-| `test_a_stop_we_dont_cover_gets_a_reply_only` | 1 | a stop we dont cover gets a reply only |
-| `test_a_leg_with_no_route_stops_the_planning` | 1 | No bus, two-bus trip or walk under an hour from Kendall Square to Waltham Center, so the leg after it isn't planned. |
-| `test_connections_are_offered_only_without_a_direct_bus` | 1 | No single bus connects Longwood and Central Square, so the chat offers two-bus trips; SEC -> Widener has direct buses, so it offers none. |
-| `test_mbta_down_still_recommends_walking_and_says_why` | 1 | The MBTA is down: the buses are unavailable, walking still shows, and Gemini is told to open with that. |
-| `test_mbta_and_gemini_down_names_the_missing_buses` | 1 | The MBTA and Gemini are both down: walking still shows, and the fallback reply names the buses that are missing. |
-| `test_no_routes_and_no_reply_says_the_assistant_is_down` | 1 | Gemini reads the message but there is no route to show (e.g. small talk) and the reply fails: the assistant is down. |
-| `test_a_place_not_in_the_list_is_found_by_its_address` | 1 | a place not in the list is found by its address |
-| `test_a_place_not_found_or_far_from_our_buses_is_not_covered` | 2 | Not found, or found but far from every stop of ours (here: Logan Airport): the reply says the place isn't covered. |
-| `test_address_search_down_is_tried_again_next_time` | 1 | The address search is down: not covered for now, and not remembered, so the next question searches again. |
-| `test_a_place_is_searched_only_once` | 1 | The same place is searched once; later questions reuse the answer (the search allows one request a second). |
-| `test_gemini_best_guess_address_is_searched_when_the_wording_isnt_found` | 1 | A typo ("connant hall"): Gemini's corrected full address is searched (first, before the words as written), and the trip is planned from it, still named as the user wrote it. |
-| `test_closest_listed_place_is_the_last_resort` | 1 | Neither search finds it, but Gemini knows the closest listed place: the trip is planned from there, and Gemini is told so it can say it planned from the closest place it knows. |
-| `test_a_long_guess_is_shortened_to_name_and_town` | 1 | A long guess the address search doesn't find ("Thayer Hall, Harvard University, Cambridge, MA") is shortened to its name and town, which it does find, before the bare word as written ("thayer" alone finds Thayer St in the South End). |
+| `test_health` | 1 | What it checks: GET /health answers {"status": "ok"}. Why it matters: it is the api's simple up-check; if it broke, a working api would look down. |
+| `test_chat_ranks_routes_by_latest_arrival` | 1 | What it checks: SEC to Widener at 8:00 ranks Bus 66, Walk, Bus 86 by latest arrival, with times, maps and notice. Why it matters: this is the main answer riders see; wrong times or order would send them on a slower or riskier route. |
+| `test_reverse_trip_uses_the_stops_for_that_direction` | 1 | What it checks: Widener to SEC uses the stops for that direction (22549 to 2553) in the model call and the steps. Why it matters: the wrong side of the street would send riders to a stop where the bus goes the other way. |
+| `test_asked_route_is_shown_and_searched_for_construction` | 1 | What it checks: asking about Bus 86 focuses it (Bus 66 still first) and adds its streets to the construction search. Why it matters: riders asking about a route expect that route and its roadwork news, not just the best route. |
+| `test_message_without_a_trip_we_cover_gets_a_reply_only` | 3 | What it checks: small talk, a missing start, or a start we don't cover gets a reply only, with no outside calls. Why it matters: Gemini is told what's missing so it can ask, and no calls are spent on a trip we can't plan. |
+| `test_places_no_bus_connects_get_a_reply_saying_so` | 1 | What it checks: Museum of Fine Arts to Waltham Center (no bus or one-change pair on our first 4 routes) gets no trips. Why it matters: walking is over an hour too, so riders need a clear "no bus" reply, not a made-up route. |
+| `test_unreadable_message_gives_the_fixed_message` | 2 | What it checks: if Gemini can't be reached or its answer doesn't fit TripRequest, the fixed message is sent. Why it matters: riders get a clear "assistant is down" message, not an error, and no MBTA or model calls are made. |
+| `test_routes_still_show_if_gemini_fails_to_write` | 2 | What it checks: if Gemini can't write the reply (unreachable like the 10/22 outage, or empty text), routes still show. Why it matters: riders still get their routes, and aren't told "the assistant is down" while routes are on screen. |
+| `test_late_night_leaves_out_buses_that_stopped_and_tells_gemini` | 1 | What it checks: at 1:40 AM Bus 86 (done for the night) is left out and Gemini is told; once Bus 66 stops, only Walk. Why it matters: riders must not be sent to wait for a bus that isn't coming tonight. |
+| `test_chat_keeps_nighttime_arrivals_on_the_correct_day` | 3 | What it checks: trips over midnight or 3 AM keep full dates: the page gets right minutes, Gemini right arrival times. Why it matters: a wrong day would give late-night riders nonsense trip times and arrival clock times. |
+| `test_message_is_trimmed_and_history_passed_to_gemini` | 1 | What it checks: the message is trimmed and the earlier conversation goes to Gemini, for reading and for the reply. Why it matters: follow-ups like "at 8am" only make sense with the earlier messages. |
+| `test_no_time_given_means_now_in_boston` | 1 | What it checks: no time means leaving now in Boston: on a UTC server like Cloud Run, 1 AM UTC is 8 PM the day before. Why it matters: on Cloud Run's UTC clock riders would otherwise get buses for the wrong hour or day. |
+| `test_bad_requests_are_rejected_before_any_call` | 6 | What it checks: empty, blank, over-500-character or non-text messages, or a bad history role, get 422 before any call. Why it matters: bad input is stopped early, so it can't crash the chat or use up Gemini and MBTA calls. |
+| `test_longest_allowed_message_is_accepted` | 1 | What it checks: a message of exactly 500 characters is accepted. Why it matters: the length limit must not turn away riders who type right up to it. |
+| `test_page_is_allowed_to_call_the_api` | 1 | What it checks: the browser's pre-check lets the page at localhost:8080 call the api at localhost:8000. Why it matters: without it the browser would block every chat request from the page when run locally. |
+| `test_mbta_down_still_answers_with_walking` | 1 | What it checks: with the MBTA down the chat still answers (200) with walking only, telling Gemini the buses are out. Why it matters: Javier's MS3 question: an MBTA failure used to return a 500, leaving riders with no answer at all. |
+| `test_each_chat_writes_one_log_line` | 1 | What it checks: each chat writes one JSON "chat" log line (trip, routes, reply written), after lines like rag_failed. Why it matters: so a bad answer can be traced in Cloud Logging. |
+| `test_warm_wakes_the_model_and_rag_and_answers_at_once` | 1 | What it checks: POST /warm answers 202 at once and wakes the model (its /health) and rag (a real search). Why it matters: the first question after a quiet spell isn't slowed by services that were asleep. |
+| `test_warm_wakes_at_most_once_a_minute` | 1 | What it checks: /warm calls 30 seconds apart wake the services only once; after 61 seconds they wake again. Why it matters: repeated page loads must not flood the model and rag with wake-up calls. |
+| `test_a_failed_wake_up_is_only_logged` | 1 | What it checks: a wake-up that fails (model down) only writes a wake_failed log line instead of raising. Why it matters: a down service must not crash the background wake-up. |
+| `test_a_trip_with_a_stop_is_planned_leg_by_leg` | 1 | What it checks: SEC to Widener and back is two legs; leg 2 leaves 8:18 (usual Bus 66 arrival) from return stops. Why it matters: riders with a stop on the way need each leg timed from when they actually get there. |
+| `test_a_stop_we_dont_cover_gets_a_reply_only` | 1 | What it checks: a stop on the way we don't cover gets a reply only ("stop 1" not covered), with no outside calls. Why it matters: we don't plan half a trip, and the rider is told which place we can't reach. |
+| `test_a_leg_with_no_route_stops_the_planning` | 1 | What it checks: Kendall to Waltham Center has no bus, two-bus trip or walk under an hour; later legs aren't planned. Why it matters: planning later legs after an impossible one would give riders a trip they can't make. |
+| `test_connections_are_offered_only_without_a_direct_bus` | 1 | What it checks: Longwood to Central Square (no direct bus) gets two-bus trips; SEC to Widener (direct) gets none. Why it matters: riders get a way there when no bus goes direct, without simple trips cluttered by transfers. |
+| `test_mbta_down_still_recommends_walking_and_says_why` | 1 | What it checks: with the MBTA down, walking still shows and Gemini is told both buses are out, to open with that. Why it matters: riders learn why only walking is offered instead of thinking no buses run. |
+| `test_mbta_and_gemini_down_names_the_missing_buses` | 1 | What it checks: with the MBTA and Gemini both down, walking still shows and the fallback reply names the buses. Why it matters: riders still learn why the buses are missing even when the assistant can't write. |
+| `test_no_routes_and_no_reply_says_the_assistant_is_down` | 1 | What it checks: no route to show (e.g. small talk) and the reply fails, so the "assistant is down" message is sent. Why it matters: riders would otherwise get an empty answer with no explanation. |
+| `test_a_place_not_in_the_list_is_found_by_its_address` | 1 | What it checks: a place not in our list (Canaday Hall) is found by address search and planned from its coordinates. Why it matters: riders can start from any dorm or building near our buses, not just our listed places. |
+| `test_a_place_not_found_or_far_from_our_buses_is_not_covered` | 2 | What it checks: a place not found, or found far from every stop of ours (Logan Airport), is marked not covered. Why it matters: riders are told we don't cover it instead of getting a route from the wrong place. |
+| `test_address_search_down_is_tried_again_next_time` | 1 | What it checks: address search down: not covered for now, but not remembered, so the next question searches again. Why it matters: one short outage would otherwise block that place for every later question. |
+| `test_a_place_is_searched_only_once` | 1 | What it checks: the same place is searched once; later questions reuse the saved answer. Why it matters: the address search allows one request a second, so repeats would slow answers and hit its limit. |
+| `test_gemini_best_guess_address_is_searched_when_the_wording_isnt_found` | 1 | What it checks: for a typo ("connant hall") Gemini's corrected address is searched first and the typo isn't searched. Why it matters: riders who misspell a place still get a trip from the right spot, named as they wrote it. |
+| `test_closest_listed_place_is_the_last_resort` | 1 | What it checks: if neither search finds it, the trip starts from Gemini's closest listed place and Gemini is told. Why it matters: riders still get a trip, and the reply can say it planned from the closest place it knows. |
+| `test_a_long_guess_is_shortened_to_name_and_town` | 1 | What it checks: a long guess the search misses is retried as name and town (Thayer Hall, Cambridge) before "thayer". Why it matters: "thayer" alone finds Thayer St in the South End, so riders would get a trip from the wrong place. |
 
 #### `src/api/tests/test_chat.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_reply_facts_include_computed_clock_times_and_notices` | 1 | reply facts include computed clock times and notices |
-| `test_unavailable_buses_are_named_and_not_called_finished_for_the_night` | 1 | unavailable buses are named and not called finished for the night |
-| `test_roles_mark_the_recommended_and_the_faster_but_riskier_route` | 1 | roles mark the recommended and the faster but riskier route |
-| `test_each_leg_has_its_own_facts_and_problems_stay_on_top` | 1 | A trip with a stop has one entry per leg, each with its own start time; problems sit at the top level. |
-| `test_format_clock_time` | 5 | format clock time |
-| `test_ask_gemini_uses_vertex_ai_in_our_project` | 1 | Runs the real ask_gemini() with a fake Google client that hands back the settings it received. |
-| `test_ask_gemini_returns_none_when_vertex_fails` | 1 | ask gemini returns none when vertex fails |
+| `test_reply_facts_include_computed_clock_times_and_notices` | 1 | What it checks: Reply facts hold the leave day, clock times, routes, construction notices and finished buses, as JSON. Why it matters: Gemini writes the reply from these, so wrong times reach riders; non-JSON facts break the Vertex call. |
+| `test_unavailable_buses_are_named_and_not_called_finished_for_the_night` | 1 | What it checks: Buses we couldn't get times for are unavailable (not finished), and timetable-only routes say so. Why it matters: Riders would be told a bus stopped for the night when only our data failed. |
+| `test_roles_mark_the_recommended_and_the_faster_but_riskier_route` | 1 | What it checks: The first route is "recommended"; a later one is "usually faster but riskier" only if really quicker. Why it matters: Riders couldn't tell the safe choice from the fast gamble, or would be told a slower route is faster. |
+| `test_each_leg_has_its_own_facts_and_problems_stay_on_top` | 1 | What it checks: A trip with a stop has one entry per leg, each with its own start time; problems sit at the top level. Why it matters: Gemini would mix up the legs' times, or repeat a problem like a missing start once per leg. |
+| `test_format_clock_time` | 5 | What it checks: Minutes become 12-hour clock times, including midnight, noon and past midnight (1470 is 12:30 AM). Why it matters: Riders would see wrong times in the reply. |
+| `test_ask_gemini_uses_vertex_ai_in_our_project` | 1 | What it checks: Real ask_gemini() (fake Google client) uses Vertex AI, our project, global, 15 s, JSON, temperature 0. Why it matters: Calls would go to the wrong project or hang, and answers wouldn't be steady JSON we can read. |
+| `test_ask_gemini_returns_none_when_vertex_fails` | 1 | What it checks: If the Google client raises (like 503 overloaded), ask_gemini() returns None instead of crashing. Why it matters: A Gemini outage would crash the chat instead of letting the api handle it. |
+
+#### `src/api/tests/test_fake_gemini.py` (Unit)
+
+| Test | Cases | What it checks |
+| --- | --- | --- |
+| `test_reads_from_to_and_time` | 1 | What it checks: "from X to Y at 8:30am" gives the start, destination and 24-hour leave time. Why it matters: the local demo must plan the trip the rider typed, with no Google login. |
+| `test_reads_nicknames_and_word_order` | 1 | What it checks: nicknames become listed places, and "to" marks the destination even when it comes first. Why it matters: riders write "the MFA" or "SEC", and Gemini's reading handles both, so the fake should too. |
+| `test_follow_up_keeps_earlier_trip` | 1 | What it checks: a follow-up with only a time keeps the places from the rider's earlier message. Why it matters: "what about 6pm?" is a common follow-up; without this the demo would ask for the places again. |
+| `test_writes_recommended_route` | 1 | What it checks: the reply names the recommended route and its usual and latest arrival, from the facts only. Why it matters: like Gemini, the fake must never invent numbers; it copies the times the code worked out. |
+| `test_ask_gemini_uses_fake_mode` | 1 | What it checks: with GEMINI_MODE=fake, ask_gemini() answers without creating a Google client. Why it matters: this switch is what lets `docker compose up` run with no Google Cloud login or credentials. |
 
 #### `src/api/tests/test_places.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_a_listed_place_has_its_coordinates_and_other_has_none` | 1 | a listed place has its coordinates and other has none |
-| `test_sec_to_widener_finds_bus_66_and_86_with_their_stops` | 1 | Same stops as the old hand-typed table: get on at N Harvard St @ Western Ave (2561), get off at Harvard (76123). The walks along the streets (WALKS) take 5 minutes each (397 m and 390 m). |
-| `test_bus_line_follows_the_street_path_between_the_two_stops` | 1 | The bus line follows the MBTA's street path from the boarding stop to the last stop. |
-| `test_without_a_street_path_the_line_joins_the_stops` | 1 | Without a street path that passes both stops, the line joins the timepoints the bus passes (Bus 86 via Mt Auburn St). |
-| `test_decoding_an_encoded_street_path` | 1 | Google's documented example of an encoded polyline. |
-| `test_each_direction_uses_its_own_stops` | 1 | each direction uses its own stops |
-| `test_no_option_when_no_bus_connects_the_two_places` | 1 | no option when no bus connects the two places |
-| `test_walking_minutes_add_the_detour_and_round` | 4 | walking minutes add the detour and round |
-| `test_distance_in_meters` | 1 | distance in meters |
-| `test_every_place_has_a_stop_within_walking_distance` | 1 | The lists are generated, so these check that they still fit together after anyone edits or regenerates them. |
-| `test_every_trip_uses_known_stops_and_every_nickname_a_listed_place` | 1 | every trip uses known stops and every nickname a listed place |
-| `test_walks_to_and_from_stops_follow_the_streets` | 1 | The walks to and from the bus follow the streets (WALKS), from the place to the stop; a pair that isn't saved falls back to the straight-line estimate. |
-| `test_connections_when_no_single_bus_fits` | 1 | No single bus connects Longwood and Central Square: the two quickest connections are the 66 then the 70 (changing at N Harvard St @ Western Ave, a 1-minute walk to Western Ave @ Travis St) and the 66 then Bus 1 at Nubian. |
-| `test_the_30_route_table_fits_together` | 1 | The whole generated table (make_stops_table.py): 30 routes, every trip's stops known with a town, a street path for every route, every route in the schema Gemini answers with, and every listed place still near at least one stop. |
+| `test_a_listed_place_has_its_coordinates_and_other_has_none` | 1 | What it checks: A listed place comes back with its name and coordinates, and "other" (not listed) gives None. Why it matters: Trips would start from the wrong spot, or an unknown place would be treated as a real one. |
+| `test_sec_to_widener_finds_bus_66_and_86_with_their_stops` | 1 | What it checks: SEC to Widener finds Bus 66 and 86, 2561 to 76123, 5-min walks; same as the old hand-typed table. Why it matters: Riders would be sent to the wrong stops or shown wrong walking times. |
+| `test_bus_line_follows_the_street_path_between_the_two_stops` | 1 | What it checks: The bus line follows the MBTA's street path and starts and ends near the boarding and last stops. Why it matters: The map would draw the bus in the wrong place or cutting across blocks. |
+| `test_without_a_street_path_the_line_joins_the_stops` | 1 | What it checks: Without a street path, the line joins the stops the bus passes (Bus 86 via Mt Auburn St). Why it matters: The map would show no bus line at all when a street path is missing. |
+| `test_decoding_an_encoded_street_path` | 1 | What it checks: Decoding Google's documented example of an encoded polyline gives its three points. Why it matters: Every bus line on the map would be drawn wrong if decoding broke. |
+| `test_each_direction_uses_its_own_stops` | 1 | What it checks: Widener to SEC uses the other direction's stops (22549 to 2553) for both Bus 66 and Bus 86. Why it matters: Riders would be sent to the stop on the wrong side of the street. |
+| `test_no_option_when_no_bus_connects_the_two_places` | 1 | What it checks: Watertown Square to Coolidge Corner gives no bus option, since no single bus connects them. Why it matters: Riders would be offered a bus that doesn't go where they're going. |
+| `test_walking_minutes_add_the_detour_and_round` | 4 | What it checks: A straight-line distance becomes walking minutes, with the detour added, rounded, at least 1. Why it matters: Every walk time riders see, to and from the bus, is built from this. |
+| `test_distance_in_meters` | 1 | What it checks: 0.01 degrees north is about 1113 m and 0.01 degrees east about 822 m (shorter this far north). Why it matters: Walking times and nearest-stop checks would all be off if distances were wrong. |
+| `test_every_place_has_a_stop_within_walking_distance` | 1 | What it checks: Every listed place has at least one stop within walking distance (MAX_WALK_M). Why it matters: The lists are generated, so an edit or regeneration could leave a place with no bus nearby. |
+| `test_every_trip_uses_known_stops_and_every_nickname_a_listed_place` | 1 | What it checks: Every trip in RIDES uses known stops, and every nickname points to a listed place. Why it matters: The lists are generated, so an edit or regeneration could leave a bad stop or nickname. |
+| `test_walks_to_and_from_stops_follow_the_streets` | 1 | What it checks: The SEC to 2561 walk follows the saved street path (5 min); an unsaved far pair uses the estimate. Why it matters: Riders would get wrong walk times, or no walk at all for a pair that isn't saved. |
+| `test_connections_when_no_single_bus_fits` | 1 | What it checks: No single bus, so Longwood to Central Square gives 66 then 70 (1-min change walk), then 66 then 1. Why it matters: Riders with no direct bus would get no bus route at all, or a wrongly joined one. |
+| `test_the_30_route_table_fits_together` | 1 | What it checks: The 30-route table: routes in Gemini's schema, stops with towns, street paths, places near stops. Why it matters: A bad make_stops_table.py run would break planning for some routes or places. |
 
 #### `src/api/tests/test_rag.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_streets_come_from_the_stop_names` | 6 | streets come from the stop names |
-| `test_only_cambridge_stops_are_searched` | 1 | Bus 1 from Nubian (Boston) through Mass Ave @ Prospect St and 84 Mass Ave (both Cambridge): only Cambridge streets, each once. Bus 66 from Nubian to Coolidge Corner never stops in Cambridge. |
-| `test_a_street_is_found_in_any_usual_spelling` | 7 | a street is found in any usual spelling |
-| `test_report_weeks_come_from_the_report_names` | 1 | report weeks come from the report names |
-| `test_today_is_the_date_in_boston` | 1 | 2 AM on 11/26 in UTC is still 11/25 in Boston, which decides which reports are recent. |
-| `test_keeps_recent_reports_that_name_a_street_on_the_route` | 1 | Bus 86 passes Mt Auburn St @ University Rd and stops at the Harvard busway: the recent reports naming Harvard Square and Mount Auburn Street are kept; the 2024 report and the one naming only Massachusetts Hall are not. |
-| `test_a_trip_outside_cambridge_asks_nothing` | 1 | a trip outside cambridge asks nothing |
-| `test_old_reports_are_left_out` | 1 | Reports from 11/9 and 11/16 are too old if today were 12/31/2026 (more than 28 days). |
-| `test_rag_down_gives_no_notices_and_is_logged` | 1 | rag down gives no notices and is logged |
+| `test_streets_come_from_the_stop_names` | 6 | What it checks: Street names come from stop names ("@", "opp", numbers, "- Dawes Island"); Harvard is Harvard Sq. Why it matters: Construction on the rider's streets would be missed if the wrong streets were searched. |
+| `test_only_cambridge_stops_are_searched` | 1 | What it checks: Only Cambridge stops' streets are searched, each once; Bus 66 Nubian to Coolidge Corner gets none. Why it matters: Riders would get Cambridge construction notices for streets in other towns. |
+| `test_a_street_is_found_in_any_usual_spelling` | 7 | What it checks: A street is found as "Mass Ave", "Massachusetts Avenue" or "Mass. Ave.", not "Massachusetts Hall". Why it matters: Reports naming the street another way would be missed, or unrelated places taken for the street. |
+| `test_report_weeks_come_from_the_report_names` | 1 | What it checks: "2026 Week of November 9" gives 11/9/2026; a name with no week, or an impossible date, gives None. Why it matters: Old reports could be shown as recent, or an odd report name could crash the search. |
+| `test_today_is_the_date_in_boston` | 1 | What it checks: At 2 AM on 11/26 in UTC, today is still 11/25, the date in Boston. Why it matters: Today decides which reports are recent, so a UTC server would pick the wrong reports at night. |
+| `test_keeps_recent_reports_that_name_a_street_on_the_route` | 1 | What it checks: Bus 86's streets get one rag search; recent Harvard Sq and Mt Auburn St reports are kept (30 words). Why it matters: Riders would miss construction on their route, or see the 2024 report or the Massachusetts Hall one. |
+| `test_a_trip_outside_cambridge_asks_nothing` | 1 | What it checks: A trip with no Cambridge stops gets no notices and sends no request to rag. Why it matters: We'd waste rag calls and time on trips the reports can't cover. |
+| `test_old_reports_are_left_out` | 1 | What it checks: If today were 12/31/2026, the 11/9 and 11/16 reports (more than 28 days old) are left out. Why it matters: Riders would be warned about construction that has likely finished. |
+| `test_rag_down_gives_no_notices_and_is_logged` | 1 | What it checks: When rag can't be reached, there are no notices and a rag_failed event is logged. Why it matters: A rag outage would otherwise break the chat, and the team wouldn't see it in the logs. |
 
 #### `src/api/tests/test_ratelimit.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_per_minute_cap_then_room_again_after_a_minute` | 1 | per minute cap then room again after a minute |
-| `test_per_day_cap_resets_the_next_day` | 1 | per day cap resets the next day |
-| `test_refused_chat_does_not_count` | 1 | refused chat does not count |
-| `test_chat_answers_429_over_the_limit` | 1 | Over the limit, /chat answers 429 with a message for the page, and never calls Gemini or the services. |
-| `test_health_is_not_limited` | 1 | /health is never limited, so the uptime check keeps working when the chat limit is reached. |
+| `test_per_minute_cap_then_room_again_after_a_minute` | 1 | What it checks: With 2 chats a minute, the third is refused with a "minute" message, and allowed again 60 s later. Why it matters: One user could flood Gemini, or riders would stay blocked after the minute passes. |
+| `test_per_day_cap_resets_the_next_day` | 1 | What it checks: With 2 chats a day, the third is refused (even an hour later), and allowed again the next day. Why it matters: Our Gemini spending wouldn't be capped, or riders would stay blocked after the day ends. |
+| `test_refused_chat_does_not_count` | 1 | What it checks: A refused chat doesn't count toward the day; only the answered chat does. Why it matters: Riders retrying while limited would use up their daily chats without getting answers. |
+| `test_chat_answers_429_over_the_limit` | 1 | What it checks: Over the limit, /chat answers 429 with a message for the page, and never calls Gemini or the services. Why it matters: The page couldn't tell riders to wait, and refused chats would still cost Gemini and MBTA calls. |
+| `test_health_is_not_limited` | 1 | What it checks: /health still answers {"status": "ok"} when the chat limit is 0. Why it matters: The uptime check would fail when the chat limit is reached, as if the api were down. |
 
 #### `src/api/tests/test_reliability.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_score_adds_usual_times_and_combines_spreads` | 1 | score adds usual times and combines spreads |
-| `test_level_follows_the_gap_between_usual_and_latest` | 4 | level follows the gap between usual and latest |
-| `test_bus_route_takes_the_next_bus_and_shows_the_wait_and_the_ride` | 1 | Leave the SEC at 8:00 and reach the stop at 8:05 (485); the model says Bus 66 arrives 8:13 (493), latest 8:20 (500). Bus 66 leaves at 8:05, so there is no wait; Bus 86 leaves at 8:09, so a 4-minute wait, then 8:09 -> 8:16 (latest 8:23). |
-| `test_ranked_by_latest_arrival_then_usual_with_unpredicted_buses_last` | 1 | ranked by latest arrival then usual with unpredicted buses last |
-| `test_model_gets_30_seconds_and_parallel_timing_keeps_the_order` | 1 | The model gets 30 s (a sleeping model takes about 30 s to start); timing the buses at once gives the same routes in order. |
-| `test_a_failed_call_is_tried_once_more` | 1 | The requests below are the MBTA schedule and the model call for Bus 66, then for Bus 86. |
-| `test_model_down_times_each_bus_by_the_timetable` | 1 | Reach the stop at 8:05 (485); the timetable has Bus 66 at the Upper Busway at 8:12 (492) and Bus 86 at 8:15 (495) |
-| `test_mbta_down_leaves_walking_and_lists_the_buses_as_unavailable` | 1 | mbta down leaves walking and lists the buses as unavailable |
-| `test_no_bus_and_a_long_walk_give_no_routes_and_ask_nothing` | 1 | No bus connects Kendall Square and Waltham Center, and walking takes well over the 60-minute cap |
-| `test_times_before_3am_count_as_late_that_night` | 5 | times before 3am count as late that night |
-| `test_service_times_keep_the_date` | 3 | The MBTA's format (with seconds) and the model's (minutes only); Tuesday times keep their date |
-| `test_departures_ask_for_the_service_day_timetable_after_midnight` | 1 | departures ask for the service day timetable after midnight |
-| `test_model_gets_the_trip_and_next_date_after_midnight` | 1 | model gets the trip and next date after midnight |
-| `test_service_day_follows_the_boston_clock` | 8 | Boston time decides the day: 10 PM Monday in Boston is already Tuesday in UTC. Without a time zone the fake clock gives UTC, like a Cloud Run server. Times are UTC; Boston is UTC-5 in November. |
-| `test_the_given_date_is_used_for_every_request_in_a_trip` | 1 | the given date is used for every request in a trip |
-| `test_model_and_rag_addresses_come_from_settings` | 1 | MODEL_URL and RAG_URL are read when the files load, so they are reloaded here |
-| `test_every_kind_of_bad_mbta_answer_leaves_the_bus_unavailable` | 3 | Each kind of bad MBTA answer is caught: an HTTP error (like its 429 when we go over its keyless limit), an answer that isn't JSON, and JSON without the fields we read. The bus is listed as unavailable, and the failure is logged. |
-| `test_whole_walk_comes_from_the_router_and_is_asked_once` | 1 | Walking the whole way comes from the walking router (25 min between the SEC and Widener in the fake), along its path, and is asked for only once per pair of places; the walk back comes from the same answer. |
-| `test_whole_walk_falls_back_to_the_estimate_when_the_router_is_down` | 1 | Without the router, the straight-line estimate (23 min) and a straight line; it's asked again next time. |
-| `test_a_connection_is_timed_bus_by_bus` | 1 | a connection is timed bus by bus |
-| `test_a_tight_connection_says_so_and_is_rated_low` | 1 | If the 70 left at 8:48, a late 66 (8:49, plus the 1-minute walk) would miss it: the connection is tight. |
-| `test_a_connection_with_no_more_buses_is_finished` | 2 | With no more first buses that night, or no second bus after the first arrives, the connection is finished for the night. |
-| `test_a_connection_is_unavailable_when_the_mbta_fails` | 1 | The MBTA failing during a connection leaves it unavailable, like a single bus. |
-| `test_mbta_key_is_sent_only_when_set` | 1 | With an MBTA key set (MBTA_API_KEY, from Secret Manager on Cloud Run), the schedule lookups send it; without, they don't. |
+| `test_score_adds_usual_times_and_combines_spreads` | 1 | What it checks: Usual time adds the legs' usual times; latest adds their spreads combined (square root), rounded. Why it matters: Riders would see wrong usual and latest times, and wrong reliability levels. |
+| `test_level_follows_the_gap_between_usual_and_latest` | 4 | What it checks: The gap between usual and latest sets the level: 3 or less High, 4 to 7 Medium, 8 or more Low. Why it matters: Riders would be told a shaky route is reliable, or the other way round. |
+| `test_bus_route_takes_the_next_bus_and_shows_the_wait_and_the_ride` | 1 | What it checks: At 8:00, Bus 66 (8:05) has no wait, Bus 86 (8:09) a 4-min wait; MBTA and model get right stop, time. Why it matters: Riders would see wrong waits and ride times, or the model would be asked about the wrong bus. |
+| `test_ranked_by_latest_arrival_then_usual_with_unpredicted_buses_last` | 1 | What it checks: Routes are ranked by latest arrival, then usual time, with buses the model couldn't predict last. Why it matters: The recommended route might not be the one most likely to get riders there on time. |
+| `test_model_gets_30_seconds_and_parallel_timing_keeps_the_order` | 1 | What it checks: The MBTA gets 5 s and the model 30 s; timing the buses at once gives the same routes, same order. Why it matters: A sleeping model takes about 30 s to start, so a shorter wait fails; parallel must not reorder routes. |
+| `test_a_failed_call_is_tried_once_more` | 1 | What it checks: When the model fails once, it's asked again (MBTA, model, model) and Bus 66 still gets Medium. Why it matters: One short network blip would turn a predicted bus into a timetable-only one. |
+| `test_model_down_times_each_bus_by_the_timetable` | 1 | What it checks: Model down: each bus is timed by the timetable (66 at 8:12, 86 at 8:15), with no level, and logged. Why it matters: Riders would lose bus options whenever the model is down, instead of getting timetable times. |
+| `test_mbta_down_leaves_walking_and_lists_the_buses_as_unavailable` | 1 | What it checks: With the MBTA down, only the walk is left, both buses are unavailable, and each failure is logged. Why it matters: An MBTA outage would crash planning, or wrongly say the buses are finished for the night. |
+| `test_no_bus_and_a_long_walk_give_no_routes_and_ask_nothing` | 1 | What it checks: Kendall Sq to Waltham Center (no bus, walk over 60-min cap) gives no routes, only asks for the walk. Why it matters: Riders would be offered an hours-long walk, and we'd call the MBTA and model for nothing. |
+| `test_times_before_3am_count_as_late_that_night` | 5 | What it checks: Clock times before 3 AM count as late that night (00:30 is minute 1470) and turn back the same. Why it matters: Late-night trips would be put on the wrong day and get the wrong buses. |
+| `test_service_times_keep_the_date` | 3 | What it checks: MBTA (with seconds) and model (minutes only) times become service minutes; Tuesday keeps its date. Why it matters: Buses after midnight would look like they leave before the trip starts. |
+| `test_departures_ask_for_the_service_day_timetable_after_midnight` | 1 | What it checks: At 00:34 the MBTA is asked for Monday's timetable at 24:34; a bus ending its trip (None) is skipped. Why it matters: After midnight riders would get the next day's buses, or none at all. |
+| `test_model_gets_the_trip_and_next_date_after_midnight` | 1 | What it checks: At 00:12 the model is asked about 2026-11-03T00:12 (next date); its answer becomes minutes 1461, 1468. Why it matters: The model would predict for the wrong day, giving wrong late-night arrival times. |
+| `test_service_day_follows_the_boston_clock` | 8 | What it checks: The service day and "today" or "tomorrow" follow the Boston clock, even on a UTC server clock. Why it matters: On Cloud Run (UTC), 10 PM Monday is already Tuesday, so riders would get the wrong day's timetable. |
+| `test_the_given_date_is_used_for_every_request_in_a_trip` | 1 | What it checks: Every MBTA and model request in a trip uses the given service date (2026-11-02). Why it matters: Parts of one trip could be timed against different days' timetables. |
+| `test_model_and_rag_addresses_come_from_settings` | 1 | What it checks: MODEL_URL and RAG_URL come from settings (read at load, so reloaded), else the Docker network names. Why it matters: The api would call the wrong model or rag address on Cloud Run or in Docker. |
+| `test_every_kind_of_bad_mbta_answer_leaves_the_bus_unavailable` | 3 | What it checks: An MBTA HTTP error (like 429), non-JSON, or JSON missing fields leaves both buses unavailable, logged. Why it matters: One bad MBTA answer (like going over its keyless limit) would crash the whole chat. |
+| `test_whole_walk_comes_from_the_router_and_is_asked_once` | 1 | What it checks: The whole walk (25 min, SEC to Widener) comes from the walking router, asked once for both directions. Why it matters: Riders would get rough walk times, and we'd call the router more than needed. |
+| `test_whole_walk_falls_back_to_the_estimate_when_the_router_is_down` | 1 | What it checks: Router down: the walk uses the straight-line estimate (23 min) and line; router is asked next time. Why it matters: A router outage would leave no walking option, or the estimate would stick after the router is back. |
+| `test_a_connection_is_timed_bus_by_bus` | 1 | What it checks: The 66 then 70 connection is timed leg by leg (usual 62, latest 76, Low); the 70 is asked after 8:42. Why it matters: Riders changing buses would see wrong waits and arrival times, or a second bus they can't catch. |
+| `test_a_tight_connection_says_so_and_is_rated_low` | 1 | What it checks: If the 70 leaves at 8:48, a late 66 (8:49, plus 1-min walk) misses it; the wait says so, rated Low. Why it matters: Riders would trust a connection that often fails and get stranded at the change stop. |
+| `test_a_connection_with_no_more_buses_is_finished` | 2 | What it checks: With no more first buses that night, or no second bus after the first arrives, it's finished. Why it matters: Riders would be offered a connection that can't be made that night. |
+| `test_a_connection_is_unavailable_when_the_mbta_fails` | 1 | What it checks: The MBTA failing during a connection leaves it unavailable, like a single bus. Why it matters: An MBTA outage would crash planning, or wrongly call the connection finished for the night. |
+| `test_mbta_key_is_sent_only_when_set` | 1 | What it checks: With MBTA_API_KEY set (Secret Manager on Cloud Run), lookups send it as X-api-key; else they don't. Why it matters: Without the key the deployed api would hit the MBTA's lower keyless limit and get 429s. |
 
 #### `src/api/tests/test_system.py` (System)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_a_question_shows_the_reply_routes_sources_and_map` | 1 | While the api works, a thinking bubble shows and Send is disabled; then the reply, its sources, the routes under it, and a map that opens and closes. |
-| `test_route_details` | 1 | Clicking a route selects it, and Details shows its steps; Back returns to the chat. |
-| `test_reply_without_routes_adds_no_results_and_new_chat_clears` | 1 | A reply without routes (one place missing) adds no results; earlier results stay; New chat clears everything. |
-| `test_errors_get_their_own_message` | 2 | A server error and the chat limit each get their own message, and Send works again afterwards. |
-| `test_a_trip_with_a_stop_shows_one_block_per_leg` | 1 | A trip with a stop shows one results block per leg, each labeled and with its own map. |
-| `test_a_connection_shows_both_buses_on_the_map` | 1 | A two-bus trip draws both bus parts on its map: the walking line, two bus lines, and the start and end circles. |
-| `test_new_chat_while_waiting_cancels_the_question` | 1 | New chat works while a question is still being answered: it clears at once, and the late answer never appears. |
-| `test_coverage_lists_every_route_the_api_offers` | 1 | The Coverage button opens the areas we serve; every route the api offers appears there and no other, and the count at the top matches. Back returns to the chat. |
-| `test_be_there_by_marks_each_route` | 1 | "Need to be there by": each route says whether it makes it, from its usual and latest arrival, and the summary names the safest route. Leaving at 8:00, Bus 66 arrives 8:18-8:25, Walk 8:25-8:27, Bus 86 8:21-8:28 (conftest.py). |
-| `test_follow_ups_and_recent_trips` | 1 | The follow-up buttons under the answer send a follow-up question; the trip is remembered on the start screen. |
-| `test_shared_link_asks_its_question` | 1 | A shared link asks its question as soon as the page opens. |
-| `test_race_the_routes` | 1 | The race puts a dot on the map for every route plus the selected route's "latest" dot, and labels each on arrival. |
-| `test_details_journey_times` | 1 | Details shows the journey with the clock time of each step and the arrival range. |
-| `test_weather_alerts_and_route_lines` | 1 | The side cards: the weather now, the next hours, the trip's weather (with the heavy-snow note from our data), and, once there is a trip, the MBTA alerts on its routes only (a delay on the 66; not the one on Bus 1). Each route also gets the assistant's line, and the 66's mentions its alert. |
-| `test_side_cards_when_their_services_are_down` | 1 | The MBTA alerts and the forecast can't be reached: each card says so, and the chat still works. |
+| `test_a_question_shows_the_reply_routes_sources_and_map` | 1 | What it checks: a thinking bubble shows and Send is off while waiting; then the reply, its source, routes and a map. Why it matters: this is the main chat flow riders use; if it broke the page would be useless. |
+| `test_route_details` | 1 | What it checks: clicking a route selects it, Details shows its steps, and Back returns to the chat. Why it matters: riders use Details to see where to walk and which bus to take. |
+| `test_reply_without_routes_adds_no_results_and_new_chat_clears` | 1 | What it checks: a reply without routes (start missing) adds no results, earlier results stay, and New chat clears all. Why it matters: riders must not lose earlier routes on a follow-up, and New chat must really start over. |
+| `test_errors_get_their_own_message` | 2 | What it checks: a server error (500) and the chat limit (429) each show their own message, and Send works again after. Why it matters: riders know whether to retry now or wait, and aren't stuck with a dead Send button. |
+| `test_a_trip_with_a_stop_shows_one_block_per_leg` | 1 | What it checks: a trip with a stop shows one results block per leg, each labeled ("Leg 1 of 2") and with its own map. Why it matters: riders need to tell each leg's routes and map apart. |
+| `test_a_connection_shows_both_buses_on_the_map` | 1 | What it checks: a two-bus trip's map draws the walking line, both bus lines, and the start and end circles. Why it matters: riders need to see where they change buses. |
+| `test_new_chat_while_waiting_cancels_the_question` | 1 | What it checks: New chat while a question is being answered clears at once, and the late answer never appears. Why it matters: an old answer popping into a fresh chat would confuse riders. |
+| `test_coverage_lists_every_route_the_api_offers` | 1 | What it checks: Coverage lists every route the api offers and no other, the count at the top matches, and Back works. Why it matters: riders must not be told we cover a route we don't, or miss one we do. |
+| `test_be_there_by_marks_each_route` | 1 | What it checks: "Need to be there by" rates routes by usual and latest arrival, names the safest, rejects far times. Why it matters: riders with a class or meeting need a route that gets them there even when it runs late. |
+| `test_follow_ups_and_recent_trips` | 1 | What it checks: the follow-up buttons send a follow-up question (Trip back), and the trip is kept on the start screen. Why it matters: riders can ask for the trip back or repeat a trip in one click. |
+| `test_shared_link_asks_its_question` | 1 | What it checks: a shared link (?q=...) asks its question as soon as the page opens and shows the routes. Why it matters: a shared link that didn't ask would land people on an empty chat. |
+| `test_race_the_routes` | 1 | What it checks: the race puts a dot per route plus the selected route's "latest" dot, and labels each on arrival. Why it matters: the race shows riders how the routes really compare; wrong dots or order would mislead them. |
+| `test_details_journey_times` | 1 | What it checks: Details shows each step's clock time (from 8:00) and the arrival range (9 in 10 trips by 8:25 AM). Why it matters: riders plan by clock times, so wrong ones could make them miss the bus. |
+| `test_weather_alerts_and_route_lines` | 1 | What it checks: weather now, next hours and at trip time (heavy-snow note), and only alerts on the trip's routes. Why it matters: riders see snow and their own routes' delays (the 66's, noted in its line), not Bus 1's. |
+| `test_side_cards_when_their_services_are_down` | 1 | What it checks: when the MBTA alerts and the forecast can't be reached, each card says so and the chat still works. Why it matters: a side service failing must not stop riders from getting routes. |
 
 ### `src/data/tests`
 
@@ -181,57 +192,57 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_normalize_route_strips_padding` | 1 | normalize route strips padding |
-| `test_read_month_keeps_only_our_routes` | 1 | read month keeps only our routes |
-| `test_add_times_rolls_past_midnight_to_next_day` | 1 | add times rolls past midnight to next day |
-| `test_add_times_raw_clock_is_boston_time_with_daylight_saving` | 1 | add times raw clock is boston time with daylight saving |
-| `test_add_times_utc_months` | 1 | add times utc months |
-| `test_add_times_daylight_saving_hour_that_happens_twice_is_dropped` | 1 | add times daylight saving hour that happens twice is dropped |
-| `test_check_clock_passes_a_month_on_the_right_clock` | 1 | check clock passes a month on the right clock |
-| `test_check_clock_stops_a_month_on_the_wrong_clock` | 1 | check clock stops a month on the wrong clock |
-| `test_add_times_converts_headway_to_minutes_and_keeps_early_buses_negative` | 1 | add times converts headway to minutes and keeps early buses negative |
-| `test_apply_rules_counts_every_rule` | 1 | apply rules counts every rule |
-| `test_apply_rules_keeps_early_buses_and_rows_with_blanked_gaps` | 1 | apply rules keeps early buses and rows with blanked gaps |
-| `test_check_clock_uses_the_typical_route_not_the_earliest` | 1 | With many routes, one that starts unusually early (03:00) mustn't stop a month on the right clock: the check uses the median across routes of each route's first weekday bus. |
+| `test_normalize_route_strips_padding` | 1 | What it checks: route ids like "01" and " 66 " become "1" and "66". Why it matters: otherwise padded ids wouldn't match our route list and those buses would vanish from training data. |
+| `test_read_month_keeps_only_our_routes` | 1 | What it checks: read_month keeps only our routes ("01" counts as route 1) and keeps stop ids as text. Why it matters: other routes would bloat the data, and numeric stop ids would lose leading zeros and break joins. |
+| `test_add_times_rolls_past_midnight_to_next_day` | 1 | What it checks: a bus at 00:30 on the raw clock lands on the next day, with the right delay, hour and weekday. Why it matters: late-night buses would be a day off, giving the model wrong hour and weekday features. |
+| `test_add_times_raw_clock_is_boston_time_with_daylight_saving` | 1 | What it checks: raw times are Boston wall-clock time: noon raw is noon in both January (EST) and October (EDT). Why it matters: a fixed UTC-5 clock would put every summer bus an hour late, and the model would learn wrong times. |
+| `test_add_times_utc_months` | 1 | What it checks: months published in true UTC (2026-01) are read as UTC, so 09:37 raw becomes the 04:37 AM bus. Why it matters: reading a UTC month as Boston time would shift a whole month of buses by five hours. |
+| `test_add_times_daylight_saving_hour_that_happens_twice_is_dropped` | 1 | What it checks: a bus at 01:30 on Nov 2, 2025 (an hour that happens twice) gets no scheduled time. Why it matters: guessing the wrong 01:30 would give that bus a delay an hour off. |
+| `test_check_clock_passes_a_month_on_the_right_clock` | 1 | What it checks: a month whose first weekday bus is 04:37 Boston time passes check_clock. Why it matters: a false alarm would stop the monthly pipeline on good data. |
+| `test_check_clock_stops_a_month_on_the_wrong_clock` | 1 | What it checks: a UTC month read as Boston time (first bus at 09:37) raises an error; read as UTC it passes. Why it matters: a month on the wrong clock would put every bus hours off and train the model on bad times. |
+| `test_add_times_converts_headway_to_minutes_and_keeps_early_buses_negative` | 1 | What it checks: headway goes from seconds to minutes, and an early bus keeps a negative delay (-3), not clipped to 0. Why it matters: clipping early buses to zero would hide early departures and bias the model's delay predictions. |
+| `test_apply_rules_counts_every_rule` | 1 | What it checks: apply_rules drops duplicates, unclear DST times, missing trip ids and actuals, and counts each. Why it matters: the manifest counts are how we spot bad data; wrong counts would hide a broken month. |
+| `test_apply_rules_keeps_early_buses_and_rows_with_blanked_gaps` | 1 | What it checks: early buses and real 75-min schedule gaps are kept; a 7-hour headway is blanked but its row is kept. Why it matters: dropping good rows would shrink training data, and fake 7-hour waits would skew headway features. |
+| `test_check_clock_uses_the_typical_route_not_the_earliest` | 1 | What it checks: one route starting early (03:00) doesn't stop a right-clock month: it uses the median route. Why it matters: one odd early route would otherwise block a good month, while a wrong-clock month is still caught. |
 
 #### `src/data/tests/test_ingest.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_skips_download_when_csvs_exist` | 1 | skips download when csvs exist |
-| `test_downloads_and_unzips_when_empty` | 1 | downloads and unzips when empty |
-| `test_failed_download_leaves_no_csvs` | 1 | failed download leaves no csvs |
-| `test_download_is_tried_again_after_a_failure` | 1 | A network blip: the download fails twice (once cut off, leaving a broken zip), then works. The year is downloaded, after waiting 1 and 2 minutes. |
-| `test_skips_download_when_portal_unchanged` | 1 | skips download when portal unchanged |
-| `test_republished_year_is_downloaded_again` | 1 | republished year is downloaded again |
-| `test_missing_months_are_downloaded_again` | 1 | missing months are downloaded again |
-| `test_offline_keeps_files_on_disk` | 1 | offline keeps files on disk |
-| `test_unknown_year_raises` | 1 | unknown year raises |
-| `test_read_source_for_hand_added_csvs` | 1 | read source for hand added csvs |
-| `test_permanent_http_error_is_not_retried` | 1 | A permanent error (404: the item is gone) isn't tried again: waiting 7 minutes wouldn't help. |
+| `test_skips_download_when_csvs_exist` | 1 | What it checks: when CSVs are already on disk without a SOURCE.json (added by hand), nothing is downloaded. Why it matters: otherwise every run would re-download a large zip, and hand-added samples would be overwritten. |
+| `test_downloads_and_unzips_when_empty` | 1 | What it checks: with no CSVs, the year is downloaded, unzipped, the zip removed, and SOURCE.json written. Why it matters: without this the pipeline has no raw data, and no record of which portal copy it came from. |
+| `test_failed_download_leaves_no_csvs` | 1 | What it checks: a download that keeps failing is tried 4 times (waits 1, 2, 4 min) and leaves no partial CSVs. Why it matters: a half-downloaded year would look complete and the model would train on missing months. |
+| `test_download_is_tried_again_after_a_failure` | 1 | What it checks: a download that fails twice (once cut off as a broken zip) is retried and works after 1 and 2 min. Why it matters: a short network blip would otherwise cost the whole monthly run. |
+| `test_skips_download_when_portal_unchanged` | 1 | What it checks: a downloaded year is not downloaded again when the portal's modified time matches SOURCE.json. Why it matters: re-downloading the same year every month would waste time and bandwidth. |
+| `test_republished_year_is_downloaded_again` | 1 | What it checks: when the MBTA re-publishes a year, the new copy replaces the old files and SOURCE.json. Why it matters: the model would keep training on an outdated copy of the data. |
+| `test_missing_months_are_downloaded_again` | 1 | What it checks: a finished year with only 11 of 12 monthly CSVs is downloaded again. Why it matters: a deleted month would silently leave a gap in the training data. |
+| `test_offline_keeps_files_on_disk` | 1 | What it checks: when the portal can't be reached, the 12 CSVs already on disk are used and nothing is downloaded. Why it matters: being offline would otherwise fail the run even though the data is already there. |
+| `test_unknown_year_raises` | 1 | What it checks: asking for a year with no known download (1999) raises an error naming the year. Why it matters: the pipeline would otherwise carry on with no data instead of failing clearly. |
+| `test_read_source_for_hand_added_csvs` | 1 | What it checks: with no SOURCE.json, read_source returns a note saying the CSVs were added by hand. Why it matters: the manifest would otherwise have no record of where the raw data came from. |
+| `test_permanent_http_error_is_not_retried` | 1 | What it checks: a permanent HTTP error (404: the item is gone) fails at once, with no retries or waits. Why it matters: waiting 7 minutes wouldn't help, it would only delay the failed run and its alert. |
 
 #### `src/data/tests/test_pipeline.py` (Integration)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_pipeline_on_sample` | 1 | pipeline on sample |
-| `test_rerun_with_same_data_skips` | 1 | rerun with same data skips |
-| `test_no_data_and_no_download_source_exits_with_error` | 1 | no data and no download source exits with error |
-| `test_window_years_cover_the_latest_complete_months` | 1 | window years cover the latest complete months |
-| `test_window_keeps_the_latest_months_across_years` | 1 | window keeps the latest months across years |
-| `test_window_mode_on_sample` | 1 | window mode on sample |
-| `test_newest_year_problems` | 3 | The newest year of the window, three ways (Dec 2026: the window is 2025 and 2026). Not published yet: skipped, the window ends in 2025. Its download fails but last month's files are on disk: those are used (dropping 2026 would train on older data than the live model). It fails and nothing is on disk: the step fails. |
+| `test_pipeline_on_sample` | 1 | What it checks: main() on the real October 2025 sample writes a manifest with the expected row counts and date range. Why it matters: this is the end-to-end check that cleaning still gives the model the right rows. |
+| `test_rerun_with_same_data_skips` | 1 | What it checks: running main() twice on the same data keeps the first snapshot (created_at unchanged). Why it matters: otherwise every run would rewrite the same snapshot and downstream steps would retrain for nothing. |
+| `test_no_data_and_no_download_source_exits_with_error` | 1 | What it checks: with no CSVs and no known download (year 1999), main() exits with code 1. Why it matters: a non-zero exit stops docker compose before the model trains on nothing. |
+| `test_window_years_cover_the_latest_complete_months` | 1 | What it checks: window_years lists the years covering the latest 12 complete months: Dec 2026 gives 2025 and 2026. Why it matters: a wrong year list would download the wrong data or miss the newest months. |
+| `test_window_keeps_the_latest_months_across_years` | 1 | What it checks: pick_window keeps the latest 12 monthly files across years (Nov 2025 to Oct 2026). Why it matters: the model would train on older months or on more or fewer than 12 months. |
+| `test_window_mode_on_sample` | 1 | What it checks: in window mode, main() finds the 2025-10 sample by its name and cleans it to the same 46 rows. Why it matters: the monthly scheduled run uses window mode, so it must clean the same as a single-year run. |
+| `test_newest_year_problems` | 3 | What it checks: newest year not published: skipped; download fails with files on disk: used; with none: exit 1. Why it matters: dropping on-disk data would train on older data than the live model; with nothing, it must fail. |
 
 #### `src/data/tests/test_snapshot.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_file_sha256_matches_hashlib` | 1 | file sha256 matches hashlib |
-| `test_same_inputs_give_same_id_in_any_file_order` | 1 | same inputs give same id in any file order |
-| `test_any_changed_input_gives_a_new_id` | 1 | any changed input gives a new id |
-| `test_snapshot_without_manifest_counts_as_missing` | 1 | snapshot without manifest counts as missing |
-| `test_snapshot_without_data_file_counts_as_missing` | 1 | snapshot without data file counts as missing |
-| `test_write_snapshot_then_exists_and_latest` | 1 | write snapshot then exists and latest |
+| `test_file_sha256_matches_hashlib` | 1 | What it checks: file_sha256 gives the same hash as hashlib's sha256 for the file's bytes. Why it matters: a wrong hash would break snapshot ids, so changed raw data might not make a new snapshot. |
+| `test_same_inputs_give_same_id_in_any_file_order` | 1 | What it checks: the same sources, settings and code give the same snapshot id, in any file order. Why it matters: otherwise identical data would get a new id and the pipeline would redo work and retrain for nothing. |
+| `test_any_changed_input_gives_a_new_id` | 1 | What it checks: changing a file hash, the settings, the cleaning version or clean.py itself gives a new snapshot id. Why it matters: otherwise changed data or rules would reuse an old snapshot and the model would train on stale data. |
+| `test_snapshot_without_manifest_counts_as_missing` | 1 | What it checks: a snapshot folder with no manifest (e.g. a crashed run) doesn't count as existing. Why it matters: a half-written snapshot would be skipped as done and the model would read incomplete data. |
+| `test_snapshot_without_data_file_counts_as_missing` | 1 | What it checks: a snapshot whose stop_events.parquet was deleted doesn't count as existing. Why it matters: the pipeline would skip rebuilding it and training would fail on a missing file. |
+| `test_write_snapshot_then_exists_and_latest` | 1 | What it checks: write_snapshot saves the data and a manifest, and mark_latest points LATEST at it. Why it matters: the model step reads LATEST to find its data; a bad pointer would train on the wrong snapshot. |
 
 ### `src/model-deploy/tests`
 
@@ -239,49 +250,50 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_bus_at_a_stop_reads_its_delay_there` | 1 | bus at a stop reads its delay there |
-| `test_bus_between_stops_uses_the_middle_of_the_two_scheduled_times` | 1 | bus between stops uses the middle of the two scheduled times |
-| `test_no_live_reading_when_not_out_waiting_at_the_start_or_already_past` | 3 | no live reading when not out waiting at the start or already past |
-| `test_weather_failure_gives_none` | 1 | weather failure gives none |
-| `test_mbta_down_still_predicts_without_live_data` | 1 | mbta down still predicts without live data |
-| `test_live_reading_changes_the_prediction` | 1 | live reading changes the prediction |
-| `test_confirmed_not_started_uses_the_live_forest` | 1 | confirmed not started uses the live forest |
-| `test_not_started_rules` | 1 | not started rules |
-| `test_far_ahead_uses_no_live_data` | 1 | far ahead uses no live data |
-| `test_nearest_forest` | 8 | nearest forest |
-| `test_a_failing_source_is_paused_then_tried_again` | 1 | a failing source is paused then tried again |
-| `test_success_resets_the_failure_count` | 1 | success resets the failure count |
-| `test_mbta_paused_still_predicts_without_live_data` | 1 | mbta paused still predicts without live data |
+| `test_bus_at_a_stop_reads_its_delay_there` | 1 | What it checks: A bus stopped at a stop is late by its last update minus that stop's scheduled time (3.5 min here). Why it matters: A wrong live delay would push every near-term prediction for that bus early or late. |
+| `test_bus_between_stops_uses_the_middle_of_the_two_scheduled_times` | 1 | What it checks: A bus between two stops is compared with the middle of their scheduled times (3.5 min early here). Why it matters: Without it, buses in transit would read as too late or too early and skew the live prediction. |
+| `test_no_live_reading_when_not_out_waiting_at_the_start_or_already_past` | 3 | What it checks: No bus, a bus still waiting at the first stop, or a bus already at the rider's stop gives no reading. Why it matters: A reading unlike training, or from a bus that already left, would give riders wrong times. |
+| `test_weather_failure_gives_none` | 1 | What it checks: If the weather call raises an error, weather_at() returns None instead of raising. Why it matters: A weather outage must not break the answer, since weather is only extra info for the rider. |
+| `test_mbta_down_still_predicts_without_live_data` | 1 | What it checks: When MBTA errors, predict() still answers from the no-live forest, 10 min ahead, with no reading. Why it matters: Riders still get a time when MBTA is down, and a failed reading is not mistaken for "not started". |
+| `test_live_reading_changes_the_prediction` | 1 | What it checks: A live reading of a bus 15 min late predicts over 5 min more delay than a reading of one on time. Why it matters: If live data did not move the prediction, riders would get no benefit from knowing where the bus is. |
+| `test_confirmed_not_started_uses_the_live_forest` | 1 | What it checks: When MBTA shows the trip has not started, status is "not started" and the 15-min forest answers. Why it matters: In training an empty reading meant "not started", so the live forest is right here and more accurate. |
+| `test_not_started_rules` | 1 | What it checks: not_started() is true for a bus waiting at the first stop, false mid-route or with no bus when due. Why it matters: Calling a missing bus "not started" would send a failed reading to a live forest and skew the time. |
+| `test_far_ahead_uses_no_live_data` | 1 | What it checks: A trip days ahead never calls MBTA and is answered by the forest without live data. Why it matters: Calling MBTA for far-off trips wastes our 20-a-minute MBTA limit and slows answers for nothing. |
+| `test_nearest_forest` | 8 | What it checks: pick_forest() rounds minutes ahead up to the 5, 15 or 30 forest, and past 30 min uses "none". Why it matters: Rounding the wrong way uses a forest expecting fresher data, and the 80% ranges stop holding. |
+| `test_a_failing_source_is_paused_then_tried_again` | 1 | What it checks: After 3 MBTA failures in a row, calls pause (weather unaffected), then go out again after the pause. Why it matters: Without it every rider waits a 4 s timeout while MBTA is down, or MBTA is never tried again. |
+| `test_success_resets_the_failure_count` | 1 | What it checks: A successful MBTA call marks MBTA ok and resets its failures-in-a-row count to 0. Why it matters: Old failures would otherwise pause a working MBTA, and /health would keep showing it as failing. |
+| `test_mbta_paused_still_predicts_without_live_data` | 1 | What it checks: While MBTA calls are paused, predict() still answers, with status "unknown" and the no-live forest. Why it matters: Riders must still get a prediction while MBTA is paused, not an error. |
 
 #### `src/model-deploy/tests/test_predict.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_predicts_both_stops_with_ranges` | 1 | predicts both stops with ranges |
-| `test_naive_time_is_boston_time` | 1 | naive time is boston time |
-| `test_one_result_per_trip_in_order` | 1 | one result per trip in order |
-| `test_wrong_direction_is_rejected` | 1 | wrong direction is rejected |
-| `test_missing_field_is_rejected` | 1 | missing field is rejected |
+| `test_predicts_both_stops_with_ranges` | 1 | What it checks: A trip gets predictions at both stops, each inside its range, with arrival after departure. Why it matters: This is what riders see; a time outside its own range or arriving before leaving is nonsense. |
+| `test_naive_time_is_boston_time` | 1 | What it checks: A scheduled time sent without a time zone is read as Boston time (-04:00 in October). Why it matters: Reading it as UTC would shift every prediction by 4 or 5 hours and pick the wrong bus. |
+| `test_one_result_per_trip_in_order` | 1 | What it checks: Two trips sent together return two results in the same order they were sent. Why it matters: The api matches answers to trips by position; a mix-up would show riders the wrong bus's times. |
+| `test_wrong_direction_is_rejected` | 1 | What it checks: Swapping the start and end stops raises ValueError saying the route does not go from 76123 that way. Why it matters: Riders should get a clear error, not a made-up prediction for a ride the bus does not make. |
+| `test_missing_field_is_rejected` | 1 | What it checks: A trip missing scheduled raises ValueError naming the missing field. Why it matters: A bad request should fail clearly instead of crashing deeper in the code with a confusing error. |
 | `test_lookups_come_from_the_model_folder` | 1 | Stop details and ride times are read from LIVE_MODEL_DIR with the forests, never from the image. |
+| `test_sample_model_in_git_predicts` | 1 | What it checks: The sample model in git (sample_model/) loads and predicts a real 30-route trip with a range. Why it matters: `docker compose up` serves it on a fresh clone; if it went out of step with the code, the local app would break for anyone without access to the bucket. |
 
 #### `src/model-deploy/tests/test_predlog.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_each_prediction_is_logged_to_the_folder` | 1 | each prediction is logged to the folder |
-| `test_logging_problems_never_fail_a_prediction` | 1 | logging problems never fail a prediction |
-| `test_no_folder_means_stdout_only` | 1 | no folder means stdout only |
+| `test_each_prediction_is_logged_to_the_folder` | 1 | What it checks: A prediction writes one .jsonl file with departure and arrival records matching the rider's answer. Why it matters: The monthly pipeline grades the model from these records; without them we can't measure it. |
+| `test_logging_problems_never_fail_a_prediction` | 1 | What it checks: If the log folder can't be written (a file is in the way), predict() still returns a prediction. Why it matters: A full or broken log bucket must never stop riders from getting their bus times. |
+| `test_no_folder_means_stdout_only` | 1 | What it checks: Without PREDICTION_LOG_DIR, the records still go to stdout as one "predictions" JSON line. Why it matters: Cloud Logging reads stdout, so predictions stay on record even when no log folder is set. |
 
 #### `src/model-deploy/tests/test_serve.py` (Integration)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_health` | 1 | health |
-| `test_health_is_degraded_but_up_when_an_outside_api_failed` | 1 | health is degraded but up when an outside api failed |
-| `test_dependencies_probe_reports_each_source` | 1 | dependencies probe reports each source |
-| `test_single_trip_and_list_both_work` | 1 | single trip and list both work |
-| `test_unknown_stop_is_400` | 1 | unknown stop is 400 |
-| `test_bad_request_shape_is_422` | 1 | bad request shape is 422 |
+| `test_health` | 1 | What it checks: GET /health says ok, gives the fixture model's version and reports both mbta and weather. Why it matters: Docker Compose and the pipeline's promote step use /health to know the right model is up. |
+| `test_health_is_degraded_but_up_when_an_outside_api_failed` | 1 | What it checks: After an MBTA failure, /health still returns HTTP 200 but says "degraded" and shows the last error. Why it matters: The service still answers without MBTA, so it must stay up, but the failure should be visible. |
+| `test_dependencies_probe_reports_each_source` | 1 | What it checks: /health/dependencies, with both APIs offline, says degraded with mbta and weather not ok. Why it matters: This is how we check by hand or from an uptime check whether MBTA or weather is reachable. |
+| `test_single_trip_and_list_both_work` | 1 | What it checks: POST /predict accepts one trip or a list, and answers with weather None when weather is down. Why it matters: The api sends both shapes; rejecting one, or failing without weather, leaves riders with no times. |
+| `test_unknown_stop_is_400` | 1 | What it checks: POST /predict with an unknown start stop returns HTTP 400. Why it matters: A bad stop is the caller's mistake; a 500 would look like a server crash and hide the real problem. |
+| `test_bad_request_shape_is_422` | 1 | What it checks: POST /predict with required fields missing returns HTTP 422. Why it matters: Bad requests are stopped before the model runs, with a clear error instead of a crash. |
 
 ### `src/model-training/tests`
 
@@ -289,18 +301,18 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_gate_promotes_a_model_that_is_as_good_and_well_calibrated` | 1 | gate promotes a model that is as good and well calibrated |
-| `test_gate_keeps_the_live_model_when_a_forest_is_worse_or_off_80` | 1 | gate keeps the live model when a forest is worse or off 80 |
-| `test_conformal_shift_makes_the_range_hold_80_percent` | 1 | conformal shift makes the range hold 80 percent |
-| `test_grading_matches_departures_by_time_and_arrivals_by_trip` | 1 | grading matches departures by time and arrivals by trip |
-| `test_train_live_end_to_end_and_same_data_is_never_switched` | 1 | train live end to end and same data is never switched |
-| `test_same_data_with_fixed_training_code_may_replace_the_live_model` | 1 | Same data but fixed training code (the live model has an older features_version): the guard lets it through. |
-| `test_lookups_from_the_snapshot` | 1 | lookups from the snapshot |
-| `test_weekday_is_the_text_the_service_sends` | 1 | The weekday must reach the model as the same text the model service sends ("0" to "6"). The Nov 2025 - Oct 2026 snapshot stores it as a float (2.0); as text that was "2.0", so the model served from Nov 28 saw every weekday as unknown. load_snapshot() now gives "0" to "6" whatever the snapshot's type. |
-| `test_no_alert_when_the_live_model_keeps_its_promise` | 1 | The live model behaves as it promised on its test days: no alert. |
-| `test_alerts_when_predictions_get_worse` | 1 | Coverage far under 80%, MAE well above what was promised, and predictions leaning early: each raises its alert. (The weekday bug of Nov 28 would have shown as all three.) Too few graded stops are not judged. |
-| `test_wandb_problems_never_stop_training` | 1 | W&B is optional: a key with a trailing newline (as `echo` saves it) is cleaned before W&B sees it, and W&B failing (a bad key, W&B down) only prints a note, never stops training. |
-| `test_wandb_logs_a_same_data_run` | 1 | A run on the same data as the live model has a "same data" check without scores: W&B still gets every forest's scores and the summary (it once stopped at that check). |
+| `test_gate_promotes_a_model_that_is_as_good_and_well_calibrated` | 1 | What it checks: A new model goes live when it covers about 80% and is at most 0.05 min worse (MAE) than the live one. Why it matters: Otherwise good new models would never go live, and riders would keep getting older predictions. |
+| `test_gate_keeps_the_live_model_when_a_forest_is_worse_or_off_80` | 1 | What it checks: A new model is kept out if one forest has a worse MAE or its range does not cover about 80% of buses. Why it matters: A worse or badly calibrated model would go live and give riders wrong times and ranges. |
+| `test_conformal_shift_makes_the_range_hold_80_percent` | 1 | What it checks: The conformal shift widens a too-narrow range until it holds 80% of the test values. Why it matters: Without it the 80% range shown to riders would miss the bus far more often than it says. |
+| `test_grading_matches_departures_by_time_and_arrivals_by_trip` | 1 | What it checks: Grading matches a departure to its bus by timetable time, and the arrival by that same trip. Why it matters: A wrong match grades predictions against the wrong bus, so the monthly live report would be wrong. |
+| `test_train_live_end_to_end_and_same_data_is_never_switched` | 1 | What it checks: Training writes all model and lookup files; a rerun on the same snapshot never swaps the live model. Why it matters: The pipeline would break on a missing file, or swap the live model each month with no new data. |
+| `test_same_data_with_fixed_training_code_may_replace_the_live_model` | 1 | What it checks: Same data but a newer features_version than the live model is not blocked by the same-data check. Why it matters: A training-code fix (like the weekday fix) could not reach riders until a new data snapshot came in. |
+| `test_lookups_from_the_snapshot` | 1 | What it checks: stop_lookup gives each stop's details; ride_times gives ride times between stops, forward only. Why it matters: The model service uses these lookups; wrong ones would give riders wrong stops and ride times. |
+| `test_weekday_is_the_text_the_service_sends` | 1 | What it checks: load_snapshot turns the weekday into "0" to "6" text, even when the snapshot stores it as a float. Why it matters: If not, the served model sees every weekday as unknown (the Nov 28 bug) and predictions get worse. |
+| `test_no_alert_when_the_live_model_keeps_its_promise` | 1 | What it checks: No alert is raised when the live model's coverage, MAE and bias stay close to its test-day numbers. Why it matters: False alerts would make the team chase problems that are not there. |
+| `test_alerts_when_predictions_get_worse` | 1 | What it checks: Low coverage, MAE over the promise and an early bias each raise an alert; small samples are skipped. Why it matters: Without alerts a broken live model (like the Nov 28 weekday bug) would keep serving riders unnoticed. |
+| `test_wandb_problems_never_stop_training` | 1 | What it checks: The W&B key's trailing newline is stripped, and a W&B failure only prints a note instead of raising. Why it matters: A bad key or W&B being down would otherwise stop the monthly training run. |
+| `test_wandb_logs_a_same_data_run` | 1 | What it checks: W&B still gets every forest's scores and the summary when a same-data check (no scores) is present. Why it matters: Same-data runs would be missing from W&B (it once stopped at that check), so they can't be tracked. |
 
 ### `src/rag/tests`
 
@@ -308,48 +320,48 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_keeps_only_weekly_pdfs_on_the_city_site_with_their_year` | 1 | keeps only weekly pdfs on the city site with their year |
-| `test_downloads_reports_from_2022_and_records_them` | 1 | downloads reports from 2022 and records them |
-| `test_existing_pdfs_are_not_downloaded_again` | 1 | existing pdfs are not downloaded again |
-| `test_start_year_and_limit` | 1 | start year and limit |
-| `test_non_pdf_answer_fails_and_leaves_no_file` | 1 | non pdf answer fails and leaves no file |
-| `test_page_without_report_links_exits` | 1 | page without report links exits |
-| `test_fetch_retries_before_giving_up` | 1 | fetch retries before giving up |
+| `test_keeps_only_weekly_pdfs_on_the_city_site_with_their_year` | 1 | What it checks: Only "Week of" PDF links on cambridgema.gov are kept, each with its year and a cleaned-up label. Why it matters: Agendas, other sites or non-PDF pages would end up in the index and in the answers riders get. |
+| `test_downloads_reports_from_2022_and_records_them` | 1 | What it checks: By default reports from 2022 on are saved as PDFs and recorded in manifest.json with year and sha256. Why it matters: Ingest reads the manifest for each report's details, so a bad manifest breaks the rag pipeline. |
+| `test_existing_pdfs_are_not_downloaded_again` | 1 | What it checks: A second run fetches only the source page, not PDFs it already has. Why it matters: Each run would download every report again, slowing the pipeline and loading the city's site. |
+| `test_start_year_and_limit` | 1 | What it checks: --start-year and --limit keep only reports from that year and only the first N of them. Why it matters: Smoke tests and partial runs would download far more than asked. |
+| `test_non_pdf_answer_fails_and_leaves_no_file` | 1 | What it checks: An HTML answer instead of a PDF makes download exit with code 1 and leave no PDF or partial file. Why it matters: An error page saved as a PDF would be ingested as a report or break ingest later. |
+| `test_page_without_report_links_exits` | 1 | What it checks: A source page with no matching report links exits with "No matching PDF links". Why it matters: If the city moves its page, the pipeline should stop loudly instead of quietly indexing nothing new. |
+| `test_fetch_retries_before_giving_up` | 1 | What it checks: fetch tries a failing address 3 times before raising the error. Why it matters: One network hiccup would otherwise fail the whole download step. |
 
 #### `src/rag/tests/test_ingest.py` (Unit)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_chunks_are_120_words_starting_every_100` | 1 | chunks are 120 words starting every 100 |
-| `test_each_chunk_keeps_its_report_and_page` | 1 | each chunk keeps its report and page |
-| `test_rerun_skips_unchanged_reports` | 1 | rerun skips unchanged reports |
-| `test_changed_report_replaces_its_old_chunks` | 1 | changed report replaces its old chunks |
-| `test_no_pdfs_exits_with_a_hint` | 1 | no pdfs exits with a hint |
-| `test_pdf_without_text_exits` | 1 | pdf without text exits |
-| `test_index_version_is_stable_and_changes_with_any_input` | 1 | The index version ID ignores PDF order but changes with a new or changed report or different chunk settings. |
-| `test_ingest_writes_the_index_manifest` | 1 | ingest writes index_manifest.json with the version ID, report and chunk counts, and the newest report. |
-| `test_a_new_report_gives_a_new_index_version` | 1 | Adding a report and re-ingesting gives a new index version. |
-| `test_a_removed_report_leaves_the_index` | 1 | A report whose PDF was removed from raw/ is dropped from the index, so the version matches what is searchable. |
+| `test_chunks_are_120_words_starting_every_100` | 1 | What it checks: A page is split into 120-word chunks starting every 100 words (20 overlap); the last one is shorter. Why it matters: Wrong chunking would cut passages badly, so search would return less useful text to the chatbot. |
+| `test_each_chunk_keeps_its_report_and_page` | 1 | What it checks: Each chunk keeps its filename, page, report year and label, source URL and sha256. Why it matters: Without these the api could not tell riders which report and page an answer came from. |
+| `test_rerun_skips_unchanged_reports` | 1 | What it checks: Running ingest again skips an unchanged report and keeps the same 3 chunks. Why it matters: Reruns would re-embed everything or add duplicate chunks to the index. |
+| `test_changed_report_replaces_its_old_chunks` | 1 | What it checks: A report whose content changed has its old chunks removed and replaced by the new ones. Why it matters: Old and new text would both be searchable, giving riders outdated or duplicate passages. |
+| `test_no_pdfs_exits_with_a_hint` | 1 | What it checks: Ingest with no PDFs exits with "No PDFs found". Why it matters: An empty index would be built silently and the chatbot would find nothing. |
+| `test_pdf_without_text_exits` | 1 | What it checks: A PDF with no extractable text makes ingest exit with "No extractable text". Why it matters: A scanned or blank report would be skipped silently instead of being flagged to the team. |
+| `test_index_version_is_stable_and_changes_with_any_input` | 1 | What it checks: The index version ID ignores PDF order but changes with a new or changed report or chunk settings. Why it matters: The version on /health and /version would not tell the team which index is being served. |
+| `test_ingest_writes_the_index_manifest` | 1 | What it checks: Ingest writes index_manifest.json: version ID, report and chunk counts, newest report and years. Why it matters: /version reads this file, so without it the team cannot see what the served index was built from. |
+| `test_a_new_report_gives_a_new_index_version` | 1 | What it checks: Adding a report and running ingest again gives a new index version. Why it matters: A new index would look the same as the old one, so the team could not tell it was updated. |
+| `test_a_removed_report_leaves_the_index` | 1 | What it checks: A report whose PDF was removed from raw/ is dropped from the index on the next ingest. Why it matters: Removed reports would stay searchable and the index version would not match what is in it. |
 
 #### `src/rag/tests/test_pipeline.py` (Integration)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_failed_step_stops_the_run_and_is_logged` | 1 | failed step stops the run and is logged |
+| `test_failed_step_stops_the_run_and_is_logged` | 1 | What it checks: A failing ingest stops the run with exit code 1, is logged to last_run.txt, and query never runs. Why it matters: A failed step must fail the container so the team sees it, not let later steps run on a broken index. |
 
 #### `src/rag/tests/test_search.py` (Integration)
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_query_prints_the_closest_passage_first` | 1 | query prints the closest passage first |
-| `test_query_before_ingest_exits` | 1 | query before ingest exits |
-| `test_search_answers_in_the_shape_the_api_reads` | 1 | search answers in the shape the api reads |
-| `test_search_without_a_question_is_422` | 2 | search without a question is 422 |
-| `test_health` | 1 | GET /health answers once the index is open, with the index's version ID. |
-| `test_version_says_what_the_index_was_built_from` | 1 | GET /version returns the index manifest: version, report count, newest report, chunk and embedding settings. |
-| `test_index_without_a_manifest_has_no_version` | 1 | An index built before versioning still serves, with no version on /health and a 404 on /version. |
-| `test_interactive_docs_list_search` | 1 | interactive docs list search |
-| `test_server_does_not_start_without_an_index` | 1 | server does not start without an index |
+| `test_query_prints_the_closest_passage_first` | 1 | What it checks: query.py prints the closest passage first, with its report and page. Why it matters: The team's command-line check of the index would show the wrong passages first. |
+| `test_query_before_ingest_exits` | 1 | What it checks: query.py with no index exits and says to ingest first. Why it matters: Without a clear message, running query before ingest would end in a confusing error. |
+| `test_search_answers_in_the_shape_the_api_reads` | 1 | What it checks: GET /search returns 1 to 3 JSON passages with text, report, page and url, the closest one first. Why it matters: The api reads exactly these fields, so another shape would break the chatbot's answers for riders. |
+| `test_search_without_a_question_is_422` | 2 | What it checks: GET /search with no question or an empty one answers 422. Why it matters: An empty search would otherwise run and return random passages to the api. |
+| `test_health` | 1 | What it checks: GET /health answers once the index is open, with the index's 12-character version ID. Why it matters: The docker-compose healthcheck waits on /health, and it shows the team which index is served. |
+| `test_version_says_what_the_index_was_built_from` | 1 | What it checks: GET /version returns the index manifest: version, report count, newest report, chunk and embedding. Why it matters: The team checks /version to see what a deployed index was built from. |
+| `test_index_without_a_manifest_has_no_version` | 1 | What it checks: An index built before versioning still serves, with no version on /health and a 404 on /version. Why it matters: Older indexes would crash the service instead of still answering searches. |
+| `test_interactive_docs_list_search` | 1 | What it checks: The interactive docs at /docs load and the OpenAPI spec lists /search. Why it matters: The team uses /docs to try and check the endpoint the api calls. |
+| `test_server_does_not_start_without_an_index` | 1 | What it checks: The server refuses to start when there is no index on disk. Why it matters: A service without an index would start and fail every search instead of failing at deploy. |
 
 ### `.github`
 
@@ -357,9 +369,26 @@ real code, with outside services faked. *System*: the real page in a real browse
 
 | Test | Cases | What it checks |
 | --- | --- | --- |
-| `test_rag_documents_rebuild_only_rag` | 1 | rag documents rebuild only rag |
-| `test_model_service_change_leaves_the_others_alone` | 1 | model service change leaves the others alone |
-| `test_frontend_change_builds_it_and_runs_the_api_browser_tests` | 1 | frontend change builds it and runs the api browser tests |
-| `test_docs_only_change_tests_and_builds_nothing` | 1 | docs only change tests and builds nothing |
-| `test_ci_change_or_unknown_base_runs_everything` | 1 | ci change or unknown base runs everything |
-| `test_several_services_at_once` | 1 | several services at once |
+| `test_rag_documents_rebuild_only_rag` | 1 | What it checks: Changes to RAG documents or code test and build only the rag service. Why it matters: New documents would otherwise rebuild every image and make CI slow for nothing. |
+| `test_model_service_change_leaves_the_others_alone` | 1 | What it checks: A change in model-deploy tests and builds only model-deploy. Why it matters: CI would waste time testing and building services that did not change. |
+| `test_frontend_change_builds_it_and_runs_the_api_browser_tests` | 1 | What it checks: A frontend change builds the frontend image and runs the api tests, which test the page in a browser. Why it matters: A broken page could merge untested, since the frontend has no Python tests of its own. |
+| `test_docs_only_change_tests_and_builds_nothing` | 1 | What it checks: Changes to docs only (README, diagrams, .github/ci.md) test and build no service. Why it matters: Doc edits would otherwise run the full CI and slow the team down. |
+| `test_ci_change_or_unknown_base_runs_everything` | 1 | What it checks: A change to ci.yml or ruff.toml, or an unknown base (--all), tests and builds every service. Why it matters: A CI change could break a service's job without it being run, and a new branch would skip its checks. |
+| `test_several_services_at_once` | 1 | What it checks: Changes in data and api test and build both, in the order CI lists them. Why it matters: A push touching several services could leave one of them untested or unbuilt. |
+
+### `src/frontend/tests`
+
+#### `src/frontend/tests/helpers.test.js` (Unit)
+
+| Test | Cases | What it checks |
+| --- | --- | --- |
+| fmt turns minutes since midnight into a 12-hour clock time | 1 | morning, noon, midnight, a trip past midnight, and rounding of fractional minutes. |
+| toMinute reads the api's HH:MM times | 1 | "08:05" -> 485 and round trips through fmt. |
+| esc makes text safe to put in the page's HTML | 1 | <, >, & and " are escaped and other text is left alone. |
+| boston gives Boston's date and time whatever the computer's time zone | 1 | 14:30 UTC in December is 9:30 in Boston (EST), and 03:00 UTC is still the previous day there. |
+| busNumbers and reliability read a route's name and level | 1 | one bus, a change of bus, a walk; a level and a missing level. |
+| stopName strips the step's verb and stop id | 1 | walk, bus and wait labels. |
+| journey describes a route in order | 1 | the sentence for a walk, wait, ride and walk, with the next bus time and the slow-day ride time. |
+| moves splits the route's path into walk, wait and bus pieces | 1 | the pieces follow the path (bus from point 1 to 3), and their usual minutes add up to the route's. |
+| moves with latest=true stretches the trip to the route's latest time | 1 | the slow ("ghost") dot's pieces add up to p90 = 30 minutes. |
+| positionAt places the dot along the path by time | 1 | the start, halfway through the first walk, during the wait, and past the end. |

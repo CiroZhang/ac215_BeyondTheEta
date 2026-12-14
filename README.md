@@ -10,11 +10,40 @@ Brookline, Longwood, Roxbury, Back Bay, Central Square, MIT, Watertown, Waltham.
 any building or street address near these buses. Later milestones plug into existing planners. Our value
 is the data: a year of MBTA scheduled vs. actual bus times and Cambridge construction reports.
 
-**Live app:** https://frontend-229039346162.us-east4.run.app/app
+**Live app:** https://frontend-229039346162.us-east4.run.app/app (Cloud Run) and http://136.90.109.82/app (Kubernetes)
 
 **Team:** Ciro Zhang, Leo Zhang, Mark Hu, Yanyu Lei
 
 **Slides (MS4):** [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf)
+
+## Milestone 5 deliverables
+
+Where each item from the Milestone 5 guidelines lives.
+
+### Objectives
+
+| Requirement | Where | Evidence |
+| --- | --- | --- |
+| Kubernetes deployment that scales | [`k8s/`](k8s/): a GKE Autopilot cluster with a Deployment, Service and HorizontalPodAutoscaler per service ([Deploy to Kubernetes](#deploy-to-kubernetes-gke)) | Load test: the api went from 2 to 6 copies within 45 s ([`k8s/README.md`](k8s/README.md#scaling-demo)) |
+| Deploy automatically when changes are merged into `main` | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): after CI passes on `main`, builds and pushes the changed images, `kubectl apply -k k8s/`, rollback if unhealthy | [Actions tab, Deploy](https://github.com/CiroZhang/ac215_BeyondTheEta/actions/workflows/deploy.yml) |
+| App live for the showcase | http://136.90.109.82/app (GKE) and https://frontend-229039346162.us-east4.run.app/app (Cloud Run) | |
+
+### Milestone 4 feedback
+
+| Feedback | What we did | Where |
+| --- | --- | --- |
+| Running locally needs a Google Cloud login and a model download | `docker compose up --build` works with nothing set up: a small sample model in git (2.3 MB, same 30 routes) and a fake Gemini that reads the message with simple rules. One override file switches to real Gemini, one variable to the full model | [Run locally](#run-locally-docker-compose), [`src/model-deploy/sample_model/`](src/model-deploy/sample_model/), [`src/api/README.md`](src/api/README.md) |
+| Everyone should be able to explain CI | A one-minute walk-through of every check and the deploy | [`.github/ci.md`](.github/ci.md#ci-in-one-minute-what-to-say-when-asked) |
+| No JavaScript tests for the frontend | The page's pure helpers moved to `src/frontend/helpers.js`, with 10 unit tests (Node's test runner) run in CI's Lint check; the rest of the page is covered by the Chrome system tests | [`src/frontend/tests/helpers.test.js`](src/frontend/tests/helpers.test.js), [`docs/testing.md`](docs/testing.md) |
+| The rate limit is counted per instance | Documented: each api copy counts on its own, so the real limit grows with the number of copies; a shared counter (Redis) is the fix | [Cost controls](#cost-controls), [`k8s/README.md`](k8s/README.md#notes) |
+
+## Changes since Milestone 4
+
+- **Kubernetes:** the four app containers run on GKE with autoscaling, deployed by GitHub Actions on every merge into
+  `main`, logging in to Google without a stored key.
+- **Run locally without setup:** sample model and fake Gemini by default.
+- **Frontend tests:** JavaScript unit tests for the page's helpers, in CI.
+- **Docs:** CI walk-through, test list regenerated (300 tests).
 
 ## Milestone 4 deliverables
 
@@ -255,7 +284,7 @@ including how to fix common failures: [`.github/ci.md`](.github/ci.md).
 
 | Job | Checks | What it runs |
 | --- | --- | --- |
-| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint on the page's JavaScript (`src/frontend`), `docker compose config` |
+| Lint | 1 | ruff on all Python (`ruff.toml`), ESLint and unit tests (`npm test`) on the page's JavaScript (`src/frontend`), `docker compose config` |
 | Test | up to 5: api, data, model-deploy, model-training, rag | pytest with coverage; fails if a test fails or coverage is under 50% |
 | Build | up to 6: one per service | `docker build` for each image, nothing pushed (rag with `BUILD_INDEX=0`: no report download) |
 
@@ -264,9 +293,10 @@ is listed in [`docs/testing.md`](docs/testing.md)):
 
 | Service | Tests | What they cover |
 | --- | --- | --- |
-| api | 163 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, MBTA alerts, retries and fallbacks, rate limit; the real page in Chrome (system tests) |
+| api | 168 | `/chat` and `/health` end to end through FastAPI, route scoring and ranking, time rules, Gemini and rag calls, MBTA alerts, retries and fallbacks, rate limit; the real page in Chrome (system tests) |
 | data | 38 | cleaning rules, the clock check, download and re-download logic, snapshot IDs, the full pipeline on sample data |
-| model-deploy | 37 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health` |
+| model-deploy | 38 | predictions and ranges, live MBTA readings, choosing a forest, `/predict` and `/health`, the sample model in git |
+| frontend | 10 | the page's helpers in `helpers.js` (Node's test runner): clock times, HTML escaping, Boston time, route sentences, where a dot is on the map |
 | model-training | 12 | the go-live gate and the alert rules, on a small made-up snapshot |
 | rag | 28 | PDF chunking and re-indexing, index version and manifest, retrieval order, `GET /search` answer shape, `/health`, `/version` and `/docs`, report download, the entry point |
 | `.github` | 6 | which services a change tests and builds |
@@ -281,7 +311,7 @@ summary page shows the test count and a coverage table; `junit.xml` and `coverag
 **Run the same checks locally:**
 ```bash
 uvx ruff check .                                   # from the repo root; add --fix for import order
-cd src/frontend && npm ci && npm run lint
+cd src/frontend && npm ci && npm run lint && npm test
 cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=50
 # <package>: beyond_eta_api, beyond_eta_data, beyond_eta_model (model-deploy) or beyond_eta_rag
 ```
@@ -427,6 +457,8 @@ The services are public, so three limits keep an exposed endpoint from running u
   limited, so the uptime check keeps working. Change the limits without rebuilding:
   `gcloud run services update api --region us-east4 --update-env-vars CHAT_LIMIT_PER_MINUTE=10,CHAT_LIMIT_PER_DAY=300`.
 - **At most 2 copies** of each service (`--max-instances 2`), so the worst case is 40 chats a minute and 1,000 a day.
+  On Kubernetes the api scales from 2 to 6 copies, and each copy counts on its own, so there the worst case is 120 chats
+  a minute and 3,000 a day.
 - **Budget alert** on the project's billing account (Billing → Budgets & alerts), set by whoever has billing access.
 
 The limit is shared by all visitors because nginx forwards every visitor's chat from the same address. A limit per

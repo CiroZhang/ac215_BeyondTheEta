@@ -53,6 +53,19 @@ def cases(node: ast.FunctionDef) -> int:
     return n
 
 
+def js_tests(folder: str) -> tuple[int, list[str]]:
+    """The frontend's tests (Node's test runner): each test("name", ...) and its "What it checks:" comment."""
+    total, body = 0, []
+    for f in sorted((ROOT / folder / "tests").glob("*.test.js")):
+        rows = []
+        for name, what in re.findall(r'test\("([^"]+)".*?\n\s*// What it checks: ([^\n]*)', f.read_text(), re.S):
+            total += 1
+            rows.append(f"| {name} | 1 | {what.replace('|', chr(92) + '|')} |")
+        body += [f"#### `{f.relative_to(ROOT).as_posix()}` (Unit)", "", "| Test | Cases | What it checks |",
+                 "| --- | --- | --- |", *rows, ""]
+    return total, body
+
+
 def main() -> None:
     out = ["# Tests", "",
            "Every test in the repo, by service and file: what it checks (from the test itself), its level, and how many",
@@ -85,6 +98,10 @@ def main() -> None:
                else f"cd {folder} && uv run pytest --cov={package} --cov-report=term-missing")
         summary.append(f"| `{folder}` | {total} | {fakes} | `{run}` |")
         sections += [f"### `{where}`", "", *body]
+    total, body = js_tests("src/frontend")
+    summary.append(f"| `src/frontend` | {total} | nothing (pure functions from `helpers.js`) | "
+                   "`cd src/frontend && npm ci && npm test` |")
+    sections += ["### `src/frontend/tests`", "", *body]
     out += ["## Summary", "", "| Service | Cases | Faked | Run |", "| --- | --- | --- | --- |", *summary, "",
             "## All tests", "", *sections]
     (ROOT / "docs" / "testing.md").write_text("\n".join(out).rstrip() + "\n")

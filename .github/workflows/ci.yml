@@ -73,12 +73,13 @@ jobs:
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
 
-      # Check the frontend's JavaScript with ESLint
-      - name: Frontend (ESLint)
+      # Check the frontend's JavaScript with ESLint, then run its unit tests (tests/helpers.test.js, Node's test runner)
+      - name: Frontend (ESLint + tests)
         working-directory: src/frontend
         run: |
           npm ci
           npm run lint
+          npm test
 
       # Check docker-compose.yml is valid.
       - name: docker-compose.yml is valid
