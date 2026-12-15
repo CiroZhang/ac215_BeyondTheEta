@@ -20,7 +20,7 @@ other-links:
     href: https://github.com/CiroZhang/ac215_BeyondTheEta
   - text: Demo video
     icon: play-btn
-    href: https://www.youtube.com/watch?v=YOUR-VIDEO-ID
+    href: https://drive.google.com/file/d/1azlfjY3kG5uFVmYPpUlYSnSmCWrXbrm_/view?usp=sharing
 ---
 
 ## Problem
@@ -55,7 +55,7 @@ Gemini handles the conversation, but only the words. It reads the question into 
 
 The web page, API, model service and construction search each run in their own container on Kubernetes (GKE), which scales them with traffic.
 
-Two loops keep the app current. Every month, a Vertex AI pipeline retrains the forests on new MBTA data and switches to the new model only if it stays calibrated and is no less accurate, switching back if it fails a live check. Every merge into main runs about 300 tests, then builds and deploys only the services that changed, rolling back if health checks fail.
+Two loops keep the app current. Every month, a Vertex AI pipeline retrains the forests on new MBTA data and switches to the new model only if it stays calibrated and is no less accurate (within a 0.05-minute margin), switching back if it fails a live check. Every merge into main runs automated tests, then builds and deploys only the services that changed, rolling back if health checks fail.
 
 ![The two update loops: a monthly model pipeline and deployment on every code merge.](../diagrams/how_it_stays_current.png){fig-alt="Two rows. Top: every month, new MBTA data is cleaned and versioned, four forests are trained and checked, and the new model goes live with a rollback if it fails. Bottom: every merge to main is tested, the changed parts are built and deployed to Kubernetes, and health checks roll back a failed deploy."}
 
@@ -72,9 +72,9 @@ Measured on held-out test days the model never saw:
 
 The ranges hold close to their 80% target at every horizon. Holding out whole weeks or months instead of random days gives the same error, so nearby days don't leak into the test.
 
-## Demo
+## Impact
 
-The video walks through two trips: the SEC to Widener Library, where walking beats two less predictable buses, and Belmont Center to Back Bay, where no single bus connects the two places and the app plans a change between two buses.
+A map app says the bus arrives at 8:52. Beyond the ETA says it usually arrives by 8:52 but can be as late as 8:58, and that walking gets there by about 8:55. Riders now end up informed with significant context, not just the ETA.
 
 ## What we learned
 
