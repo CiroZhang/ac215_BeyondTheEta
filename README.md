@@ -22,19 +22,44 @@ is the data: a year of MBTA scheduled vs. actual bus times and Cambridge constru
 
 ## Milestone 5 deliverables
 
-Where each item from the Milestone 5 guidelines lives.
+Where each item from the [Milestone 5 guidelines](https://harvard-iacs.github.io/2026-AC215/milestone5/) lives.
+Screenshots and logs for each: [`docs/ms5/evidence.md`](docs/ms5/evidence.md).
 
 ### Objectives
 
-| Requirement | Where | Evidence |
+| # | Requirement | Where | Evidence |
+| --- | --- | --- | --- |
+| 1 | Deploy the application to a Kubernetes cluster | [`k8s/`](k8s/): GKE Autopilot cluster `beyond-eta`, a Deployment, Service and HorizontalPodAutoscaler per service ([Deploy to Kubernetes](#deploy-to-kubernetes-gke)) | Live at http://136.90.109.82/app; [deployments and autoscalers](docs/ms5/screenshots/05b_deploy_to_gke.png) |
+| 2 | Scale up and down with the load; document the commands, with screenshots or logs | [`k8s/load_test.sh`](k8s/load_test.sh); commands in [`k8s/README.md`](k8s/README.md#scaling-demo) | api 2 → 6 copies under load, back to 2 after: [up](docs/ms5/screenshots/08_scaling_up.png), [load test output](docs/ms5/screenshots/08b_load_test_output.png), [down](docs/ms5/screenshots/09_scaling_down.png), [log](docs/ms5/scaling_log.txt) |
+| 3 | CI: unit tests across every container | [`ci.yml`](.github/workflows/ci.yml): `Test (<service>)` for api, data, model-deploy, model-training, rag; frontend tests in `Lint` ([Continuous integration](#continuous-integration)) | [PR checks](docs/ms5/screenshots/01_pr_checks.png); every test: [`docs/testing.md`](docs/testing.md) |
+| 4 | CI: integration tests on the exposed API on every pull request | `Integration (running API)` in `ci.yml`: the real frontend, api, model and rag containers called over HTTP ([`tests/integration/`](tests/integration/README.md)) | [PR checks](docs/ms5/screenshots/01_pr_checks.png), [14 tests passing](docs/ms5/screenshots/02_integration_tests.png) |
+| 5 | CD: deploy to the Kubernetes cluster when changes merge into `main` | [`deploy.yml`](.github/workflows/deploy.yml): after CI passes on `main`, builds the changed images, `kubectl apply -k k8s/`, rolls back if unhealthy | [Deploy run after a merge](docs/ms5/screenshots/05a_deploy_images.png) ([to GKE](docs/ms5/screenshots/05b_deploy_to_gke.png)) |
+| 6 | At least 70% line coverage for the API and backend (frontend encouraged) | `--cov-fail-under=70` in every `Test` check; 10 frontend JavaScript tests in `Lint` | api 99%, data 95%, model-deploy 95%, model-training 78%, rag 94% ([api](docs/ms5/screenshots/03a_coverage_api.png), [data, model-deploy](docs/ms5/screenshots/03b_coverage_data_model-deploy.png), [model-training, rag](docs/ms5/screenshots/03c_coverage_model-training_rag.png)) |
+| 7 | Document the functions and modules without tests | [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why): each one, why, and what checks it instead | |
+| 8 | ML pipeline: preprocessing, training and evaluation | Vertex AI pipeline: `data` → `train_live` → `evaluate_live` → `promote` ([ML pipeline](#ml-pipeline-vertex-ai), [`src/pipeline/README.md`](src/pipeline/README.md)) | [Pipeline run, all steps green](docs/ms5/screenshots/07_vertex_pipeline_run.png) |
+| 9 | Automated retraining and deployment on new data or code changes | New data: monthly schedule. Code: [`retrain.yml`](.github/workflows/retrain.yml) after a merge that changes `src/data`, `src/model-training` or `src/pipeline`. `promote` switches the served model | [Retrain run after a merge](docs/ms5/screenshots/06_retrain_run.png) → [pipeline run](docs/ms5/screenshots/07_vertex_pipeline_run.png); its model went live on Dec 14 |
+| 10 | Deploy only models that pass performance thresholds; document the metrics | The go-live gate: every forest's 80% range holds 77–83% of test buses and its MAE is at most the live model's + 0.05 min; `promote` then checks `/health` and `/predict` and rolls back otherwise ([`src/pipeline/README.md`](src/pipeline/README.md)) | Each run's `decision.json` in `gs://beyond-the-eta-ml/pipeline-runs/<run>/` |
+
+### Repository and README
+
+| # | Requirement | Where |
 | --- | --- | --- |
-| Kubernetes deployment that scales | [`k8s/`](k8s/): a GKE Autopilot cluster with a Deployment, Service and HorizontalPodAutoscaler per service ([Deploy to Kubernetes](#deploy-to-kubernetes-gke)) | Load test: the api went from 2 to 6 copies within 45 s ([`k8s/README.md`](k8s/README.md#scaling-demo)) |
-| Deploy automatically when changes are merged into `main` | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): after CI passes on `main`, builds and pushes the changed images, `kubectl apply -k k8s/`, rollback if unhealthy | [Actions tab, Deploy](https://github.com/CiroZhang/ac215_BeyondTheEta/actions/workflows/deploy.yml) |
-| Unit tests in every container, in CI | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `Test (<service>)` for api, data, model-deploy, model-training, rag; frontend tests in `Lint` ([Continuous integration](#continuous-integration)) | Every test listed in [`docs/testing.md`](docs/testing.md) |
-| Integration tests on the exposed API on every pull request | `Integration (running API)` in `ci.yml`: the real containers started together and called over HTTP ([`tests/integration/`](tests/integration/README.md)) | The check on every pull request |
-| At least 70% coverage for the API and backend; untested code documented | `--cov-fail-under=70` in every `Test` check | api 99%, data 95%, model-deploy 95%, model-training 78%, rag 94%; untested code: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why) |
-| ML pipeline: preprocessing, training, evaluation; retraining on new data or code; deploy only models that pass | Vertex AI pipeline ([ML pipeline](#ml-pipeline-vertex-ai)); monthly schedule (new data) and [`retrain.yml`](.github/workflows/retrain.yml) (code changes); the go-live gate | Gate thresholds and triggers: [`src/pipeline/README.md`](src/pipeline/README.md) |
-| App live for the showcase | http://136.90.109.82/app (GKE) and https://frontend-229039346162.us-east4.run.app/app (Cloud Run) | |
+| 11 | Well-structured, modular codebase | One container per service in `src/` (data, model-training, model-deploy, rag, api, frontend, pipeline), each with its own README and tests ([Repository structure](#repository-structure)) |
+| 12 | Prerequisites and setup instructions | [Setup](#setup) |
+| 13 | Deployment instructions | [Deploy to Kubernetes](#deploy-to-kubernetes-gke) and [`k8s/README.md`](k8s/README.md); [Cloud Run](#deploy-to-google-cloud-cloud-run); [ML pipeline](#ml-pipeline-vertex-ai) |
+| 14 | Usage details and examples | [Run locally](#run-locally-docker-compose) (example questions), [Use the API directly](#use-the-api-directly) (`curl` examples), [App](#app) |
+| 15 | Known issues and limitations | [Known issues and limitations](#known-issues-and-limitations) |
+| 16 | Submit the `main` branch | `main` |
+
+### Other deliverables
+
+| Requirement | Where |
+| --- | --- |
+| Video: 6 minutes, MP4, at least 720p (problem and solution, architecture, live demo, challenges) | Submitted through the course portal; slides in [`docs/ms5/slides/`](docs/ms5/slides/) |
+| Blog post: 600–800 words for a general audience, with visuals | Source in [`docs/ms5/blog/`](docs/ms5/blog/), diagrams in [`docs/ms5/diagrams/`](docs/ms5/diagrams/); link submitted through the course portal |
+| Self and peer review forms | Submitted through the course portal |
+| Showcase (Dec 14): app live on GCP at a public URL, with a QR code | http://136.90.109.82/app (GKE) and https://frontend-229039346162.us-east4.run.app/app (Cloud Run) |
+| Submission | Repository link (`main`), video file, blog post link and review forms through the course portal by Dec 15, 10 PM ET |
 
 ### Milestone 4 feedback
 
@@ -53,7 +78,8 @@ Where each item from the Milestone 5 guidelines lives.
 - **Frontend tests:** JavaScript unit tests for the page's helpers, in CI.
 - **CI:** coverage gate raised to 70%; integration tests against the running containers on every pull request;
   retraining when the data or training code changes (`retrain.yml`).
-- **Docs:** CI walk-through, test list regenerated (300 tests).
+- **Pipeline:** `pipeline-sa` may now wait for Cloud Run's model switch, so a code change retrains and deploys end to end.
+- **Docs:** CI walk-through, every test listed ([`docs/testing.md`](docs/testing.md)), MS5 evidence ([`docs/ms5/`](docs/ms5/README.md)).
 
 ## Milestone 4 deliverables
 
@@ -120,7 +146,7 @@ Submitted on branch `milestone4`.
 
 # Project documentation
 
-*Everything below documents the full system (Milestones 1–4). The Milestone 4 summary is above.*
+*Everything below documents the full system (Milestones 1–5). The Milestone 5 summary is at the top.*
 
 ## Contents
 - [Architecture](#architecture)
@@ -136,7 +162,7 @@ Submitted on branch `milestone4`.
 - [Model: methodology and experiments](#model-methodology-and-experiments)
 - [RAG over construction reports](#rag-over-construction-reports)
 - [App](#app)
-- [Limitations and next steps](#limitations-and-next-steps)
+- [Known issues and limitations](#known-issues-and-limitations)
 - [Milestone 3 (archive)](#milestone-3-archive)
 - [Milestone 2 (archive)](#milestone-2-archive)
 - [References](#references)
@@ -712,7 +738,8 @@ model container needs `quantile-forest` and a live MBTA feed for the live featur
 any time, so there is one quantile forest per horizon, each with the base features plus this trip's live data (how late
 the bus is now, how old that reading is, how many timepoints it still has to pass). The previous-bus and route features
 are left out because the service keeps no log of the day's arrivals; that costs nothing (MAE 2.722 vs 2.725 at 15 min).
-**Live now (30 routes, Dec 2):** retrained by the pipeline (run `1039674624444465152`, snapshot `42bf66d69fab`, Nov
+**Live since Dec 14:** the model from pipeline run `beyond-eta-training-20261215015308`, the first retrained because
+the code changed; its scores are in its `metrics.json` under `gs://beyond-the-eta-ml/models/`. **Before it (30 routes, Dec 2):** retrained by the pipeline (run `1039674624444465152`, snapshot `42bf66d69fab`, Nov
 2025 - Oct 2026) and scored on its random held-out test quarter of the days (2.1M arrivals, a 600k sample scored). Its
 `metrics.json` is in `gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/`:
 
@@ -799,7 +826,7 @@ The page shows the reply, the ranked options on a shared timeline with the assis
 weather (Open-Meteo, from the browser) and the MBTA alerts on the trip. The Coverage screen lists the areas served
 and the buses in each.
 
-## Limitations and next steps
+## Known issues and limitations
 
 - **Rating existing predictions.** The app shows only our own predictions. Next: log the MBTA's live
   predictions and score them against actual arrivals, the project's core goal.
@@ -813,6 +840,10 @@ and the buses in each.
   bus, no subway; full trip options would come from existing planners. Adding routes means rerunning
   `src/api/make_stops_table.py` and the pipeline with the new list.
 - **Data freezing.** The manifest detects a changed source, but doesn't keep the old files.
+- **Kubernetes.** The chat limit is counted by each api copy, so with up to 6 copies the real limit is up to 6 times
+  higher (a shared counter, e.g. Redis, would fix it). A model the pipeline promotes reaches Cloud Run at once and the
+  GKE cluster at its next deploy. The cluster costs money while it runs; delete it after grading
+  ([`k8s/README.md`](k8s/README.md#notes)).
 
 ## Milestone 3 (archive)
 
