@@ -16,6 +16,8 @@ is the data: a year of MBTA scheduled vs. actual bus times and Cambridge constru
 
 **Slides (MS4):** [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf)
 
+**Milestone 5 documents** (CI/CD, tests, ML pipeline, API, design): [`docs/ms5/`](docs/ms5/README.md)
+
 ## Milestone 5 deliverables
 
 Where each item from the Milestone 5 guidelines lives.
@@ -26,6 +28,10 @@ Where each item from the Milestone 5 guidelines lives.
 | --- | --- | --- |
 | Kubernetes deployment that scales | [`k8s/`](k8s/): a GKE Autopilot cluster with a Deployment, Service and HorizontalPodAutoscaler per service ([Deploy to Kubernetes](#deploy-to-kubernetes-gke)) | Load test: the api went from 2 to 6 copies within 45 s ([`k8s/README.md`](k8s/README.md#scaling-demo)) |
 | Deploy automatically when changes are merged into `main` | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): after CI passes on `main`, builds and pushes the changed images, `kubectl apply -k k8s/`, rollback if unhealthy | [Actions tab, Deploy](https://github.com/CiroZhang/ac215_BeyondTheEta/actions/workflows/deploy.yml) |
+| Unit tests in every container, in CI | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `Test (<service>)` for api, data, model-deploy, model-training, rag; frontend tests in `Lint` ([Continuous integration](#continuous-integration)) | Every test listed in [`docs/testing.md`](docs/testing.md) |
+| Integration tests on the exposed API on every pull request | `Integration (running API)` in `ci.yml`: the real containers started together and called over HTTP ([`tests/integration/`](tests/integration/README.md)) | The check on every pull request |
+| At least 70% coverage for the API and backend; untested code documented | `--cov-fail-under=70` in every `Test` check | api 99%, data 93%, model-deploy 93%, model-training 78%, rag 94%; untested code: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why) |
+| ML pipeline: preprocessing, training, evaluation; retraining on new data or code; deploy only models that pass | Vertex AI pipeline ([ML pipeline](#ml-pipeline-vertex-ai)); monthly schedule (new data) and [`retrain.yml`](.github/workflows/retrain.yml) (code changes); the go-live gate | Gate thresholds and triggers: [`src/pipeline/README.md`](src/pipeline/README.md) |
 | App live for the showcase | http://136.90.109.82/app (GKE) and https://frontend-229039346162.us-east4.run.app/app (Cloud Run) | |
 
 ### Milestone 4 feedback
@@ -43,6 +49,8 @@ Where each item from the Milestone 5 guidelines lives.
   `main`, logging in to Google without a stored key.
 - **Run locally without setup:** sample model and fake Gemini by default.
 - **Frontend tests:** JavaScript unit tests for the page's helpers, in CI.
+- **CI:** coverage gate raised to 70%; integration tests against the running containers on every pull request;
+  retraining when the data or training code changes (`retrain.yml`).
 - **Docs:** CI walk-through, test list regenerated (300 tests).
 
 ## Milestone 4 deliverables
@@ -279,14 +287,16 @@ uv run pytest            # api, data, model-deploy and rag have test suites
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request, on
 GitHub's servers. A first check, `Changes`, picks the services a change touches; lint then runs with those services'
-tests and builds. Any red check means something to fix. Full details,
-including how to fix common failures: [`.github/ci.md`](.github/ci.md).
+tests and builds. On every pull request (and on `main`), the integration tests start the real containers and call
+them over HTTP. Any red check means something to fix. Full details, including how to fix common failures:
+[`.github/ci.md`](.github/ci.md).
 
 | Job | Checks | What it runs |
 | --- | --- | --- |
 | Lint | 1 | ruff on all Python (`ruff.toml`), ESLint and unit tests (`npm test`) on the page's JavaScript (`src/frontend`), `docker compose config` |
-| Test | up to 5: api, data, model-deploy, model-training, rag | pytest with coverage; fails if a test fails or coverage is under 50% |
+| Test | up to 5: api, data, model-deploy, model-training, rag | pytest with coverage; fails if a test fails or coverage is under 70% |
 | Build | up to 6: one per service | `docker build` for each image, nothing pushed (rag with `BUILD_INDEX=0`: no report download) |
+| Integration | 1, on pull requests and `main` | the frontend, api, model and rag images started with [`tests/integration/docker-compose.yml`](tests/integration/docker-compose.yml) (sample model, fake Gemini, MBTA faked), then 14 tests over HTTP: a trip question through nginx and every service, each service's contract and errors ([`tests/integration/README.md`](tests/integration/README.md)) |
 
 **Test suites** (unit, integration and system; all run offline, with outside services replaced by fakes; every test
 is listed in [`docs/testing.md`](docs/testing.md)):
@@ -312,9 +322,13 @@ summary page shows the test count and a coverage table; `junit.xml` and `coverag
 ```bash
 uvx ruff check .                                   # from the repo root; add --fix for import order
 cd src/frontend && npm ci && npm run lint && npm test
-cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=50
+cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=70
 # <package>: beyond_eta_api, beyond_eta_data, beyond_eta_model (model-deploy) or beyond_eta_rag
 ```
+
+**Coverage** (at least 70% per service, enforced in CI): api 99%, data 93%, model-deploy 93%, model-training 78%,
+rag 94%. What isn't unit tested (the Vertex pipeline definition, the page's JavaScript, entry points, live MBTA calls)
+and what checks it instead: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why).
 
 ## Deploy to Kubernetes (GKE)
 
@@ -326,6 +340,11 @@ only the frontend has a public address. **Every merge into `main` deploys automa
 applies `k8s/` with `kubectl apply -k`, waits for every service to be healthy, and rolls a service back if it isn't.
 GitHub logs in to Google with Workload Identity Federation, so no key is stored. Setup, the scaling demo
 (`k8s/load_test.sh`; in our run the api went from 2 to 6 copies within 45 s) and notes: [`k8s/README.md`](k8s/README.md).
+
+**Retraining on code changes:** when a merge into `main` changes `src/data/`, `src/model-training/` or `src/pipeline/`,
+[`.github/workflows/retrain.yml`](.github/workflows/retrain.yml) builds those images from that commit and submits one
+Vertex AI pipeline run; the new model goes live only if it passes the pipeline's gate ([ML pipeline](#ml-pipeline-vertex-ai)).
+New data is retrained on by the monthly schedule. Details and setup: [`.github/cd.md`](.github/cd.md).
 
 ## Deploy to Google Cloud (Cloud Run)
 

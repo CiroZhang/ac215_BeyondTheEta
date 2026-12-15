@@ -1,0 +1,94 @@
+# The integration test stack: the real frontend, api, model and rag images, with the outside services faked.
+# Same images as production; only their settings point at stand-ins, because CI has no Google Cloud credentials and
+# the real MBTA and Gemini would make the tests slow and different every run.
+#
+#   frontend :8080 (nginx) -> api :8000 -> model :8001 (the sample model in src/model-deploy/sample_model/)
+#                                      -> rag :8002 (a one-report index from make_reports.py)
+#                                      -> fakes :9000 (MBTA schedules and alerts, walking router, address search)
+#   Gemini: the api's own fake (GEMINI_MODE=fake, src/api/src/beyond_eta_api/fake_gemini.py).
+#
+# Run (from the repo root): see tests/integration/README.md. CI: the Integration job in .github/workflows/ci.yml.
+name: beyond-eta-integration
+
+services:
+  fakes:
+    image: python:3.12-slim
+    command: ["python", "/fakes.py"]
+    volumes:
+      - ./fakes.py:/fakes.py:ro
+    ports:
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/health')"]
+      interval: 3s
+      retries: 20
+
+  model:
+    build: ../../src/model-deploy
+    ports:
+      - "8001:8001"
+    volumes:
+      - ../../src/model-deploy/sample_model:/live-model:ro  # the small sample model kept in git
+    environment:
+      - LIVE_MODEL_DIR=/live-model
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      retries: 30
+
+  rag:
+    build:
+      context: ../../src/rag
+      args:
+        BUILD_INDEX: "0"  # no download of the real reports: the one test report is indexed at start
+    command: ["sh", "-c", "uv run --locked python /make_reports.py && uv run --locked python -m beyond_eta_rag.ingest && uv run --locked python -m beyond_eta_rag.serve"]
+    volumes:
+      - ./make_reports.py:/make_reports.py:ro
+    environment:
+      - ANONYMIZED_TELEMETRY=False
+    ports:
+      - "8002:8001"
+    healthcheck:  # healthy once the index is built (downloads the ~80 MB embedding model on first start) and open
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      start_period: 5m
+      retries: 60
+
+  api:
+    build: ../../src/api
+    ports:
+      - "8000:8000"
+    environment:
+      - MODEL_URL=http://model:8001/predict
+      - RAG_URL=http://rag:8001
+      - MBTA_URL=http://fakes:9000/mbta
+      - GEMINI_MODE=fake
+      - WALK_ROUTER_URL=http://fakes:9000/walk
+      - GEOCODER_URL=http://fakes:9000/geocode
+      - CHAT_LIMIT_PER_MINUTE=100
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      retries: 30
+    depends_on:
+      fakes:
+        condition: service_healthy
+      model:
+        condition: service_healthy
+      rag:
+        condition: service_healthy
+
+  frontend:
+    build: ../../src/frontend
+    ports:
+      - "8080:80"
+    environment:
+      - API_UPSTREAM=http://api:8000
+    healthcheck:
+      # 127.0.0.1, not localhost: Alpine resolves localhost to IPv6 (::1) first, and nginx only listens on IPv4
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/app"]
+      interval: 3s
+      retries: 20
+    depends_on:
+      api:
+        condition: service_healthy

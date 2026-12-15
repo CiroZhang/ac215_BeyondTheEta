@@ -5,6 +5,16 @@ retrains the live model, grades the model that is live on real buses, and switch
 model only if it does at least as well. `pipeline.py` runs on your laptop for a few seconds to submit it (or to create
 the monthly schedule); every step then runs on Vertex AI as a serverless job.
 
+**What starts a run:**
+
+| Trigger | How |
+| --- | --- |
+| New data | the monthly schedule `beyond-eta-monthly` (8th of each month, 6 AM Boston time, once the MBTA has published the previous month) |
+| A code change | when a merge to `main` changes `src/data/`, `src/model-training/` or `src/pipeline/` and CI passes, [`.github/workflows/retrain.yml`](../../.github/workflows/retrain.yml) builds the data and training images from that commit and submits one run with them (`DATA_IMAGE`, `TRAINING_IMAGE`; [`.github/cd.md`](../../.github/cd.md#retrain-workflowsretrainyml)) |
+| By hand | `uv run src/pipeline/pipeline.py`, or Actions → Retrain → Run workflow |
+
+Whatever starts it, the new model goes live only if it passes the gate below.
+
 ```
 live_model_dir ──┐
 data ────────────┼──> train_live ──> promote

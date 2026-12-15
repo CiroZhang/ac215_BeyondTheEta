@@ -26,7 +26,10 @@ from kfp import compiler, dsl
 
 PROJECT, REGION = "beyond-the-eta", "us-central1"
 IMAGES = "us-east4-docker.pkg.dev/beyond-the-eta/beyond-the-eta"
-DATA_IMAGE, TRAINING_IMAGE = f"{IMAGES}/data:v4", f"{IMAGES}/model-training:v4"
+# The images the data and training steps run. CI (.github/workflows/retrain.yml) sets DATA_IMAGE and TRAINING_IMAGE to
+# the images it just built from main, so a change to the data or training code is retrained on at once.
+DATA_IMAGE = os.environ.get("DATA_IMAGE", f"{IMAGES}/data:v4")
+TRAINING_IMAGE = os.environ.get("TRAINING_IMAGE", f"{IMAGES}/model-training:v4")
 GCS = "/gcs/beyond-the-eta-ml"  # the bucket, which Vertex AI mounts like a local folder
 DATA_DIR = f"{GCS}/data"
 MODELS = f"{GCS}/models"              # model folders: models/<snapshot>/live_model/<run>/
@@ -231,3 +234,4 @@ if __name__ == "__main__":
         print(f"scheduled: {schedule.resource_name} ({SCHEDULE})")
     else:
         job.submit(service_account=SERVICE_ACCOUNT)
+        print(f"submitted: {job.resource_name} (data {DATA_IMAGE}, training {TRAINING_IMAGE})")
