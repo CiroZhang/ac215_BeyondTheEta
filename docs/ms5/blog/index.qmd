@@ -18,6 +18,9 @@ other-links:
   - text: Code on GitHub
     icon: github
     href: https://github.com/CiroZhang/ac215_BeyondTheEta
+  - text: Demo video
+    icon: play-btn
+    href: https://drive.google.com/file/d/1azlfjY3kG5uFVmYPpUlYSnSmCWrXbrm_/view?usp=sharing
 ---
 
 ## Problem
@@ -30,29 +33,29 @@ Beyond the ETA answers that question. Ask in plain English, like "SEC to Widener
 
 ## Data
 
-- **Bus arrivals:** a year of the MBTA's published scheduled and actual arrival times for 30 bus routes around Harvard, Cambridge, Allston and Boston, about 8.7 million stop events.
+- **Bus arrivals:** a year of the MBTA's published scheduled and actual arrival times for 30 bus routes around Harvard, Cambridge, Allston and Boston, about 8.7 million stop events in the current training set.
 - **Construction reports:** 141 weekly construction reports from the City of Cambridge (2022 to 2026), so the app can mention roadwork on a route.
 - **Live data:** today's timetable, bus positions and service alerts from the MBTA's public API.
 
-Cleaning mattered as much as modeling: the raw times use Boston's local clock with daylight saving, so we fix the clock and check it every month. Every dataset is versioned with DVC, so any model traces back to its exact data.
+Cleaning mattered as much as modeling. The raw times use Boston's local clock with daylight saving, so we fix the clock and check it automatically every month. Every cleaned dataset gets an ID hashed from its source files, settings and cleaning code, and is stored with DVC, so any model traces back to its exact data. The construction index is versioned the same way.
 
 ## Approach
 
 A normal model predicts one number. We wanted a range, so we use quantile random forests. Each forest keeps the real delays it saw in training, so one model gives both the usual (median) and the latest (90th percentile) arrival.
 
-Live data matters most close to departure: five minutes out, how late the bus is now says a lot; an hour out, little. So we train four forests: for buses due within 5, 15 and 30 minutes, using where the bus is now, and one with no live data. A final calibration step on held-out days makes sure about 80% of real buses land inside the predicted range.
+How far away the bus is matters a lot. Five minutes before a bus is due, knowing how late it was at its last stop is very informative; an hour before, it says little. We train four forests: for buses due within 5, 15 and 30 minutes, which use where the bus is right now, and one with no live data. A final calibration step on held-out days makes sure about 80% of real buses land inside the predicted range.
 
-We also tried an MLP and weather data; neither beat the forests, which are simpler to serve.
+We also tried an MLP and weather data. Weather didn't help, and the forests did as well as the MLP while being simpler to serve.
 
 Gemini handles the conversation, but only the words. It reads the question into a structured trip and writes the final reply. Every time, route and rating comes from our code.
 
 ## System architecture
 
-![How one question is answered: Gemini reads it, our code plans the trip, Gemini writes the reply.](../diagrams/how_it_answers.png){fig-alt="Five steps from left to right: the rider asks, Gemini reads the question, our code plans the trip using MBTA data, our model and construction reports and rates each option High, Medium or Low, Gemini writes a short reply, and the rider sees every option on a timeline."}
+![How one question is answered: Gemini reads the question, our code plans the trip with live MBTA data, our model and construction reports, then Gemini writes the reply.](../diagrams/how_it_answers.png){fig-alt="Five steps from left to right: the rider asks, Gemini reads the question, our code plans the trip using MBTA data, our model and construction reports and rates each option High, Medium or Low, Gemini writes a short reply, and the rider sees every option on a timeline."}
 
 The web page, API, model service and construction search each run in their own container on Kubernetes (GKE), which scales them with traffic.
 
-Two loops keep the app current. Every month, a Vertex AI pipeline retrains the forests on new MBTA data and switches to the new model only if it stays calibrated and is no less accurate, switching back if it fails a live check. Every merge into main runs about 300 tests, then builds and deploys only the services that changed, rolling back if health checks fail.
+Two loops keep the app current. Every month, a Vertex AI pipeline retrains the forests on new MBTA data and switches to the new model only if it stays calibrated and is no less accurate (within a 0.05-minute margin), switching back if it fails a live check. Every merge into main runs automated tests, then builds and deploys only the services that changed, rolling back if health checks fail.
 
 ![The two update loops: a monthly model pipeline and deployment on every code merge.](../diagrams/how_it_stays_current.png){fig-alt="Two rows. Top: every month, new MBTA data is cleaned and versioned, four forests are trained and checked, and the new model goes live with a rollback if it fails. Bottom: every merge to main is tested, the changed parts are built and deployed to Kubernetes, and health checks roll back a failed deploy."}
 
@@ -67,19 +70,15 @@ Measured on held-out test days the model never saw:
 | Bus due in 30 minutes | 3.50 | 79% |
 | Another time or day (no live data) | 3.71 | 79% |
 
-The ranges hold close to their 80% target at every horizon. Holding out whole weeks or months gives the same error, so nearby days don't leak into the test.
-
-## Impact
-
-A map app says the bus arrives at 8:52. Beyond the ETA says it usually arrives by 8:52 but can be as late as 8:58, and that walking gets there by 8:55 every time. When being late matters, that second number decides the trip. Riders choose knowing the risk, not just the average.
+The ranges hold close to their 80% target at every horizon. Holding out whole weeks or months instead of random days gives the same error, so nearby days don't leak into the test.
 
 ## Demo
 
-The video walks through two trips: the SEC to Widener Library, where walking beats two less predictable buses, and Belmont Center to Back Bay, which needs a change between two buses.
+The video walks through two trips: the SEC to Widener Library, where walking beats two less predictable buses, and Belmont Center to Back Bay, where no single bus connects the two places and the app plans a change between two buses.
 
 ## What we learned
 
-- **Data problems hide in plain sight.** A clock mistake went unnoticed for weeks; an automatic monthly check now catches it.
+- **Data problems hide in plain sight.** A clock mistake went unnoticed for weeks. An automatic check on every month of data now catches it.
 - **Let the LLM handle words, not numbers.** Keeping Gemini away from times and ratings made the answers trustworthy and easy to test.
 - **Plan for every outside service to fail.** Each call has a timeout and a fallback, so a slow MBTA or model gives a simpler answer instead of an error.
 - **Version everything.** Hash-based IDs for the data, the model and the construction index made every result traceable.
