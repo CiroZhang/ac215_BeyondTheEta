@@ -17,7 +17,7 @@ Contents:
 
 ### Screen flow
 
-<img src="ms4/screen_flow.png" alt="Screen flow of the app: ask, reply and routes, map, details, two buses, a trip with a stop" width="900">
+<img src="screen_flow.png" alt="Screen flow of the app: ask, reply and routes, map, details, two buses, a trip with a stop" width="900">
 
 We took these screenshots on Nov 30, running the app locally against the live MBTA data, our model and Gemini. The page has gained a few features since then. They are described in each step below and listed in [Added since these screenshots](#added-since-these-screenshots).
 
@@ -29,13 +29,13 @@ On a wide screen the page has two columns: the chat on the left, and the latest 
 
 The start page explains what the app covers and offers three example questions. The rider can type a question, click one of the examples or reopen a saved or recent trip. A shared link (`/app?q=...`) asks its question as soon as the page opens. As soon as the page opens, it asks the API to wake the model and RAG services, because Cloud Run puts them to sleep when nobody is using them.
 
-<img src="ms4/ui_1_start.png" alt="Start screen" width="480">
+<img src="ui_1_start.png" alt="Start screen" width="480">
 
 #### 2. Wait for the answer
 
 Three pulsing dots show that the app is working, and the Send button stays disabled until the answer arrives. The rider can still press New chat, which cancels the question.
 
-<img src="ms4/ui_2_thinking.png" alt="Waiting for the answer" width="480">
+<img src="ui_2_thinking.png" alt="Waiting for the answer" width="480">
 
 #### 3. Read the reply and compare the routes
 
@@ -43,37 +43,37 @@ The reply appears as if it were being typed. Below it, a timeline shows each opt
 
 Under the results, "Need to be there by" takes a time and shows which routes make it 9 times in 10. Follow-up buttons ask about leaving 15 minutes later or earlier, or the trip back, as new chat messages. The star saves the trip in the browser, and Share copies a link to it.
 
-<img src="ms4/ui_3_reply_and_results.png" alt="Reply and routes" width="480">
+<img src="ui_3_reply_and_results.png" alt="Reply and routes" width="480">
 
 #### 4. See the route on a map
 
 "Show map" opens a map of the selected route. Walks are drawn as dashed lines and the bus ride is drawn in red, and both follow the streets. Clicking another route on the timeline redraws the map for that route. "Race the routes" sends every option along its real path at once, sped up, so the rider can watch when each one usually arrives and how late it could be.
 
-<img src="ms4/ui_4_map.png" alt="Map of the selected route" width="480">
+<img src="ui_4_map.png" alt="Map of the selected route" width="480">
 
 #### 5. Look at the steps
 
 "Details" lists the steps of a route in order. For a bus route, that means the walk to the stop, the wait for the bus, the ride and the walk to the destination. The ride is marked as the step that varies the most. This screen also shows the next three scheduled buses, a button that downloads a calendar event for the trip (with a reminder 10 minutes before leaving) and a link to Google Maps so the rider can compare.
 
-<img src="ms4/ui_5_details.png" alt="Route details" width="480">
+<img src="ui_5_details.png" alt="Route details" width="480">
 
 #### 6. Two buses with one change
 
 When no single bus connects two places, the app offers trips that change buses once, and the map draws both buses. If a late first bus could make the rider miss the second one, the wait step warns about it and the route is rated Low.
 
-<img src="ms4/ui_6_two_buses.png" alt="A trip with two buses" width="480">
+<img src="ui_6_two_buses.png" alt="A trip with two buses" width="480">
 
 #### 7. A trip with a stop
 
 A question like "MIT to Widener Library, then to the SEC" is planned one leg at a time. Each leg gets its own results and its own map. The second leg starts at the time the rider would usually reach the first stop.
 
-<img src="ms4/ui_7_trip_with_a_stop.png" alt="A trip with a stop" width="480">
+<img src="ui_7_trip_with_a_stop.png" alt="A trip with a stop" width="480">
 
 #### 8. See where the app works
 
 The Coverage button at the top opens a list of the areas our buses serve, each with the bus routes that stop there. A rider can ask about any place, building or street address in those areas, such as a dorm, an office or "1 Oxford St".
 
-<img src="ms4/ui_8_places.png" alt="The areas the app covers (screenshot from before the Coverage screen replaced the list of places)" width="480">
+<img src="ui_8_places.png" alt="The areas the app covers (screenshot from before the Coverage screen replaced the list of places)" width="480">
 
 *This screenshot shows the earlier Places screen, a list of the 84 named places. The Coverage screen replaced it on Dec 2.*
 
@@ -96,7 +96,7 @@ These features were added on Dec 1–2, after the screenshots above:
 
 The Milestone 2 mock-up already used a chat layout with a timeline, a map and a Details screen. It only covered one trip, from the SEC to Widener Library, using Monday's timetable. Riders can now pick any of the 84 places or an address along 30 routes, plan trips with stops and get two-bus trips, all on today's timetable. We also changed a few things on the page. Construction reports now show up as links under the reply instead of as a second message, the map opens only when asked, and the wait for the bus is its own step.
 
-<img src="ms2/wireframe.png" alt="Milestone 2 mock-up" width="560">
+<img src="../ms2/wireframe.png" alt="Milestone 2 mock-up" width="560">
 
 ## 2. Solution architecture
 
@@ -104,9 +104,9 @@ The app runs as five containers: frontend, API, model, RAG and data. A sixth, mo
 
 Every diagram in this document uses the same colors. Blue is the frontend, green is the API, orange is the model and data work, and gray is a service run by someone else.
 
-<img src="ms4/diagrams/solution_architecture.png" alt="Solution architecture: browser, nginx, the API and its parts, the model and RAG services, Gemini, the MBTA, OpenStreetMap and Open-Meteo">
+<img src="diagrams/solution_architecture.png" alt="Solution architecture: browser, nginx, the API and its parts, the model and RAG services, Gemini, the MBTA, OpenStreetMap and Open-Meteo">
 
-Source: [`solution_architecture.svg`](ms4/diagrams/solution_architecture.svg)
+Source: [`solution_architecture.svg`](diagrams/solution_architecture.svg)
 
 The numbers follow the order of one chat. The answer goes back along the same path. The API returns JSON to nginx, nginx passes it to the browser and the page draws it. Two calls sit outside that order:
 - **OpenStreetMap** is used only when needed: to walk the whole way, and to look up an address that isn't on our list.
@@ -173,9 +173,9 @@ We follow these design patterns:
 
 Some of the data behind an answer is prepared ahead of time. That includes the cleaned arrival history, the trained model and the construction index. The rest is fetched for each question, such as today's timetable, live bus positions, MBTA alerts, an address lookup and Gemini's reply. The dashed arrow is the monitoring loop: the model service logs its predictions, and the next monthly run grades them.
 
-<img src="ms4/diagrams/data_flow.png" alt="Data flow from the MBTA arrival data and the construction reports to the page">
+<img src="diagrams/data_flow.png" alt="Data flow from the MBTA arrival data and the construction reports to the page">
 
-Source: [`data_flow.svg`](ms4/diagrams/data_flow.svg)
+Source: [`data_flow.svg`](diagrams/data_flow.svg)
 
 Here is each step from the raw data to the page:
 
@@ -202,13 +202,13 @@ This diagram shows the order of calls for one question, such as "How do I get fr
 - **Steps 10 to 13** run at the same time, once for each bus option, and the walking call in steps 14 and 15 runs alongside them.
 - **Steps 16 and 17** fetch the MBTA alerts for the proposed routes. The answer is reused for 2 minutes.
 
-<img src="ms4/diagrams/sequence.png" alt="Sequence diagram of one chat">
+<img src="diagrams/sequence.png" alt="Sequence diagram of one chat">
 
-Source: [`sequence.mmd`](ms4/diagrams/sequence.mmd)
+Source: [`sequence.mmd`](diagrams/sequence.mmd)
 
 ## 6. API contract
 
-FastAPI generates interactive OpenAPI documentation from the code. It is at http://localhost:8000/docs locally and at https://api-229039346162.us-east4.run.app/docs on Cloud Run. The model service has its own at http://localhost:8001/docs, and RAG at http://localhost:8002/docs. The full reference, with every field, error and limit, is [`ms4/api/API.md`](ms4/api/API.md).
+FastAPI generates interactive OpenAPI documentation from the code. It is at http://localhost:8000/docs locally and at https://api-229039346162.us-east4.run.app/docs on Cloud Run. The model service has its own at http://localhost:8001/docs, and RAG at http://localhost:8002/docs. The full reference, with every field, error and limit, is [`ms4/api/API.md`](api/API.md).
 
 ### Endpoints
 
@@ -282,8 +282,8 @@ Here is an actual answer to "How do I get from the SEC to Widener Library at 9am
 
 The frontend, backend and data science code sit in separate folders under `src/`. Each folder builds one container and has its own Dockerfile, locked Python dependencies and README. The arrows show which folders depend on which, and the dotted arrows show the pipeline running the data step and then training. `research/` holds the notebooks and experiments behind the model, which are not part of any container. Purple marks the files at the repository root that the whole project shares.
 
-<img src="ms4/diagrams/code_organization.png" alt="Code organization, color-coded: frontend blue, API green, model and data orange, shared purple">
+<img src="diagrams/code_organization.png" alt="Code organization, color-coded: frontend blue, API green, model and data orange, shared purple">
 
-Source: [`code_organization.svg`](ms4/diagrams/code_organization.svg)
+Source: [`code_organization.svg`](diagrams/code_organization.svg)
 
 The repository root holds the files the whole project shares. `docker-compose.yml` starts the app with one command, and `.github/workflows/ci.yml` lints everything and tests and builds each service whose files changed. `data/` holds DVC pointer files for the raw data and snapshots, whose contents are stored in Google Cloud Storage. `docs/` holds this document and the screenshots for each milestone. `samples/` holds small example inputs and outputs for the data container and the API.

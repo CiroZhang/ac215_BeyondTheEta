@@ -16,7 +16,9 @@ is the data: a year of MBTA scheduled vs. actual bus times and Cambridge constru
 
 **Slides (MS4):** [`docs/ms4/AC215_MS4_slides.pdf`](docs/ms4/AC215_MS4_slides.pdf)
 
-**Milestone 5 documents** (CI/CD, tests, ML pipeline, API, design): [`docs/ms5/`](docs/ms5/README.md)
+**Milestone 5 documents** (CI/CD, tests, Kubernetes, ML pipeline, video slides, blog): [`docs/ms5/`](docs/ms5/README.md)
+
+**Milestone 5 evidence** (screenshots of each requirement): [`docs/ms5/evidence.md`](docs/ms5/evidence.md)
 
 ## Milestone 5 deliverables
 
@@ -30,7 +32,7 @@ Where each item from the Milestone 5 guidelines lives.
 | Deploy automatically when changes are merged into `main` | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): after CI passes on `main`, builds and pushes the changed images, `kubectl apply -k k8s/`, rollback if unhealthy | [Actions tab, Deploy](https://github.com/CiroZhang/ac215_BeyondTheEta/actions/workflows/deploy.yml) |
 | Unit tests in every container, in CI | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `Test (<service>)` for api, data, model-deploy, model-training, rag; frontend tests in `Lint` ([Continuous integration](#continuous-integration)) | Every test listed in [`docs/testing.md`](docs/testing.md) |
 | Integration tests on the exposed API on every pull request | `Integration (running API)` in `ci.yml`: the real containers started together and called over HTTP ([`tests/integration/`](tests/integration/README.md)) | The check on every pull request |
-| At least 70% coverage for the API and backend; untested code documented | `--cov-fail-under=70` in every `Test` check | api 99%, data 93%, model-deploy 93%, model-training 78%, rag 94%; untested code: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why) |
+| At least 70% coverage for the API and backend; untested code documented | `--cov-fail-under=70` in every `Test` check | api 99%, data 95%, model-deploy 95%, model-training 78%, rag 94%; untested code: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why) |
 | ML pipeline: preprocessing, training, evaluation; retraining on new data or code; deploy only models that pass | Vertex AI pipeline ([ML pipeline](#ml-pipeline-vertex-ai)); monthly schedule (new data) and [`retrain.yml`](.github/workflows/retrain.yml) (code changes); the go-live gate | Gate thresholds and triggers: [`src/pipeline/README.md`](src/pipeline/README.md) |
 | App live for the showcase | http://136.90.109.82/app (GKE) and https://frontend-229039346162.us-east4.run.app/app (Cloud Run) | |
 
@@ -62,7 +64,7 @@ Submitted on branch `milestone4`.
 
 | # | Requirement | Where | Evidence |
 | --- | --- | --- | --- |
-| 1 | Design document: UI mockups and flow, solution and technical architecture, data flow, sequence diagram, API contract, code organization | [`docs/application_design_document.md`](docs/application_design_document.md), sections 1–7; diagram sources in [`docs/ms4/diagrams/`](docs/ms4/diagrams/) | Screenshots of the app: [`docs/ms4/screen_flow.png`](docs/ms4/screen_flow.png), `docs/ms4/ui_*.png` |
+| 1 | Design document: UI mockups and flow, solution and technical architecture, data flow, sequence diagram, API contract, code organization | [`docs/ms4/application_design_document.md`](docs/ms4/application_design_document.md), sections 1–7; diagram sources in [`docs/ms4/diagrams/`](docs/ms4/diagrams/) | Screenshots of the app: [`docs/ms4/screen_flow.png`](docs/ms4/screen_flow.png), `docs/ms4/ui_*.png` |
 | 2 | Frontend and API in containers, running locally with one command; URL and port documented | `docker compose up --build` ([Run locally](#run-locally-docker-compose)): the page at http://localhost:8080/app, the api's docs at http://localhost:8000/docs | The same images run the [live app](https://frontend-229039346162.us-east4.run.app/app); steps and ports in [Run locally](#run-locally-docker-compose) |
 | 3 | CI with GitHub Actions: build, lint and test on every push and pull request, each component on its own | [`.github/workflows/ci.yml`](.github/workflows/ci.yml); [Continuous integration](#continuous-integration); [`.github/ci.md`](.github/ci.md). Only the services a change touches are tested and built | [Actions tab](https://github.com/CiroZhang/ac215_BeyondTheEta/actions/workflows/ci.yml): every run's lint, test (with coverage table) and build checks |
 | 4 | Unit, integration and system tests, at least 50% coverage, reported in CI | `src/*/tests/`; every test check runs `pytest --cov-fail-under=50` and shows a coverage table | Coverage: api 99%, data 97%, model-deploy 97%, model-training 84%, rag 97% |
@@ -79,7 +81,7 @@ Submitted on branch `milestone4`.
 | The API uses next Monday's schedule, so live predictions are never used | The api asks for today's timetable; buses due within 30 minutes get the live model's prediction | [Live model for serving](#live-model-for-serving) |
 | Train the live model in the pipeline, not a notebook | Monthly Vertex AI pipeline: `data` → `train_live` → `evaluate_live` → `promote` | [ML pipeline (Vertex AI)](#ml-pipeline-vertex-ai), [`src/pipeline/README.md`](src/pipeline/README.md) |
 | Version the RAG index | Each index has a version ID, shown on `GET /health` and `GET /version`; the reports and the index are stored with DVC | [Data versioning](#data-versioning), [`src/rag/README.md`](src/rag/README.md#index-versioning) |
-| Timeouts, retries and fallbacks for the model and the MBTA API | Every MBTA and model call has a timeout and is tried twice; model down: timetable only; MBTA down: walking only | [Design document](docs/application_design_document.md#3-technical-architecture) |
+| Timeouts, retries and fallbacks for the model and the MBTA API | Every MBTA and model call has a timeout and is tried twice; model down: timetable only; MBTA down: walking only | [Design document](docs/ms4/application_design_document.md#3-technical-architecture) |
 | Monitor prediction quality against actual arrivals | Every prediction is logged; the pipeline grades them against the published arrivals and raises an alert when they get worse | [`src/pipeline/README.md`](src/pipeline/README.md) |
 | Random split by day: show nearby days don't leak | Holding out random days, weeks or months gives the same error (4.01, 4.02, 4.06 min) | [Model](#model-methodology-and-experiments) |
 | Rate limits should match what is deployed | Documented as deployed: 20 chats a minute and 500 a day per api copy, at most 2 copies | [Cost controls](#cost-controls) |
@@ -109,7 +111,7 @@ Submitted on branch `milestone4`.
 - **RAG:** a version ID for each index, stored with DVC.
 - **CI and tests:** GitHub Actions lints, tests and builds only the services a change touches; unit, integration and
   system tests with at least 50% coverage, listed in [`docs/testing.md`](docs/testing.md).
-- **Design document:** [`docs/application_design_document.md`](docs/application_design_document.md).
+- **Design document:** [`docs/ms4/application_design_document.md`](docs/ms4/application_design_document.md).
 
 <br>
 
@@ -444,7 +446,7 @@ whole project). Each has its own, with only what its code uses, so a compromised
 | `rag-sa` | rag | none (its index is in the image) |
 | `api-sa` | api | Gemini (`roles/aiplatform.user`); read the `mbta-api-key` secret |
 | `model-sa` | model | `roles/storage.objectUser` on `gs://beyond-the-eta-ml` (read models, write prediction logs) |
-| `pipeline-sa` | Vertex pipeline and its monthly schedule | `roles/aiplatform.user`; `roles/storage.objectAdmin` on the bucket; `roles/artifactregistry.reader` on the repository; `roles/run.developer` on the `model` service and `roles/iam.serviceAccountUser` on `model-sa` (to switch models); read the `wandb-api-key` secret |
+| `pipeline-sa` | Vertex pipeline and its monthly schedule | `roles/aiplatform.user`; `roles/storage.objectAdmin` on the bucket; `roles/artifactregistry.reader` on the repository; `roles/run.developer` on the `model` service and `roles/iam.serviceAccountUser` on `model-sa` (to switch models); the custom role `runOperationsGet` on the project, only `run.operations.get` (to wait for the switch to finish: Cloud Run's operations are project-level); read the `wandb-api-key` secret |
 
 Created once by the project Owner (`gcloud iam service-accounts create <name>`, then one `add-iam-policy-binding` per
 row). To undo for one service if something breaks, redeploy it with

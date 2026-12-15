@@ -127,6 +127,13 @@ gcloud storage buckets create gs://beyond-the-eta-ml --location=us-central1
 printf '%s' "<W&B key>" | gcloud secrets create wandb-api-key --data-file=-
 gcloud secrets add-iam-policy-binding wandb-api-key --role=roles/secretmanager.secretAccessor \
   --member=serviceAccount:pipeline-sa@beyond-the-eta.iam.gserviceaccount.com
+# promote waits for Cloud Run to finish switching models, which reads a project-level operation: a custom role
+# with only that one permission
+gcloud iam roles create runOperationsGet --project beyond-the-eta \
+  --title "Cloud Run: read operation status" --permissions run.operations.get --stage GA
+gcloud projects add-iam-policy-binding beyond-the-eta --condition=None \
+  --role projects/beyond-the-eta/roles/runOperationsGet \
+  --member serviceAccount:pipeline-sa@beyond-the-eta.iam.gserviceaccount.com
 ```
 The pipeline passes only the secret's name; the scripts read the key at run time, so it never appears in the job
 definition. Without the secret, training still runs and just doesn't log to W&B.

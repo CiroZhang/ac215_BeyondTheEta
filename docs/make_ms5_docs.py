@@ -20,8 +20,6 @@ DOCS = [
     ("testing.md", "docs/testing.md", "every test in the repo, by service and file, with its level"),
     ("integration_tests.md", "tests/integration/README.md", "integration tests against the running API (every pull request)"),
     ("ml_pipeline.md", "src/pipeline/README.md", "ML workflow: preprocessing, training, evaluation, the go-live gate and its thresholds, triggers"),
-    ("api.md", "docs/ms4/api/API.md", "API contract between the frontend, api, model and rag"),
-    ("application_design_document.md", "docs/application_design_document.md", "design: UI, architecture, data flow"),
 ]
 COPIES = {(ROOT / source).resolve(): name for name, source, _ in DOCS}
 LINK = re.compile(r"(\]\(|src=\"|href=\")([^)\"\s]+)")
@@ -50,6 +48,8 @@ def main() -> None:
     index = ["# Milestone 5 documents", "",
              "Copies of the documents Milestone 5 is graded on, taken from where they live in the repo (rerun",
              "`python3 docs/make_ms5_docs.py` after changing them). The repo's [README](../../README.md) is the entry point.", "",
+             "**Evidence:** screenshots and logs for each requirement are in [evidence.md](evidence.md).", "",
+             "Also here: the video slides ([`slides/`](slides/)), the blog post ([`blog/`](blog/)) and its diagrams ([`diagrams/`](diagrams/)).", "",
              "| Document | Covers | Live version |", "| --- | --- | --- |", *rows, ""]
     (OUT / "README.md").write_text("\n".join(index))
     print(f"wrote {len(DOCS)} documents and README.md to {OUT.relative_to(ROOT)}")

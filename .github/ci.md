@@ -98,13 +98,13 @@ the real page in Chrome (`src/api/tests/test_system.py`).
 ## Coverage (at least 70%)
 
 Every test check fails under 70% line coverage of its service's package (`--cov-fail-under=70`), and its summary page
-shows the coverage per file. Measured on Linux as in CI (Dec 13):
+shows the coverage per file. From the CI run on `main` (Dec 14):
 
 | Service | Coverage | Lowest file |
 | --- | --- | --- |
 | api | 99% | `__init__.py` (the `main()` entry point) |
-| data | 93% | `ingest.py` 87% |
-| model-deploy | 93% | `live.py` 85% |
+| data | 95% | `ingest.py` 91% |
+| model-deploy | 95% | `live.py` 88% |
 | model-training | 78% | `evaluate_live.py` 58% |
 | rag | 94% | `query.py` 90% |
 
@@ -116,6 +116,7 @@ shows the coverage per file. Measured on Linux as in CI (Dec 13):
 | `src/frontend` (the page's JavaScript) | no coverage measured (it is one inline script with no build step); unit tests cover its logic, not its drawing | 10 unit tests (`src/frontend/tests/helpers.test.js`, `npm test`) cover the page's helper functions in `helpers.js`: clock times, Boston time, HTML escaping, route sentences, where a dot is on the map. Drawing the results, the map, clicks and errors are covered by the api's 16 Playwright browser tests (`src/api/tests/test_system.py`), which drive the real page in Chrome against the real api; ESLint checks the whole script; the integration tests load it through nginx. |
 | `research/` notebooks | not tested | exploratory; what they found is built into `src/model-training` and tested there. |
 | each service's `main()` / `__main__` (`beyond_eta_api`, `beyond_eta_model`, `beyond_eta_rag.serve`) | the lines that start the server | they only start uvicorn; the integration tests start every container and call it over HTTP ([`tests/integration/`](../tests/integration/)). |
+| `model-training`: `sample_model.py` | the whole script, left out of coverage (`[tool.coverage.run]` in its `pyproject.toml`) | a one-off script that built the sample model in git; it runs `train_live.py`'s code, which is tested |
 | `model-training`: `evaluate_live.main()`, `train_live.main()` (the W&B upload, lines 153-158 and 230-237), `features.add_weather()`, `features.today_so_far()` | wiring for a Vertex AI run: reading the bucket, W&B, the weather file | the functions they call (matching, grading, the alert rules, the gate, calibration) are tested; each monthly run's `decision.json` and `live_eval.json` are its record. |
 | `model-deploy`: `live.find_trip()`, `live.trip_state()`, `live.weather_at()` (parts) | live MBTA and Open-Meteo answers | the failure paths and the pause after repeated failures are tested with fakes; a live answer can't be made the same every run. `GET /health` shows each source's status in production. |
 | `data`: `ingest.retrying()`, `ingest._download()` | the real MBTA portal download and its retries | the download decision (`_redownload_reason`) and cleaning are tested with sample CSVs. |

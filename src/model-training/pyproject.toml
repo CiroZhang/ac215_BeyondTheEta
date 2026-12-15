@@ -30,3 +30,8 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]  # the scripts (train_live.py, features.py, ...) are in src/
+
+# Not counted in coverage: sample_model.py is a one-off script that built the small sample model in git
+# (src/model-deploy/sample_model/); the code it runs is train_live.py's, which is tested (.github/ci.md).
+[tool.coverage.run]
+omit = ["src/sample_model.py"]
