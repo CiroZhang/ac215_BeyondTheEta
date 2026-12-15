@@ -1598,3 +1598,65 @@ api-7865854d76-jl964        1/1     Running   0          33m
 api-7865854d76-qzzp6        1/1     Running   0          33m
 
 20:44:43
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          33m
+api-7865854d76-qzzp6        1/1     Running   0          33m
+
+20:44:53
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          33m
+api-7865854d76-qzzp6        1/1     Running   0          33m
+
+20:45:03
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          33m
+api-7865854d76-qzzp6        1/1     Running   0          34m
+
+20:45:14
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          34m
+api-7865854d76-qzzp6        1/1     Running   0          34m
+
+20:45:24
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          34m
+api-7865854d76-qzzp6        1/1     Running   0          34m
+
+20:45:34
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          34m
+api-7865854d76-qzzp6        1/1     Running   0          34m
+
+20:45:45
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          34m
+api-7865854d76-qzzp6        1/1     Running   0          34m
+
+20:45:55
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          34m
+api-7865854d76-qzzp6        1/1     Running   0          34m
+
+20:46:05
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+api    Deployment/api   cpu: 1%/50%   2         6         2          15h
+NAME                        READY   STATUS    RESTARTS   AGE
+api-7865854d76-jl964        1/1     Running   0          34m
+api-7865854d76-qzzp6        1/1     Running   0          35m
+
