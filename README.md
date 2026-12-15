@@ -218,6 +218,8 @@ src/
 ├── api/       # backend (FastAPI): /health, /chat (Yanyu) (Leo - RAG Integration)
 ├── frontend/  # web app (nginx): index.html, which talks to the api (Yanyu)
 └── pipeline/  # Vertex AI pipeline: data → train → grade → go live if better, monthly (Leo, Ciro)
+k8s/                   # Kubernetes (GKE): Deployment, Service and autoscaler per service; setup.sh, load_test.sh
+tests/integration/     # integration tests against the running containers (every pull request)
 research/              # not run by the app: notebooks, experiments and logs behind the design, MS2 materials
 ├── model/             # baseline, improvements, intervals, live_model notebooks; experiments_live.py; logs/
 ├── data/              # explore_month.py: first look at the MBTA data
@@ -225,8 +227,8 @@ research/              # not run by the app: notebooks, experiments and logs beh
 samples/
 ├── data/              # small sample input → output for the data container
 └── api/               # sample request → response + run log for the api
-docs/                  # screenshots + slides: ms2/, ms3/
-.github/               # CI: workflows/ci.yml, documented in ci.md
+docs/                  # screenshots + slides: ms2/, ms3/, ms4/ (design doc), ms5/ (evidence, blog, video slides); testing.md
+.github/               # workflows/: ci.yml (CI), deploy.yml (deploy to GKE), retrain.yml (retrain); ci.md, cd.md
 ruff.toml              # Python lint settings, used by CI
 docker-compose.yml     # runs the full pipeline with one command
 ```
@@ -354,7 +356,7 @@ cd src/<service> && uv run pytest --cov=<package> --cov-fail-under=70
 # <package>: beyond_eta_api, beyond_eta_data, beyond_eta_model (model-deploy) or beyond_eta_rag
 ```
 
-**Coverage** (at least 70% per service, enforced in CI): api 99%, data 93%, model-deploy 93%, model-training 78%,
+**Coverage** (at least 70% per service, enforced in CI): api 99%, data 95%, model-deploy 95%, model-training 78%,
 rag 94%. What isn't unit tested (the Vertex pipeline definition, the page's JavaScript, entry points, live MBTA calls)
 and what checks it instead: [`.github/ci.md`](.github/ci.md#what-is-not-unit-tested-and-why).
 
@@ -738,7 +740,7 @@ model container needs `quantile-forest` and a live MBTA feed for the live featur
 any time, so there is one quantile forest per horizon, each with the base features plus this trip's live data (how late
 the bus is now, how old that reading is, how many timepoints it still has to pass). The previous-bus and route features
 are left out because the service keeps no log of the day's arrivals; that costs nothing (MAE 2.722 vs 2.725 at 15 min).
-**Live since Dec 14:** the model from pipeline run `beyond-eta-training-20261215015308`, the first retrained because
+**Live since Dec 14** (on Cloud Run at once; on GKE from its next deploy, which copies Cloud Run's model folder): the model from pipeline run `beyond-eta-training-20261215015308`, the first retrained because
 the code changed; its scores are in its `metrics.json` under `gs://beyond-the-eta-ml/models/`. **Before it (30 routes, Dec 2):** retrained by the pipeline (run `1039674624444465152`, snapshot `42bf66d69fab`, Nov
 2025 - Oct 2026) and scored on its random held-out test quarter of the days (2.1M arrivals, a 600k sample scored). Its
 `metrics.json` is in `gs://beyond-the-eta-ml/models/42bf66d69fab/live_model/1039674624444465152/`:

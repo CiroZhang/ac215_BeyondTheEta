@@ -72,6 +72,10 @@ Measured on held-out test days the model never saw:
 
 The ranges hold close to their 80% target at every horizon. Holding out whole weeks or months instead of random days gives the same error, so nearby days don't leak into the test.
 
+## Impact
+
+A map app says the bus arrives at 8:52. Beyond the ETA says it usually arrives by 8:52 but can be as late as 8:58, and that walking gets there by about 8:55. Riders choose knowing the risk, not just the average.
+
 ## Demo
 
 The video walks through two trips: the SEC to Widener Library, where walking beats two less predictable buses, and Belmont Center to Back Bay, where no single bus connects the two places and the app plans a change between two buses.
